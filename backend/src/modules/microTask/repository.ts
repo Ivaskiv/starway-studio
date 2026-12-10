@@ -97,7 +97,7 @@ export async function createMicroTask(input: CreateMicroTaskInput) {
   })
 }
 
-export async function listMicroTasksForUser(userId: string, status: 'active' | 'done' | 'expired' | 'skipped' | 'all' = 'all') {
+export async function listMicroTasksForUser(userId: string, status: 'active' | 'done' | 'expired' | 'skipped' | 'all' = 'all', options: { readOnly?: boolean } = {}) {
   const now = new Date()
   const where: Prisma.MicroTaskWhereInput = { userId }
 
@@ -120,14 +120,14 @@ export async function listMicroTasksForUser(userId: string, status: 'active' | '
     .filter(task => (task.status === 'active' || task.status === 'manual') && task.dueAt && task.dueAt.getTime() < now.getTime())
     .map(task => task.id)
 
-  if (expiredIds.length > 0) {
+  if (expiredIds.length > 0 && !options.readOnly) {
     await prisma.microTask.updateMany({
       where: { id: { in: expiredIds } },
       data: { status: 'expired' },
     })
   }
 
-  const freshTasks = expiredIds.length > 0
+  const freshTasks = expiredIds.length > 0 && !options.readOnly
     ? await prisma.microTask.findMany({
       where,
       orderBy: [
@@ -196,7 +196,7 @@ export async function generateMicroTasksFromEntry(
     }),
   ])
 
-  if (!entry || !user) {
+  if (!entry || entry.userId !== userId || !user) {
     console.log('[microTask] generate:missing-context', {
       userId,
       entryId,
@@ -227,28 +227,33 @@ export async function generateMicroTasksFromEntry(
     }
     return acc
   }, {})
-  const existingTasksForEntry = replaceExisting
-    ? await prisma.microTask.findMany({
+  const existingTasksForEntry = replaceExisting ? await prisma.microTask.findMany({
         where: {
           userId,
           status: { not: 'manual' },
-          OR: [
-            { generatedFromEntryId: entryId },
-            {
-              createdAt: { gte: entryStartOfDay },
-            },
-          ],
+          generatedFromEntryId: entryId,
         },
         orderBy: { createdAt: 'asc' },
         select: {
           id: true,
           status: true,
+          isCompleted: true,
           generatedFromEntryId: true,
           createdAt: true,
+          completedAt: true,
+          stepsCompleted: true,
+          aiContext: true,
+          dueAt: true,
+          originalDueAt: true,
+          response: { select: { id: true } },
         },
-      })
-    : []
-  const autoTasksForEntry = existingTasksForEntry.filter(task => task.status === 'active')
+      }) : []
+  const canReplace = (task: (typeof existingTasksForEntry)[number]) =>
+    task.status === 'active' && !task.isCompleted && !task.completedAt && !task.response
+    && (!Array.isArray(task.stepsCompleted) || !task.stepsCompleted.some(Boolean))
+    && !(extractProgressPercent(task.aiContext) && extractProgressPercent(task.aiContext)! > 0)
+    && Boolean(task.originalDueAt && task.dueAt && task.originalDueAt.getTime() === task.dueAt.getTime())
+  const autoTasksForEntry = existingTasksForEntry.filter(canReplace)
   const manualTasksForEntry = existingTasksForEntry.filter(task => isManualMicroTaskStatus(task.status))
   if (existingTasksForEntry.length > 0) {
     if (!replaceExisting) {
@@ -267,6 +272,10 @@ export async function generateMicroTasksFromEntry(
     })
   }
 
+  if (replaceExisting && autoTasksForEntry.length === 0) {
+    return listMicroTasksForUser(userId, 'all', { readOnly: true })
+  }
+
   const activeAutoTasks = activeTasks.filter(task => task.status !== 'manual')
   const activeManualTasks = activeTasks.filter(task => task.status === 'manual')
 
@@ -281,7 +290,7 @@ export async function generateMicroTasksFromEntry(
   }
 
   const slotsAvailable = replaceExisting && existingTasksForEntry.length > 0
-    ? 2
+    ? autoTasksForEntry.length
     : Math.max(0, 2 - activeAutoTasks.length)
   const promptSlotsAvailable = slotsAvailable
 
@@ -388,46 +397,66 @@ export async function generateMicroTasksFromEntry(
       return listMicroTasksForUser(userId, 'all')
     }
 
-    await prisma.microTask.deleteMany({
-      where: {
-        userId,
-        status: { not: 'manual' },
-        createdAt: { gte: entryStartOfDay },
-      },
-    })
-
-    const createdRows = await Promise.all(generated.slice(0, 2).map(task =>
-      prisma.microTask.create({
-        data: {
+    const createdRows = await prisma.$transaction(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${entryId}, 0))`
+      // The response writer locks the same task row before its upsert. Lock in
+      // stable order, then re-read all eligibility conditions under that lock.
+      const candidateIds = autoTasksForEntry.map(task => task.id)
+      await tx.$queryRaw`SELECT "id" FROM "MicroTask" WHERE "id" IN (${Prisma.join(candidateIds)}) AND "userId" = ${userId} AND "generatedFromEntryId" = ${entryId} ORDER BY "id" FOR UPDATE`
+      const current = await tx.microTask.findMany({
+        where: { id: { in: candidateIds }, userId, generatedFromEntryId: entryId },
+        select: { id: true, status: true, isCompleted: true, completedAt: true, generatedFromEntryId: true, createdAt: true, stepsCompleted: true, aiContext: true, dueAt: true, originalDueAt: true, response: { select: { id: true } } },
+      })
+      const replaceIds = current.filter(canReplace).slice(0, generated.length).map(task => task.id)
+      if (!replaceIds.length) return []
+      await tx.microTask.deleteMany({
+        where: {
           userId,
-          expertId: user.expertId ?? null,
-          title: task.title,
-          description: task.steps[0] ?? task.insight ?? task.why,
-          why: task.insight ?? task.why ?? null,
-          steps: toJson(task.steps),
-          stepsCompleted: toJson(task.steps.map(() => false)),
-          sphere: task.sphere ?? null,
-          priority: task.priority ?? 'medium',
-          status: 'active',
-          xpReward: task.xpReward ?? 20,
-          daysToComplete: task.daysToComplete,
-          isCompleted: false,
-          completedAt: null,
-          dueAt: buildDueDate(task.daysToComplete),
           generatedFromEntryId: entryId,
-          aiContext: aiRawContext,
+          id: { in: replaceIds },
+          status: 'active',
+          isCompleted: false,
+          response: { is: null },
         },
-      }),
-    ))
+      })
+
+      return Promise.all(generated.slice(0, replaceIds.length).map(task => {
+        const dueAt = buildDueDate(task.daysToComplete)
+        return tx.microTask.create({
+          data: {
+            userId,
+            expertId: user.expertId ?? null,
+            title: task.title,
+            description: task.steps[0] ?? task.insight ?? task.why,
+            why: task.insight ?? task.why ?? null,
+            steps: toJson(task.steps),
+            stepsCompleted: toJson(task.steps.map(() => false)),
+            sphere: task.sphere ?? null,
+            priority: task.priority ?? 'medium',
+            status: 'active',
+            xpReward: task.xpReward ?? 20,
+            daysToComplete: task.daysToComplete,
+            isCompleted: false,
+            completedAt: null,
+            dueAt,
+            originalDueAt: dueAt,
+            generatedFromEntryId: entryId,
+            aiContext: aiRawContext,
+          },
+        })
+      }))
+    })
 
     console.log('[microTask] generate:updated', {
       userId,
       entryId,
         createdCount: createdRows.length,
-        replacedCount: existingTasksForEntry.length,
+        replacedCount: createdRows.length,
         preservedManualCount: manualTasksForEntry.length,
       })
     await cacheDel(`microtasks:entry:${entryId}`)
+
+    if (!createdRows.length) return listMicroTasksForUser(userId, 'all', { readOnly: true })
 
     return createdRows.map(task => mapMicroTask({
       ...task,
