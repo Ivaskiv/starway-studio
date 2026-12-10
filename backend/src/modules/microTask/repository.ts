@@ -90,6 +90,7 @@ export async function createMicroTask(input: CreateMicroTaskInput) {
       isCompleted: input.status === 'done',
       completedAt: input.status === 'done' ? new Date() : null,
       dueAt: input.dueDate,
+      originalDueAt: input.dueDate,
       generatedFromEntryId: input.generatedFromEntryId ?? null,
       aiContext: input.aiContext ?? null,
     },

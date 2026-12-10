@@ -32,5 +32,6 @@ export interface MicroTaskResponse {
   userId: string;
   completed: boolean;
   reflection?: string;
+  allowAnalysis?: boolean;
   createdAt: Date;
 }

@@ -142,6 +142,7 @@ model User {
   messageLogs            MessageLog[]
   mentorships            Mentorship[]
   mentorshipOffers       MentorshipOffer[]
+  microTaskResponses     MicroTaskResponse[]
   microSupportItems      MicroSupportItem[]
   microTasks             MicroTask[]
   miniCourses            MiniCourse[]
@@ -937,6 +938,7 @@ model MicroTask {
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
   dueAt                DateTime?
+  originalDueAt        DateTime?
   isCompleted          Boolean   @default(false)
   sphere               String?
   why                  String?
@@ -950,11 +952,30 @@ model MicroTask {
   aiContext            String?
   expert               Expert?   @relation(fields: [expertId], references: [id])
   user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  response             MicroTaskResponse?
 
+  @@unique([id, userId])
   @@index([userId])
   @@index([userId, isCompleted])
   @@index([userId, status])
   @@index([dueAt])
+}
+
+model MicroTaskResponse {
+  id              String    @id @default(uuid())
+  microTaskId     String    @unique
+  userId          String
+  reflection      String    @default("") @db.Text
+  completed       Boolean   @default(false)
+  allowAnalysis   Boolean   @default(false)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  completedAt     DateTime?
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  microTask       MicroTask @relation(fields: [microTaskId, userId], references: [id, userId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([microTaskId, userId])
+  @@index([userId, updatedAt])
 }
 
 model DailyCycleLog {

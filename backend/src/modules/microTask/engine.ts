@@ -1,5 +1,5 @@
 // backend/src/modules/microTask/engine.ts
-import { MicroTask, MicroTaskResponse } from './types.js'
+import { MicroTask } from './types.js'
 import { v4 as uuid } from 'uuid'
 
 export const microTaskEngine = {
@@ -24,17 +24,6 @@ export const microTaskEngine = {
       expiresAt: input.durationDays
         ? new Date(now.getTime() + input.durationDays * 86400000)
         : undefined,
-    }
-  },
-
-  createResponse(microTaskId: string, userId: string, reflection?: string): MicroTaskResponse {
-    return {
-      id: uuid(),
-      microTaskId,
-      userId,
-      completed: false,
-      reflection,
-      createdAt: new Date(),
     }
   },
 

@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express'
+import type { AuthenticatedRequest } from '../../types/globalTypes.js'
 import { microTaskEngine } from './engine.js'
 import {
   completeMicroTask,
@@ -71,11 +72,18 @@ export async function getStats(req: Request, res: Response) {
   }
 }
 
-export async function createResponseHandler(req: Request, res: Response) {
+export async function createResponseHandler(req: AuthenticatedRequest, res: Response) {
   try {
-    const { microTaskId, userId, reflection } = req.body
-    const response = microTaskEngine.createResponse(microTaskId, userId, reflection)
-    const created = await createResponse(response)
+    const userId = req.user?.id
+    if (!userId) return res.status(401).json({ error: 'unauthorized' })
+    const { microTaskId, reflection, completed, allowAnalysis } = req.body ?? {}
+    if (typeof microTaskId !== 'string' || !microTaskId.trim() || typeof reflection !== 'string'
+      || (completed !== undefined && typeof completed !== 'boolean')
+      || (allowAnalysis !== undefined && typeof allowAnalysis !== 'boolean')) {
+      return res.status(400).json({ error: 'invalid_response' })
+    }
+    const created = await createResponse({ microTaskId, userId, reflection, completed, allowAnalysis })
+    if (!created) return res.status(404).json({ error: 'task_not_found' })
     return res.json(created)
   } catch (err) {
     console.error('[microTask] createResponse error', err)
@@ -83,9 +91,11 @@ export async function createResponseHandler(req: Request, res: Response) {
   }
 }
 
-export async function getResponses(req: Request, res: Response) {
+export async function getResponses(req: AuthenticatedRequest, res: Response) {
   try {
-    const { userId } = req.params
+    const userId = req.user?.id
+    if (!userId) return res.status(401).json({ error: 'unauthorized' })
+    if (req.params.userId && req.params.userId !== userId) return res.status(404).json({ error: 'not_found' })
     const responses = await getResponsesByUser(userId)
     return res.json(responses)
   } catch (err) {
@@ -94,11 +104,15 @@ export async function getResponses(req: Request, res: Response) {
   }
 }
 
-export async function completeResponseHandler(req: Request, res: Response) {
+export async function completeResponseHandler(req: AuthenticatedRequest, res: Response) {
   try {
+    const userId = req.user?.id
+    if (!userId) return res.status(401).json({ error: 'unauthorized' })
     const { responseId } = req.params
-    const { reflection } = req.body
-    const response = await completeResponse(responseId, reflection)
+    const { reflection, allowAnalysis } = req.body ?? {}
+    if ((reflection !== undefined && typeof reflection !== 'string') || (allowAnalysis !== undefined && typeof allowAnalysis !== 'boolean')) return res.status(400).json({ error: 'invalid_response' })
+    const response = await completeResponse(responseId, userId, reflection, allowAnalysis)
+    if (!response) return res.status(404).json({ error: 'not_found' })
     return res.json(response)
   } catch (err) {
     console.error('[microTask] completeResponse error', err)

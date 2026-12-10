@@ -6,7 +6,7 @@ export const microTaskFollowup = {
     return {
       type: 'microTaskResult',
       completed: response.completed,
-      reflection: response.reflection ?? null,
+      reflection: response.allowAnalysis === true ? response.reflection ?? null : null,
 
       event: 'microTask.completed',
       microTaskId: response.microTaskId,
