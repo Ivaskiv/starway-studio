@@ -41,11 +41,11 @@ export function MySessionRow({
       type="button"
       data-user-my-session-row="compact"
       onClick={() => onSelect(session)}
-      className={['w-full rounded-xl border border-[var(--border-primary)] bg-[var(--glass-bg)] p-3 pl-4 text-left', getSessionBorderClass(session)].join(' ')}
+      className={['w-full rounded-xl border border-[var(--border-primary)] bg-[var(--glass-bg)] px-3 py-2.5 text-left', getSessionBorderClass(session)].join(' ')}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-medium text-[var(--text-primary)] truncate">{session.topic}</p>
+          <p className="break-words text-sm font-medium leading-5 text-[var(--text-primary)]">{session.topic}</p>
           <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
             {fmtDateTime(session.scheduledAt)} · {sessionMeta}
           </p>

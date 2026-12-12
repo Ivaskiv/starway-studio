@@ -15,9 +15,10 @@ import { dashboardDesignSystem } from '@/styles/design-system';
 
 interface VisionQuestionnaireProps {
   onComplete?: (visionId: string) => void;
+  embedded?: boolean;
 }
 
-export function VisionQuestionnaire({ onComplete }: VisionQuestionnaireProps) {
+export function VisionQuestionnaire({ onComplete, embedded = false }: VisionQuestionnaireProps) {
   const navigate = useNavigate();
   const typography = dashboardDesignSystem.typography;
   const spacing = dashboardDesignSystem.spacing;
@@ -63,7 +64,7 @@ export function VisionQuestionnaire({ onComplete }: VisionQuestionnaireProps) {
           <div className={spacing.stackSm}>
             <h1 className={typography.headingLg}>Твоє бачення</h1>
             <p className={typography.helper}>
-              Три запитання → повна система: vision · WEB-карта · цілі
+              {embedded ? 'Три запитання → твоє бачення, WEB-карта і цілі' : 'Три запитання → повна система: vision · WEB-карта · цілі'}
             </p>
           </div>
         </div>
@@ -107,14 +108,14 @@ export function VisionQuestionnaire({ onComplete }: VisionQuestionnaireProps) {
           subtitle="Збираємо vision, WEB-карту, цілі, фактори, ресурси, обмеження й рішення без втрати твоїх відповідей."
         />
         <div className="flex items-center gap-3 mb-6">
-          <Sparkles className="w-8 h-8 text-purple-400" />
+          <Sparkles className={embedded ? 'w-8 h-8 text-[var(--accent)]' : 'w-8 h-8 text-purple-400'} />
           <div>
             <h2 className="text-2xl font-bold text-white">Твоє бачення життя</h2>
             <p className="text-white/70 text-sm">Після цього згенеруємо не текст, а систему: vision + WEB-карту + цілі</p>
           </div>
         </div>
 
-        <div className="mb-6 rounded-2xl border border-white/10 bg-white/5 p-4">
+        {!embedded && <div className="mb-6 rounded-2xl border border-white/10 bg-white/5 p-4">
           <div className="flex items-start justify-between gap-4">
             <div>
               <p className="text-xs uppercase tracking-[0.18em] text-emerald-300/80">Seed example</p>
@@ -157,9 +158,9 @@ export function VisionQuestionnaire({ onComplete }: VisionQuestionnaireProps) {
               </ul>
             </div>
           </div>
-        </div>
+        </div>}
 
-        <div className="mb-6 flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/5 px-4 py-3">
+        {!embedded && <div className="mb-6 flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/5 px-4 py-3">
           <p className="text-sm text-white/70">
             Це очистить дані і почне заново
           </p>
@@ -172,7 +173,7 @@ export function VisionQuestionnaire({ onComplete }: VisionQuestionnaireProps) {
           >
             Почати заново
           </Button>
-        </div>
+        </div>}
 
         {/* Question 1 */}
         <div className="mb-6">
@@ -234,7 +235,7 @@ export function VisionQuestionnaire({ onComplete }: VisionQuestionnaireProps) {
             onClick={handleSubmit}
             disabled={isLoading || !idealLife.trim() || !noLongerNormal.trim() || !pointB.trim()}
             size="lg"
-            className="bg-gradient-to-r from-purple-500 to-pink-500"
+            className={embedded ? 'bg-[var(--accent)] text-[var(--on-accent)]' : 'bg-gradient-to-r from-purple-500 to-pink-500'}
           >
             {isLoading ? 'Генеруємо систему...' : 'Згенерувати систему'}
           </Button>
@@ -244,7 +245,7 @@ export function VisionQuestionnaire({ onComplete }: VisionQuestionnaireProps) {
       {/* Info */}
       <GlassCard className="p-4">
         <p className="text-white/70 text-sm">
-          💡 Після сабміту система збере vision, WEB-карту, вузли обмежень і ресурсів, цілі з діями та основу для daily cycle.
+          {embedded ? '💡 Після збереження система сформує бачення, WEB-карту, ресурси й обмеження, цілі та основу для щоденних дій.' : '💡 Після сабміту система збере vision, WEB-карту, вузли обмежень і ресурсів, цілі з діями та основу для daily cycle.'}
         </p>
       </GlassCard>
     </div>

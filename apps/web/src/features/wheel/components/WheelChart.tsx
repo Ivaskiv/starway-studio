@@ -22,6 +22,8 @@ type Props = {
   size?: number
   className?: string
   showInsights?: boolean
+  responsive?: boolean
+  showDetails?: boolean
 }
 
 export function WheelChart({
@@ -33,6 +35,8 @@ export function WheelChart({
   size = 600,
   className,
   showInsights = true,
+  responsive = false,
+  showDetails = false,
 }: Props) {
   const chartData = useMemo(
     () => resolveWheelSpheres({ data, spheres, scores }),
@@ -40,6 +44,7 @@ export function WheelChart({
   )
 
   const [hovered, setHovered] = useState<number | null>(null)
+  const [selected, setSelected] = useState<number | null>(null)
 
   const { strongest, weakest } = useMemo(() => analyzeWheel(chartData), [chartData])
 
@@ -117,15 +122,15 @@ export function WheelChart({
   const focusedIndex = showInsights
     ? chartData.findIndex((c) => c.id === activeCategoryId)
     : -1
-  const activeIndex = showInsights ? hovered ?? focusedIndex : -1
-  const popupIndex = showInsights && hovered !== null ? hovered : -1
+  const activeIndex = showInsights || showDetails ? hovered ?? selected ?? focusedIndex : -1
+  const popupIndex = showInsights || showDetails ? hovered ?? selected ?? -1 : -1
   const activeSphere = popupIndex >= 0 ? chartData[popupIndex] : null
   const activeActions = activeSphere?.actions ?? []
 
   return (
     <div className={clsx('flex justify-center', className)}>
-      <div className="relative overflow-visible">
-        <svg width={size} height={size} className="overflow-visible">
+      <div className={responsive ? 'relative w-full max-w-full' : 'relative overflow-visible'} style={responsive ? { maxWidth: size } : undefined}>
+        <svg width={size} height={size} viewBox={responsive ? `0 0 ${size} ${size}` : undefined} className={responsive ? 'h-auto max-w-full overflow-hidden' : 'overflow-visible'}>
 
           {/* --- СІРІ КІЛЬЦЯ --- */}
           {[0.2, 0.4, 0.6, 0.8, 1].map((s) => (
@@ -205,6 +210,29 @@ export function WheelChart({
             )
           })}
 
+          {showDetails && chartData.map((sphere, i) => (
+            <path
+              key={`${sphere.id}-target`}
+              data-wheel-sector={sphere.id}
+              d={sectorPath(i, 10)}
+              fill="transparent"
+              role="button"
+              tabIndex={0}
+              aria-label={`${sphere.name}: ${sphere.score} з 10`}
+              aria-pressed={selected === i}
+              onMouseEnter={() => setHovered(i)}
+              onMouseLeave={() => setHovered(null)}
+              onClick={() => { setHovered(null); setSelected(current => current === i ? null : i) }}
+              onKeyDown={event => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  setHovered(null)
+                  setSelected(current => current === i ? null : i)
+                }
+              }}
+            />
+          ))}
+
           {/* --- НАЗВИ --- */}
           {chartData.map((s, i) => {
             const isActive = activeIndex === i
@@ -213,6 +241,7 @@ export function WheelChart({
             return (
               <text
                 key={s.id}
+                className={showDetails ? 'pointer-events-none' : undefined}
                 fontSize="16"
                 fontWeight={isActive || (hovered == null && focusedIndex < 0 && isWeak) ? 600 : 400}
                 fill={
@@ -240,6 +269,7 @@ export function WheelChart({
             return (
               <circle
                 key={`dot-${i}`}
+                className={showDetails ? 'pointer-events-none' : undefined}
                 cx={p.x}
                 cy={p.y}
                 r={
@@ -257,8 +287,9 @@ export function WheelChart({
             )
           })}
 
-          {showInsights && popupIndex >= 0 && chartData[popupIndex] ? (
+          {(showInsights || showDetails) && popupIndex >= 0 && chartData[popupIndex] ? (
             <foreignObject
+              data-wheel-popup={chartData[popupIndex].id}
               x={clampPopupPosition(popupIndex).x}
               y={clampPopupPosition(popupIndex).y}
               width={popupWidth}
@@ -266,6 +297,7 @@ export function WheelChart({
               className="pointer-events-none overflow-visible"
             >
               <div className="relative z-[80] max-w-full overflow-hidden rounded-xl border border-blue-500/30 bg-[#0b1220]/90 p-3 text-center text-sm text-white shadow-xl backdrop-blur-xl transition-all duration-300">
+                {showDetails ? <div>{activeSphere?.name}: {activeSphere?.score} / 10</div> : <>
                 <div className="text-[10px] tracking-widest text-blue-400">
                   ЩО ЗРОБИТИ:
                 </div>
@@ -276,6 +308,7 @@ export function WheelChart({
                     </div>
                   ))}
                 </div>
+                </>}
               </div>
             </foreignObject>
           ) : null}

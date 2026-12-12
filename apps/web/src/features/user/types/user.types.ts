@@ -26,6 +26,7 @@ export interface UserSettings {
   bgColor?:     string | null
   notifications?: {
     enabled?: boolean
+    timezone?: string | null
     morningTime?: string | null
     eveningTime?: string | null
     types?: {

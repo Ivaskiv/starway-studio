@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url'
 import cookieParser from 'cookie-parser'
 import cors from 'cors'
 import { prisma } from './db/client.js'
+import type { AuthenticatedRequest } from './types/globalTypes.js'
 import { resolvePublicDeliverablesPath } from './lib/publicDeliverables.js'
 import { getUserAccessState } from './modules/subscriptions/payments/focus-access.js'
 import { resolveTelegramDeliveryMode } from './modules/telegram-mentor/runtime/botConfig.js'
@@ -199,6 +200,8 @@ import { renderWayForPayCheckoutPageHandler, resendFocusBlock12DevHandler } from
 import subscriptionsRoutes from './modules/subscriptions/routes.js'
 import trialRoutes from './modules/trial/routes.js'
 import userStateRoutes from './modules/user-state/routes.js'
+import { getUserJourney } from './modules/user-state/controller.js'
+import { telegramWebAppAuth } from './modules/auth/middleware/auth.js'
 import userRoutes from './modules/user/routes.js'
 import visionRoutes from './modules/vision/routes.js'
 import webMapRouter from './modules/web-map/web-map.router.js'
@@ -344,6 +347,10 @@ export function createApp(): Express {
   app.options('*', corsOptions)
   app.use(securityHeaders)
 
+  app.use('/api/subscriptions/payments/wayforpay/callback', express.json({
+    limit: '10mb',
+    verify: (req, _res, buffer) => { (req as Request & { wayForPayRawBody?: string }).wayForPayRawBody = buffer.toString('utf8') },
+  }))
   app.use(express.json({ limit: '10mb' }))
   app.use(express.urlencoded({ extended: true }))
   app.use(cookieParser())
@@ -521,6 +528,11 @@ export function createApp(): Express {
   app.use('/api/goals', goalsRoutes)
   app.use('/api/trial', trialRoutes)
   app.use('/api/user', userStateRoutes)
+  app.get('/api/user-journey', (req, res, next) => {
+    void telegramWebAppAuth(['USER', 'SUPERADMIN'])(req as AuthenticatedRequest, res, () => {
+      void getUserJourney(req as AuthenticatedRequest, res).catch(next)
+    }).catch(next)
+  })
   app.use('/api/user', userRoutes)
   app.use('/api/quota', quotaRoutes)
   app.use('/api/affiliate', affiliateRoutes)

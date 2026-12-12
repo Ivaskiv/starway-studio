@@ -6,6 +6,12 @@ import type { ZoomCalendarSession } from '@/features/zoom/zoom.types'
 import { getUserZoomCommercePresentation } from '@/features/zoom/zoom.utils'
 import { getCoachPrimaryStatus } from '@/features/zoom/utils/coachCalendarPresentation'
 
+const simulation = vi.hoisted(() => ({ available: false }))
+vi.mock('@/features/auth/services/accessApi', () => ({
+  useGetFocusSimulationQuery: (_arg: unknown, options: { skip: boolean }) => ({ data: options.skip ? undefined : { available: simulation.available } }),
+  useActivateFocusSimulationMutation: () => [vi.fn(), { isLoading: false, isError: false }],
+}))
+
 vi.mock('@/features/zoom/zoom.api', () => ({
   useBookPrivateSlotMutation: () => [vi.fn(), { isLoading: false }],
   useBookSlotMutation: () => [vi.fn(), { isLoading: false }],
@@ -23,6 +29,19 @@ vi.mock('@/features/subscription/utils/openExternalPaymentUrl', () => ({
 }))
 
 describe('SessionCard', () => {
+  it('shows test activation only when the server allows it and the same card offers booking after access', async () => {
+    const { SessionCard } = await import('@/features/zoom/components/calendar/SessionCard')
+    const session: ZoomCalendarSession = { id: 'group', type: 'group_practice', status: 'SCHEDULED', topic: 'ФОКУС', scheduledAt: '2099-10-10T10:00:00Z', canEdit: false, zoomLink: '' }
+    const render = (hasFocusAccess: boolean) => renderToStaticMarkup(createElement(SessionCard, { session, mode: 'user', userId: 'tester', onClose: vi.fn(), onAddToCalendar: vi.fn(), hasFocusAccess }))
+    simulation.available = false
+    expect(render(false)).not.toContain('ТЕСТОВА ОПЛАТА')
+    simulation.available = true
+    expect(render(false)).toContain('АКТИВУВАТИ ДОСТУП')
+    expect(render(false)).toContain('ТЕСТОВА ОПЛАТА · 1 ГРН')
+    expect(render(true)).toContain('ЗАПИСАТИСЯ НА ПРАКТИКУ')
+    expect(render(true)).not.toContain('ТЕСТОВА ОПЛАТА')
+    simulation.available = false
+  })
   it('shows each coach attendee with their own question or no question', async () => {
     const { SessionCard } = await import('@/features/zoom/components/calendar/SessionCard')
     const session = { id: 'group', type: 'group_practice', status: 'SCHEDULED', scheduledAt: '2099-10-27T17:00:00Z', topic: 'Практика', canEdit: true, zoomLink: '', attendees: [
@@ -435,6 +454,12 @@ describe('SessionCard', () => {
     expect(source).toContain('pb-[calc(5.5rem+env(safe-area-inset-bottom))]')
     expect(source).toContain('min-h-0 flex-1 overflow-y-auto overscroll-contain')
     expect(source).toContain('shrink-0 border-t border-white/10')
+    expect(source).toContain("import { formatUkrDate, getSessionMeta, getUserZoomCommercePresentation } from '../../zoom.utils'")
+    expect(source).toContain('data-booking-session-time')
+    expect(source).toContain('data-booking-session-eligibility')
+    expect(source).toContain('formatUkrDate(session.scheduledAt)')
+    expect(source).toContain('session.durationMinutes')
+    expect(source).toContain('getUserZoomCommercePresentation(session)')
     expect(source).toContain('З яким питанням ти хочеш прийти на Zoom?')
     expect(source).not.toContain('items-end justify-center')
   })
@@ -935,6 +960,28 @@ describe('SessionCard', () => {
       summary: '',
       recordingRef: '',
     })).toEqual({ attendeeCount: 50 })
+  })
+
+  it('does not turn unknown attendance into zero when building a completion', async () => {
+    const { buildZoomCompletionPayload } = await import('@/features/zoom/components/calendar/SessionCard')
+    expect(buildZoomCompletionPayload({
+      actualParticipantUserIds: [], attendeeCount: '', outcomeTopic: '', summary: '', recordingRef: '',
+    })).toEqual({})
+  })
+
+  it('allows a factual draft and shows unconfirmed attendance without a recording', async () => {
+    const { SessionCard } = await import('@/features/zoom/components/calendar/SessionCard')
+    const session: ZoomCalendarSession = {
+      id: 'unknown-attendance', scheduledAt: new Date(Date.now() - 3600000).toISOString(),
+      topic: 'Практика', status: 'SCHEDULED', type: 'group_practice',
+      canEdit: true, attendeesCount: 1, attendees: [{ userId: 'u1', attended: false }],
+    }
+    const markup = renderToStaticMarkup(createElement(SessionCard, {
+      session, mode: 'coach', userId: 'coach', initialCompletionOpen: true, onClose: vi.fn(),
+    }))
+    expect(markup).toContain('НЕ ПІДТВЕРДЖЕНО')
+    expect(markup).not.toContain('Запис ще не готовий.')
+    expect(markup).not.toMatch(/disabled=""[^>]*>Заповнити/)
   })
 
   it('renders completed outcome from canonical DTO fields', async () => {

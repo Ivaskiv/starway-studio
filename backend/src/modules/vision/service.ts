@@ -1,4 +1,5 @@
 import { prisma } from '../../db/client.js'
+import type { Prisma } from '@starway/db/prisma-client'
 import { openai } from '../../lib/openai.js'
 import { updateUserState } from '../../core/orchestrator/userState.js'
 import { VisionAnswers, type VisionStatement } from './types.js'
@@ -126,14 +127,15 @@ function enrichOrchestrator(system: VisionSystem, userId: string): VisionSystem 
   }
 }
 
-async function upsertVisionWebMap(userId: string, system: VisionSystem) {
+async function upsertVisionWebMap(userId: string, system: VisionSystem, createOnly = false, db: Pick<Prisma.TransactionClient, 'annualStrategyMap'> = prisma) {
   const year = new Date().getFullYear()
 
-  return prisma.annualStrategyMap.upsert({
+  const args = {
     where: { userId },
     create: {
       userId,
       year,
+      status: 'active',
       vision: system.statement,
       goals: {
         create: system.goals.map((goal, index) => ({
@@ -182,7 +184,9 @@ async function upsertVisionWebMap(userId: string, system: VisionSystem) {
       goals: { orderBy: { priority: 'asc' } },
       monthlyReviews: true,
     },
-  })
+  } satisfies Prisma.AnnualStrategyMapUpsertArgs
+  if (createOnly) return db.annualStrategyMap.create({ data: args.create, include: args.include })
+  return db.annualStrategyMap.upsert(args)
 }
 
 async function generateVisionSystem(userId: string, answers: VisionAnswers) {
@@ -206,16 +210,17 @@ export async function createVisionStatement(
   if (!user) throw new Error('user_not_found')
 
   const system = await generateVisionSystem(userId, answers)
-  await upsertVisionWebMap(userId, system)
-
-  const vision = await prisma.visionStatement.create({
-    data: {
-      userId,
-      statement: system.statement,
-      title: 'vision-system',
-      content: serializeVisionSystemContent(system),
-      questionnaire: questionnaireData,
-    },
+  const vision = await prisma.$transaction(async tx => {
+    await upsertVisionWebMap(userId, system, true, tx)
+    return tx.visionStatement.create({
+      data: {
+        userId,
+        statement: system.statement,
+        title: 'vision-system',
+        content: serializeVisionSystemContent(system),
+        questionnaire: questionnaireData,
+      },
+    })
   })
 
   return buildVisionResponse(vision, system) as VisionStatement

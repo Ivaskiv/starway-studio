@@ -161,8 +161,46 @@ type UpdateGoalProgressResponse = {
   goal: WebMapGoal
 }
 
+type CreateWebMapGoalRequest = {
+  requestId: string
+  title: string
+  actions: string[]
+}
+
+type CreateWebMapGoalResponse = {
+  goal: WebMapGoal
+}
+
+type SetPrimaryGoalResponse = {
+  map: WebMap
+}
+
 type RunMonthlyAnalysisResponse = {
   monthPlan: MonthPlan | null
+}
+
+type ConfirmMonthPlanResponse = {
+  monthPlan: MonthPlan
+}
+
+type GenerateMonthPlanAiDraftResponse = {
+  draft: MonthPlanAiDraft
+}
+
+export type ConfirmMonthPlanInput = {
+  year: number
+  month: number
+  goalId: string
+  focus: string
+  actions: string[]
+}
+
+export type GenerateMonthPlanAiDraftInput = Pick<ConfirmMonthPlanInput, 'year' | 'month' | 'goalId'> & { consent: boolean }
+
+export type MonthPlanAiDraft = {
+  goalId: string
+  focus: string
+  actions: string[]
 }
 
 type DailyQuestionResponse = {
@@ -175,6 +213,9 @@ type DailyQuestionResponse = {
 // ── API ───────────────────────────────────────────────────────
 export const webMapApi = api.injectEndpoints({
   endpoints: builder => ({
+    sendCoachQuestion: builder.mutation<{ success: true }, { message: string; aiConsent: boolean }>({
+      query: body => ({ url: '/web-map/coach-question', method: 'POST', body }),
+    }),
     getWebMap: builder.query<WebMap | null, void>({
       query: () => '/web-map',
       transformResponse: (response: GetWebMapResponse) => response.map,
@@ -201,6 +242,26 @@ export const webMapApi = api.injectEndpoints({
       invalidatesTags: ['WebMap'],
     }),
 
+    createWebMapGoal: builder.mutation<WebMapGoal, CreateWebMapGoalRequest>({
+      query: body => ({
+        url: '/web-map/goals',
+        method: 'POST',
+        body,
+      }),
+      transformResponse: (response: CreateWebMapGoalResponse) => response.goal,
+      invalidatesTags: ['WebMap'],
+    }),
+
+    setPrimaryGoal: builder.mutation<WebMap, { goalId: string }>({
+      query: body => ({
+        url: '/web-map/main-goal',
+        method: 'PUT',
+        body,
+      }),
+      transformResponse: (response: SetPrimaryGoalResponse) => response.map,
+      invalidatesTags: ['WebMap'],
+    }),
+
     runMonthlyAnalysis: builder.mutation<MonthPlan | null, void>({
       query: () => ({
         url: '/web-map/analysis',
@@ -208,6 +269,25 @@ export const webMapApi = api.injectEndpoints({
       }),
       transformResponse: (response: RunMonthlyAnalysisResponse) => response.monthPlan,
       invalidatesTags: ['WebMap'],
+    }),
+
+    confirmMonthPlan: builder.mutation<MonthPlan, ConfirmMonthPlanInput>({
+      query: ({ year, month, ...body }) => ({
+        url: `/web-map/month-plans/${year}/${month}`,
+        method: 'PUT',
+        body,
+      }),
+      transformResponse: (response: ConfirmMonthPlanResponse) => response.monthPlan,
+      invalidatesTags: ['WebMap'],
+    }),
+
+    generateMonthPlanAiDraft: builder.mutation<MonthPlanAiDraft, GenerateMonthPlanAiDraftInput>({
+      query: ({ year, month, goalId, consent }) => ({
+        url: `/web-map/month-plans/${year}/${month}/ai-draft`,
+        method: 'POST',
+        body: { goalId, consent },
+      }),
+      transformResponse: (response: GenerateMonthPlanAiDraftResponse) => response.draft,
     }),
 
     getDailyQuestion: builder.query<DailyQuestionResponse['question'], void>({
@@ -219,9 +299,14 @@ export const webMapApi = api.injectEndpoints({
 })
 
 export const {
+  useSendCoachQuestionMutation,
   useGetWebMapQuery,
   useGenerateWebMapMutation,
   useUpdateGoalProgressMutation,
+  useCreateWebMapGoalMutation,
+  useSetPrimaryGoalMutation,
   useRunMonthlyAnalysisMutation,
+  useConfirmMonthPlanMutation,
+  useGenerateMonthPlanAiDraftMutation,
   useGetDailyQuestionQuery,
 } = webMapApi

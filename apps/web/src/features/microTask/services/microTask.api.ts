@@ -1,11 +1,36 @@
 import type { MicroTask } from '../types/types'
 import { api } from '@/services/api'
 
+export type MicroTaskResponse = {
+  id: string
+  microTaskId: string
+  userId: string
+  reflection: string
+  completed: boolean
+  allowAnalysis: boolean
+}
+
 export const microTaskApi = api.injectEndpoints({
   endpoints: builder => ({
     getMicroTasks: builder.query<MicroTask[], void>({
       query: () => '/mentor/micro-tasks',
       providesTags: ['MicroTasks'],
+    }),
+    getMicroTaskResponses: builder.query<MicroTaskResponse[], void>({
+      query: () => '/mentor/micro-tasks/response',
+    }),
+    saveMicroTaskResponse: builder.mutation<MicroTaskResponse, { microTaskId: string; reflection: string; allowAnalysis: boolean; completed?: boolean }>({
+      query: body => ({ url: '/mentor/micro-tasks/response', method: 'POST', body }),
+      async onQueryStarted(_input, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled
+          dispatch(microTaskApi.util.updateQueryData('getMicroTaskResponses', undefined, draft => {
+            const index = draft.findIndex(item => item.microTaskId === data.microTaskId)
+            if (index < 0) draft.push(data)
+            else draft[index] = data
+          }))
+        } catch { /* The editor retains the unsaved value. */ }
+      },
     }),
     createManualMicroTask: builder.mutation<
       MicroTask,
@@ -71,6 +96,8 @@ export const microTaskApi = api.injectEndpoints({
 
 export const {
   useGetMicroTasksQuery,
+  useGetMicroTaskResponsesQuery,
+  useSaveMicroTaskResponseMutation,
   useCreateManualMicroTaskMutation,
   useReplaceManualMicroTasksMutation,
   useCompleteMicroTaskMutation,

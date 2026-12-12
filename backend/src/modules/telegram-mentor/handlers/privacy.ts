@@ -1,6 +1,4 @@
 import type { Context } from 'telegraf'
-import { Markup } from 'telegraf'
-import { stankeyContent } from '@/products/stankey/config/stankey.content.js'
 import { prisma } from '../../../db/client.js'
 import { getUserAccessState } from '../../subscriptions/payments/focus-access.js'
 import { loadAbTestProgress } from '@/products/ab-system/telegram/progress.js'
@@ -11,24 +9,15 @@ import {
   resolveLinkedUserIdFromContext,
   type StartUserSnapshot,
 } from './start.js'
-import { requireTelegramBotConfig } from '../runtime/botConfig.js'
 import { planMessage } from '../conversation/delivery/planDelivery.js'
 
-const PRIVACY_BACK_ACTION = 'privacy:back'
-const PRIVACY_TITLE = '<b>Політика конфіденційності чат-бота</b>'
-
-function getBotName(): string {
-  return requireTelegramBotConfig('privacy handler').username
-}
-
-function buildPrivacyKeyboard() {
-  return Markup.inlineKeyboard([
-    [Markup.button.callback(stankeyContent.telegram.buttons.back, PRIVACY_BACK_ACTION)],
-  ]).reply_markup
-}
+const PRIVACY_TITLE = '<b>ПРИВАТНІСТЬ У STARWAY</b>'
+const LEGACY_PRIVACY_TITLE = '<b>Політика конфіденційності чат-бота</b>'
+const PRIVACY_CONTACT = 'nadyastarway@gmail.com'
 
 function isPrivacyScreenText(text: string | undefined): boolean {
-  return String(text ?? '').includes(PRIVACY_TITLE)
+  const message = String(text ?? '')
+  return message.includes(PRIVACY_TITLE) || message.includes(LEGACY_PRIVACY_TITLE)
 }
 
 async function buildPreviousMenuPayload(ctx: Context, userId: string | null) {
@@ -77,40 +66,25 @@ async function buildPreviousMenuPayload(ctx: Context, userId: string | null) {
 
 export async function handlePrivacy(ctx: Context) {
   try {
-    const botName = getBotName()
-
     const text = [
       PRIVACY_TITLE,
       '',
-      '<b>1. Вступ</b>',
-      `Ця Політика конфіденційності описує, як ми, власники бота "${botName}", використовуємо та захищаємо ваші дані. Ці дані можуть бути надані вами або отримані нами під час взаємодії з ботом "${botName}". У цій Політиці конфіденційності "ми", "нас" і "наш" стосуються власників бота, а "ви" — користувача.`,
-      'Цей бот є частиною екосистеми ботів Telegram. Щоб дізнатися більше, вставити посилання на <a href="https://telegram.org/privacy/?setln=uk">Політику конфіденційності Telegram</a>.',
-      'Цей бот працює на базі <a href="https://sendpulse.com/ua/features/chatbot/telegram">SendPulse</a>, компанія обробляє інформацію відповідно до <a href="https://sendpulse.com/ua/legal/pp">Політики конфіденційності SendPulse</a>.',
+      'Це коротке повідомлення про обробку даних у STARWAY. Повна публічна політика ще проходить юридичну перевірку.',
       '',
-      '<b>2. Дані, які ми збираємо</b>',
-      '- Ім’я, прізвище, username, фото профілю Telegram.',
-      '- Повідомлення користувача у боті, поки бот активний.',
+      '<b>ЯКІ ДАНІ ВИКОРИСТОВУЄМО</b>',
+      'Відомості, які ви надаєте в боті або сервісі, дані Telegram-взаємодії, а також дані, потрібні для облікового запису, доступу до функцій, підтримки та оплат, якщо ви ними користуєтеся.',
       '',
-      '<b>3. Правові підстави для оброблення персональних даних</b>',
-      '1. Забезпечення функціонування бота.',
-      '2. Технічна підтримка (швидке знаходження чату по username).',
-      '3. Статистика використання.',
+      '<b>ДЛЯ ЧОГО</b>',
+      'Щоб надавати функції STARWAY, перевіряти доступ, зберігати ваші підтверджені дані, забезпечувати безпеку та відповідати на звернення підтримки.',
       '',
-      '<b>4. Розкриття персональних даних</b>',
-      '- Дані зберігаються на серверах третьої сторони (SendPulse).',
-      '- Не передаємо стороннім, крім випадків вимоги закону.',
-      '- Дані зберігаються в межах ЄС і передаються тільки в країни зі стандартами захисту.',
+      '<b>НЕОБОВ’ЯЗКОВИЙ AI-ПЛАН</b>',
+      'Якщо AI-формування місячного плану стане доступним, перед окремим запитом буде показано, який мінімальний планувальний контекст може бути передано OpenAI. Це повідомлення не означає, що AI-передача вже активована.',
       '',
-      '<b>5. Видалення персональних даних</b>',
-      '- Заблокувавши бота, дані видаляються автоматично.',
-      '- Деякі дані можуть зберігатися до 30 днів.',
-      '',
-      '<b>6. Зміни в політиці</b>',
-      '- Текст політики може змінюватися.',
-      '- Щоб перевірити актуальну версію, надішліть команду <i>/privacy</i>.',
+      '<b>ЗВЕРНЕННЯ ЩОДО ДАНИХ</b>',
+      `Щоб попросити доступ, виправлення або видалення даних, напишіть: <a href="mailto:${PRIVACY_CONTACT}">${PRIVACY_CONTACT}</a>.`,
     ].join('\n')
 
-    await planMessage(ctx, 'ctx.reply', 'privacy_policy', text, buildPrivacyKeyboard(), 'HTML')
+    await planMessage(ctx, 'ctx.reply', 'privacy_policy', text, undefined, 'HTML')
   } catch (error) {
     console.error('[TelegramMentor] privacy error:', error)
     const payload = await buildPreviousMenuPayload(

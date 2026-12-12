@@ -4,14 +4,8 @@ import { prisma } from '../../../db/client.js';
 import { AuthenticatedRequest } from '../../../types/globalTypes.js';
 import { trackEvent } from '../../events/service.js';
 import { resolveUserState } from '../../telegram-mentor/handlers/start.js';
-import { resolveTelegramProductSummary } from '../../telegram-mentor/services/product/summary.js';
-import { markAbTestZoomAttended, markAbTestZoomRegistered } from '@/products/ab-system/telegram/service.js';
-import { schedulePostZoomBridge, scheduleUpgradeOffer } from '@/modules/subscriptions/payments/business/service.js';
-import { resolveUserLifecycle } from '@/modules/users/runtime/resolveUserLifecycle.js';
-import { notificationService } from '../../../services/notifications/NotificationService.js';
-import { NotificationEvent } from '../../../services/notifications/NotificationEvent.js';
+import { markAbTestZoomRegistered } from '@/products/ab-system/telegram/service.js';
 import {
-  sendDedupedTelegramMessage,
   sendOpsTelegramMessage,
 } from '../../../lib/telegram.js';
 import {
@@ -105,23 +99,6 @@ const getCurrentExpertId = async (userId: string | undefined): Promise<string> =
 
   if (!user?.expertId) throw new Error('Expert ID not found for this user');
   return user.expertId;
-};
-
-const getTelegramChatId = async (userId: string): Promise<string | null> => {
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: {
-      telegramChatId: true,
-      telegramLinks: {
-        where: { isActive: true, chatId: { not: null } },
-        orderBy: { createdAt: 'desc' },
-        take: 1,
-        select: { chatId: true },
-      },
-    },
-  });
-
-  return user?.telegramChatId ?? user?.telegramLinks[0]?.chatId ?? null;
 };
 
 export async function syncZoomRegistrationLifecycle(userId: string, sessionId: string): Promise<void> {
@@ -445,29 +422,12 @@ export async function markAttendedHandler(req: AuthenticatedRequest, res: Respon
         zoom_index: 1,
       },
     });
-    const productSummary = await resolveTelegramProductSummary(attendee.userId).catch(() => null)
-    const primaryProductKey = productSummary?.primary?.key ?? null
-    if (primaryProductKey === 'STANKEY') {
-      // STANKEY: isolated product — not ecosystem
-      return res.status(200).json(attendee);
-    }
-
-    await markAbTestZoomAttended(attendee.userId, attendee.sessionId).catch(() => undefined)
-
     const user = await prisma.user.findUnique({
       where: { id: attendee.userId },
       select: {
         lifecycleState: true,
-        currentState: true,
-        currentStep: true,
-        funnelStage: true,
-        settings: true,
       },
     })
-    const settings = user?.settings && typeof user.settings === 'object' && !Array.isArray(user.settings)
-      ? user.settings as Record<string, unknown>
-      : {}
-    const hardBridgeSentAt = typeof settings.hardBridgeSentAt === 'string' ? settings.hardBridgeSentAt : null
     const zoomCount = await prisma.zoomSessionAttendee.count({
       where: {
         userId: attendee.userId,
@@ -480,81 +440,6 @@ export async function markAttendedHandler(req: AuthenticatedRequest, res: Respon
         where: { id: attendee.userId },
         data: { lifecycleState: 'POST_ZOOM_1' },
       })
-    }
-
-    const resolvedLifecycle = resolveUserLifecycle(user ?? {}).value
-    const bridge = schedulePostZoomBridge(attendee.userId, {
-      zoomCount,
-      lifecycle: resolvedLifecycle,
-      bridgeSentAt: typeof settings.bridgeSentAt === 'string' ? settings.bridgeSentAt : null,
-      productKey: primaryProductKey,
-    })
-
-    if (bridge.scheduled) {
-      try {
-        const bridgeSentAt = new Date().toISOString()
-        await prisma.user.update({
-          where: { id: attendee.userId },
-          data: {
-            settings: {
-              ...settings,
-              bridgeSentAt,
-            },
-          },
-        })
-
-        await notificationService.schedule(NotificationEvent.AB_TEST_FOLLOWUP, attendee.userId, new Date(Date.now() + bridge.delayMs), {
-          flow_timer_id: 'PLATFORM_INVITE_AFTER_ZOOM_1',
-          lifecycle_stage: 'S7_PLATFORM_INVITE',
-          delay_ms: bridge.delayMs,
-          message_key: 'PLATFORM_INVITE_AFTER_ZOOM',
-          result_key: null,
-          payment_url: bridge.paymentUrl,
-        }).catch(() => undefined)
-      } catch (bridgeError) {
-        console.warn('⚠️ Post-Zoom bridge scheduling skipped', {
-          userId: attendee.userId,
-          error: bridgeError instanceof Error ? bridgeError.message : 'unknown_error',
-        })
-      }
-    }
-
-    const upgradeOffer = scheduleUpgradeOffer(attendee.userId, {
-      zoomCount,
-      lifecycle: resolvedLifecycle,
-      bridgeSentAt: typeof settings.bridgeSentAt === 'string' ? settings.bridgeSentAt : null,
-      hardBridgeSentAt,
-      productKey: primaryProductKey,
-    })
-
-    if (upgradeOffer.scheduled) {
-      const chatId = await getTelegramChatId(attendee.userId)
-      if (chatId) {
-        try {
-          await sendDedupedTelegramMessage(chatId, upgradeOffer.text, {
-            reply_markup: {
-              inline_keyboard: [
-                [{ text: upgradeOffer.ctaText, url: upgradeOffer.paymentUrl }],
-              ],
-            },
-          })
-
-          await prisma.user.update({
-            where: { id: attendee.userId },
-            data: {
-              settings: {
-                ...settings,
-                hardBridgeSentAt: new Date().toISOString(),
-              },
-            },
-          }).catch(() => undefined)
-        } catch (error) {
-          console.warn('⚠️ Hard bridge scheduling skipped', {
-            userId: attendee.userId,
-            error: error instanceof Error ? error.message : 'unknown_error',
-          })
-        }
-      }
     }
 
     return res.status(200).json(attendee);

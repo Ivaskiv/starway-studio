@@ -7,18 +7,29 @@ const mockGetUserLatestWeeklyReportSummary = vi.fn()
 const mockQuestionContext = vi.fn()
 const mockSaveQuestion = vi.fn()
 const mockSendOps = vi.fn()
+const mockMarkAttended = vi.fn()
+const mockSchedulePostZoomBridge = vi.fn()
+const mockScheduleUpgradeOffer = vi.fn()
+const mockMarkAbTestZoomAttended = vi.fn()
+const mockUserFindUnique = vi.fn()
+const mockUserUpdate = vi.fn()
+const mockAttendeeCount = vi.fn()
+const mockResolveUserState = vi.fn()
+const mockResolveTelegramProductSummary = vi.fn()
+const mockResolveUserLifecycle = vi.fn()
 
 vi.mock('../../../../src/db/client.js', () => ({
   prisma: {
     zoomSessionAttendee: {
       findMany: (...args: unknown[]) => mockFindMany(...args),
+      count: (...args: unknown[]) => mockAttendeeCount(...args),
     },
     event: {
       findMany: (...args: unknown[]) => mockFindCancellationEvents(...args),
     },
     user: {
-      findUnique: vi.fn(),
-      update: vi.fn(),
+      findUnique: (...args: unknown[]) => mockUserFindUnique(...args),
+      update: (...args: unknown[]) => mockUserUpdate(...args),
     },
   },
 }))
@@ -28,25 +39,25 @@ vi.mock('../../../../src/modules/events/service.js', () => ({
 }))
 
 vi.mock('../../../../src/modules/telegram-mentor/handlers/start.js', () => ({
-  resolveUserState: vi.fn(),
+  resolveUserState: (...args: unknown[]) => mockResolveUserState(...args),
 }))
 
 vi.mock('../../../../src/modules/telegram-mentor/services/product/summary.js', () => ({
-  resolveTelegramProductSummary: vi.fn(),
+  resolveTelegramProductSummary: (...args: unknown[]) => mockResolveTelegramProductSummary(...args),
 }))
 
 vi.mock('@/products/ab-system/telegram/service.js', () => ({
-  markAbTestZoomAttended: vi.fn(),
+  markAbTestZoomAttended: (...args: unknown[]) => mockMarkAbTestZoomAttended(...args),
   markAbTestZoomRegistered: vi.fn(),
 }))
 
 vi.mock('@/modules/subscriptions/payments/business/service.js', () => ({
-  schedulePostZoomBridge: vi.fn(),
-  scheduleUpgradeOffer: vi.fn(),
+  schedulePostZoomBridge: (...args: unknown[]) => mockSchedulePostZoomBridge(...args),
+  scheduleUpgradeOffer: (...args: unknown[]) => mockScheduleUpgradeOffer(...args),
 }))
 
 vi.mock('@/modules/users/runtime/resolveUserLifecycle.js', () => ({
-  resolveUserLifecycle: vi.fn(),
+  resolveUserLifecycle: (...args: unknown[]) => mockResolveUserLifecycle(...args),
 }))
 
 vi.mock('../../../../src/services/notifications/NotificationService.js', () => ({
@@ -85,7 +96,7 @@ vi.mock('../../../../src/modules/zoom/index.js', () => ({
   getZoomBookingNotificationContext: (...args: unknown[]) => mockQuestionContext(...args),
   getUserPreviousZoomSessionRecap: (...args: unknown[]) =>
     mockGetUserPreviousZoomSessionRecap(...args),
-  markAttended: vi.fn(),
+  markAttended: (...args: unknown[]) => mockMarkAttended(...args),
   registerAttendee: vi.fn(),
   saveBookingPreparationForAttendee: vi.fn(),
   saveBookingQuestionForAttendee: (...args: unknown[]) => mockSaveQuestion(...args),
@@ -106,7 +117,7 @@ vi.mock('../../../../src/modules/zoom/index.ts', () => ({
   getZoomBookingNotificationContext: (...args: unknown[]) => mockQuestionContext(...args),
   getUserPreviousZoomSessionRecap: (...args: unknown[]) =>
     mockGetUserPreviousZoomSessionRecap(...args),
-  markAttended: vi.fn(),
+  markAttended: (...args: unknown[]) => mockMarkAttended(...args),
   registerAttendee: vi.fn(),
   saveBookingPreparationForAttendee: vi.fn(),
   saveBookingQuestionForAttendee: (...args: unknown[]) => mockSaveQuestion(...args),
@@ -134,6 +145,44 @@ describe('question notification privacy', () => {
     expect(mockSendOps.mock.calls[0][0]).toContain('НОВЕ ПИТАННЯ ДО ZOOM')
     expect(JSON.stringify(mockSendOps.mock.calls[0])).not.toContain(question)
     expect(mockSendOps.mock.calls[0][2]).toMatchObject({ messageType: 'zoom_booking_question', source: 'zoom.controller' })
+  })
+})
+
+describe('markAttendedHandler', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it.each([
+    ['group practice', 'group-session-1'],
+    ['individual session', 'individual-session-1'],
+  ])('does not schedule AI acquisition from %s attendance', async (_kind, sessionId) => {
+    const { markAttendedHandler } = await import('../../../../src/modules/zoom/api/controller.ts')
+    mockMarkAttended.mockResolvedValue({ id: `attendee-${sessionId}`, userId: 'user-1', sessionId })
+    mockResolveUserState.mockResolvedValue(null)
+    mockResolveTelegramProductSummary.mockResolvedValue({ primary: { key: 'FOCUS' } })
+    mockMarkAbTestZoomAttended.mockResolvedValue(undefined)
+    mockResolveUserLifecycle.mockReturnValue({ value: 'focus_active' })
+    mockSchedulePostZoomBridge.mockReturnValue({ scheduled: true, delayMs: 0, paymentUrl: 'https://example.test/ai' })
+    mockScheduleUpgradeOffer.mockReturnValue({ scheduled: false })
+    mockUserFindUnique.mockResolvedValue({ lifecycleState: 'FOCUS_PAID', settings: {} })
+    mockAttendeeCount.mockResolvedValue(1)
+    mockUserUpdate.mockResolvedValue(undefined)
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis() }
+    const next = vi.fn()
+
+    await markAttendedHandler({ body: { attendeeId: `attendee-${sessionId}` } } as never, res as never, next)
+
+    expect(next).not.toHaveBeenCalled()
+    expect(res.status).toHaveBeenCalledWith(200)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ sessionId }))
+    expect(mockUserUpdate).toHaveBeenCalledWith({
+      where: { id: 'user-1' },
+      data: { lifecycleState: 'POST_ZOOM_1' },
+    })
+    expect(mockMarkAbTestZoomAttended).not.toHaveBeenCalled()
+    expect(mockSchedulePostZoomBridge).not.toHaveBeenCalled()
+    expect(mockScheduleUpgradeOffer).not.toHaveBeenCalled()
   })
 })
 

@@ -7,6 +7,7 @@ import {
   interpolateFirstName,
 } from '@/products/ab-system/content/abTest.results.js'
 import { getUserAccessState } from '../../subscriptions/payments/focus-access.js'
+import { prisma } from '../../../db/client.js'
 import {
   getCurrentWeekZoomOverview,
   getUpcomingZoomBookingView,
@@ -16,6 +17,8 @@ import {
   getUserCalendarRequestsForWindow,
 } from '../../zoom/commerce/zoom.commerce-request.service.js'
 import { buildZoomCalendarUrl } from '../../zoom/urls.js'
+import { getTelegramAppUrl } from '../keyboards.js'
+import { resolveTelegramWebappUrl } from '../../../config/webapp.js'
 import {
   buildCanonicalResultKeyboard,
   resolveCanonicalResultActionPolicy,
@@ -42,6 +45,10 @@ const DAY_MS = 24 * 60 * 60 * 1000
 
 type HomeMessagePayload = StartMessagePayload & {
   digestText?: string
+}
+
+export type StartEntryMessage = StartMessagePayload & {
+  photo: string
 }
 
 type CanonicalResultKey = Parameters<typeof buildCanonicalResultKeyboard>[0]['resultKey']
@@ -71,17 +78,15 @@ function buildPreviewZoomCalendarButtons(input: {
     isMyBooking: false,
     zoomCalendarUrl: input.zoomCalendarUrl,
   })
-  const [calendarRow, focusRow, programRow] = canonicalKeyboard.inline_keyboard
-  const calendarButton = calendarRow?.[0]
+  const [, focusRow, programRow] = canonicalKeyboard.inline_keyboard
   const focusButton = focusRow?.[0]
   const programButton = programRow?.[0]
 
-  if (!calendarButton || !focusButton || !programButton) {
-    throw new Error('CANONICAL_ZOOM_CALENDAR_BUTTONS_UNAVAILABLE')
+  if (!focusButton || !programButton) {
+    throw new Error('CANONICAL_WORKSPACE_CONTINUATION_BUTTONS_UNAVAILABLE')
   }
 
   return [
-    [{ ...calendarButton, text: 'ZOOM КАЛЕНДАР' }],
     [focusButton, programButton],
   ] as StartMessagePayload['buttons']
 }
@@ -443,6 +448,47 @@ function headerSection(user: StartUserSnapshot): string | null {
   return name
 }
 
+/**
+ * Native Telegram entry cards for users who already have an active Focus/Zoom
+ * path. They intentionally reuse the canonical calendar URL and mentor
+ * continuation callback; no product state is created or inferred here.
+ */
+export function buildVerifiedStartEntryMessages(
+  user: Pick<StartUserSnapshot, 'lifecycleState' | 'hasActiveZoomAccess'>,
+): StartEntryMessage[] {
+  if (
+    user.hasActiveZoomAccess === false ||
+    (user.lifecycleState !== 'FOCUS_PAID' && user.lifecycleState !== 'ZOOM_MEMBER')
+  ) {
+    return []
+  }
+
+  return [
+    {
+      photo: resolveTelegramWebappUrl('/images/telegram-start/starway-zoom-calendar.png'),
+      text: joinBlocks([
+        bold('ТВІЙ ZOOM-КАЛЕНДАР'),
+        'Календар Zoom — частина твого робочого простору STARWAY. Переглядай розклад і записуйся відповідно до свого доступу.',
+      ]),
+      buttons: [[{
+        text: 'ВІДКРИТИ ZOOM-КАЛЕНДАР',
+        web_app: { url: buildZoomCalendarUrl() },
+      }]],
+    },
+    {
+      photo: resolveTelegramWebappUrl('/images/telegram-start/starway-ai-coach.png'),
+      text: joinBlocks([
+        bold('AI-КОУЧ STARWAY'),
+        'Продовжуй роботу над своїм фокусом, цілями та наступними діями у STARWAY.',
+      ]),
+      buttons: [[{
+        text: 'ПРОДОВЖИТИ В TELEGRAM',
+        callback_data: 'continue_ai_mentor',
+      }]],
+    },
+  ]
+}
+
 async function resolveCompletedUserHome(
   user: StartUserSnapshot,
   input?: {
@@ -464,12 +510,9 @@ async function resolveCompletedUserHome(
   const result = getAbTestResultDefinition(resultKey)
   const diagnosticText = interpolateFirstName(result.msg1, user.firstName)
 
-  const [resolvedAccessState, upcomingZoom] = await Promise.all([
-    input && 'accessState' in input
-      ? Promise.resolve(input.accessState ?? null)
-      : getUserAccessState(user.id).catch(() => null),
-    getUpcomingZoomBookingView(user.id).catch(() => null),
-  ])
+  const resolvedAccessState = input && 'accessState' in input
+    ? input.accessState ?? null
+    : await getUserAccessState(user.id).catch(() => null)
 
   const greeting = user.firstName?.trim()
     ? `${escapeTelegramHtml(user.firstName.trim())}, рада бачити тебе знову.`
@@ -480,52 +523,105 @@ async function resolveCompletedUserHome(
     || resolvedAccessState?.state === 'FOCUS_ACTIVE'
     || resolvedAccessState?.state === 'FREE_WEEK1'
 
-  const bookedUpcoming = upcomingZoom?.isMyBooking === true
-
-  const currentStateText = hasZoomAccess
-    ? bookedUpcoming
-      ? 'Ти вже перейшла від результату до Zoom-практики і записалась на найближчу зустріч.'
-      : 'Ти вже перейшла від результату до Zoom-практики і зараз можеш обрати найближчу зустріч.'
-    : 'Ти вже побачила свій результат, але до Zoom-практики ще не переходила.'
-
-  const zoomStatusLines = resolveZoomStatusText({ upcomingZoom })
   const previewZoomCalendarButtons = buildPreviewZoomCalendarButtons({
     resultKey,
     zoomCalendarUrl: buildZoomCalendarUrl(),
   })
 
-  if (hasZoomAccess) {
-    const nextStepText = bookedUpcoming
-      ? '<b>Наступний крок:</b> відкрий деталі найближчої Zoom-практики і продовжуй з тієї точки, де зупинилась.'
-      : '<b>Наступний крок:</b> обери найближчу Zoom-практику і запишись.'
-
-    return {
-      text: [
-        greeting,
-        '',
-        `Минулого разу твій тест показав <b>${result.title}</b>:`,
-        '',
-        diagnosticText,
-        '',
-        currentStateText,
-        '',
-        resolveAccessStatusText({ state: resolvedAccessState }),
-        '',
-        ...zoomStatusLines,
-        '',
-        nextStepText,
-      ].join('\n'),
-      buttons: previewZoomCalendarButtons,
+  if (!resolvedAccessState?.hasFocus) {
+    const paymentContext = resolvedAccessState
+      ? await Promise.all([
+          prisma.productSubscription.findFirst({
+            where: { userId: user.id, product: { code: { equals: 'focus', mode: 'insensitive' } } },
+            select: { status: true, paidAt: true, expiresAt: true, amount: true },
+          }),
+          prisma.paymentLog.findFirst({
+            where: { userId: user.id, status: { in: ['PENDING', 'SUCCESS'] }, OR: [
+              { orderReference: { startsWith: 'focus_' } },
+              { metadata: { path: ['productId'], equals: 'focus' } },
+            ] },
+            orderBy: { createdAt: 'desc' },
+            select: { status: true, processedAt: true, createdAt: true },
+          }),
+          prisma.checkoutSession.findFirst({
+            where: { userId: user.id, productCode: 'focus', status: { in: ['CREATED', 'OPENED', 'PROCESSING'] }, expiresAt: { gt: new Date() }, invalidatedAt: null },
+            orderBy: { createdAt: 'desc' },
+            select: { status: true, createdAt: true },
+          }),
+        ]).catch(() => null)
+      : null
+    const [subscription, payment, checkout] = paymentContext ?? [null, null, null]
+    const confirmedAwaitingActivation = payment?.status === 'SUCCESS' && payment.processedAt != null
+      && (!subscription || (subscription.expiresAt != null && payment.createdAt > subscription.expiresAt))
+    const paymentUnsettled = payment?.status === 'PENDING' || Boolean(checkout)
+    const expiredPurchase = resolvedAccessState?.state === 'NO_ACCESS'
+      && subscription?.paidAt != null && Number(subscription.amount) > 0
+      && subscription.expiresAt != null && subscription.expiresAt.getTime() <= Date.now()
+    if (!paymentContext || confirmedAwaitingActivation || paymentUnsettled || expiredPurchase) {
+      const journeyUrl = getTelegramAppUrl('/miniapp/profile?panel=journey')
+      const message = !paymentContext
+        ? 'Зараз не вдалося перевірити стан доступу.'
+        : confirmedAwaitingActivation
+          ? 'Оплату підтверджено. Доступ ще активується.'
+          : paymentUnsettled
+            ? 'Статус оплати уточнюється.'
+            : `Твій доступ до ФОКУС завершився ${formatAccessDate(subscription!.expiresAt!)}. Ти можеш продовжити підписку.`
+      return {
+        text: joinBlocks([
+          bold('STARWAY — ТВІЙ РОБОЧИЙ ПРОСТІР'),
+          `Минулого разу твій тест показав <b>${result.title}</b>:`,
+          diagnosticText,
+          message,
+        ]),
+        buttons: [
+          [journeyUrl
+            ? { text: 'МІЙ ШЛЯХ', web_app: { url: journeyUrl } }
+            : { text: 'МІЙ ШЛЯХ', callback_data: 'return_main_menu' }],
+          [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
+          ...(expiredPurchase && !paymentUnsettled && !confirmedAwaitingActivation
+            ? [[{ text: 'ПРОДОВЖИТИ ПІДПИСКУ', callback_data: 'open_focus_payment' }]]
+            : []),
+        ],
+      }
     }
   }
+
+  if (user.lifecycleState === 'TEST_DONE' && !resolvedAccessState?.hasFocus) {
+    return {
+      text: joinBlocks([
+        bold('STARWAY — ТВІЙ РОБОЧИЙ ПРОСТІР'),
+        `Минулого разу твій тест показав <b>${result.title}</b>:`,
+        diagnosticText,
+        resolveAccessStatusText({ state: resolvedAccessState }),
+        'Твій результат тесту збережено. Щоб розпочати програму «ФОКУС», обери формат участі.',
+      ]),
+      buttons: [
+        [(() => {
+          const journeyUrl = getTelegramAppUrl('/miniapp/profile?panel=journey')
+          return journeyUrl
+            ? { text: 'МІЙ ШЛЯХ', web_app: { url: journeyUrl } }
+            : { text: 'МІЙ ШЛЯХ', callback_data: 'return_main_menu' }
+        })()],
+        ...previewZoomCalendarButtons.flatMap((row) => row.map((button) => [button])),
+        ...(!isProductionRuntime()
+          ? [[{
+              text: telegramContentRegistry.buttons.trialZoom,
+              callback_data: 'trial_zoom',
+            }]]
+          : []),
+      ],
+    }
+  }
+
   if (!hasZoomAccess) {
     return {
       text: joinBlocks([
-        bold('ТВІЙ ZOOM-КАЛЕНДАР'),
-        'Тут ти можеш переглядати розклад групових та індивідуальних Zoom-сесій.',
-        'Щоб записатися на Zoom-сесію, активуй доступ.',
+        bold('STARWAY — ТВІЙ РОБОЧИЙ ПРОСТІР'),
+        'Твій результат тесту збережено. Наступний крок — обрати формат, у якому ти продовжиш роботу.',
+        'Після активації ФОКУСУ відкриються практики та запис через календар Zoom.',
       ]),
       buttons: [
+        [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
         ...previewZoomCalendarButtons,
         ...(!isProductionRuntime()
           ? [[{
@@ -536,29 +632,53 @@ async function resolveCompletedUserHome(
       ],
     }
   }
-  const resultSummary = diagnosticText
-    .replace(/^[^\n]*,\s*ось твій результат\.\s*\n?/i, '')
-    .trim()
-  const zoomSection = upcomingZoom
-    ? [
-        formatZoomDateTime(upcomingZoom.scheduledAt),
-        bookedUpcoming ? 'Ти вже записана на неї.' : 'Ти ще не записувалась на неї.',
-      ].join('\n')
-    : zoomStatusLines.join('\n')
+
+  const upcomingZoom = await getUpcomingZoomBookingView(user.id).catch(() => null)
+  const bookedUpcoming = upcomingZoom?.isMyBooking === true
+  const currentStateText = bookedUpcoming
+    ? 'Ти вже перейшла від результату до Zoom-практики і записалась на найближчу зустріч.'
+    : 'Ти вже перейшла від результату до Zoom-практики і зараз можеш обрати найближчу зустріч.'
+  const zoomStatusLines = resolveZoomStatusText({ upcomingZoom })
+  const nextStepText = bookedUpcoming
+    ? '<b>Наступний крок:</b> відкрий деталі найближчої Zoom-практики і продовжуй з тієї точки, де зупинилась.'
+    : '<b>Наступний крок:</b> обери найближчу Zoom-практику і запишись.'
 
   return {
-    text: joinBlocks([
+    text: [
       greeting,
-      `✨ ${bold(`Твій результат — ${result.title}`)}`,
-      resultSummary ? escapeTelegramHtml(resultSummary) : null,
-      'Ти вже побачила свій результат. Зараз важливо перейти до наступного кроку.',
-      `📅 ${bold('НАЙБЛИЖЧА ZOOM-ПРАКТИКА')}`,
-      zoomSection,
-      `🔒 ${bold('ФОКУС')}`,
+      '',
+      bold('STARWAY — ТВІЙ РОБОЧИЙ ПРОСТІР'),
+      'Тут збережено твій результат, фокус і наступні дії. Zoom-практика — одна з частин роботи.',
+      '',
+      `Минулого разу твій тест показав <b>${result.title}</b>:`,
+      '',
+      diagnosticText,
+      '',
+      currentStateText,
+      '',
       resolveAccessStatusText({ state: resolvedAccessState }),
-      'Обери формат участі, щоб продовжити роботу зі своєю ситуацією.',
-    ]),
-    buttons: previewZoomCalendarButtons,
+      '',
+      ...zoomStatusLines,
+      '',
+      nextStepText,
+    ].join('\n'),
+    buttons: resolvedAccessState?.hasFocus
+      ? [
+          ...(buildCanonicalResultKeyboard({
+            resultKey,
+            hasFocus: true,
+            isMyBooking: bookedUpcoming,
+            zoomCalendarUrl: buildZoomCalendarUrl(),
+          }).inline_keyboard as StartMessagePayload['buttons']),
+          [(() => {
+            const journeyUrl = getTelegramAppUrl('/miniapp/profile?panel=journey')
+            return journeyUrl
+              ? { text: 'МІЙ ШЛЯХ', web_app: { url: journeyUrl } }
+              : { text: 'МІЙ ШЛЯХ', callback_data: 'return_main_menu' }
+          })()],
+          [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
+        ]
+      : previewZoomCalendarButtons,
   }
 }
 

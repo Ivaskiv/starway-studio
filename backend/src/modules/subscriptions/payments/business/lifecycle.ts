@@ -91,7 +91,6 @@ export function schedulePostZoomBridge(
     productKey?: string | null
   }
 ): PostZoomBridgePlan {
-  const paymentUrl = buildAbsystemAiUpgradeCheckoutUrl(userId)
   const canBridge =
     input.productKey === 'FOCUS' &&
     !input.bridgeSentAt &&
@@ -103,7 +102,7 @@ export function schedulePostZoomBridge(
     scheduled: canBridge,
     delayMs: 24 * 60 * 60 * 1000,
     ctaText: absystemContent.UPGRADE_FLOWS.FOCUS_TO_AI_SOFT_CTA,
-    paymentUrl,
+    paymentUrl: canBridge ? buildAbsystemAiUpgradeCheckoutUrl(userId) : '',
   }
 }
 
@@ -117,7 +116,6 @@ export function scheduleUpgradeOffer(
     productKey?: string | null
   }
 ): UpgradeOfferPlan {
-  const paymentUrl = buildAbsystemAiUpgradeCheckoutUrl(userId)
   const scheduled =
     input.productKey === 'FOCUS' &&
     Boolean(input.bridgeSentAt) &&
@@ -129,7 +127,7 @@ export function scheduleUpgradeOffer(
     scheduled,
     text: absystemContent.UPGRADE_FLOWS.FOCUS_TO_AI_HARD,
     ctaText: absystemContent.UPGRADE_FLOWS.FOCUS_TO_AI_HARD_CTA,
-    paymentUrl,
+    paymentUrl: scheduled ? buildAbsystemAiUpgradeCheckoutUrl(userId) : '',
     delayMs: 0,
   }
 }

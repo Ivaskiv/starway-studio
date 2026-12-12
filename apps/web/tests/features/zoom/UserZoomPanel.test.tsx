@@ -1,3 +1,4 @@
+vi.mock('@/features/microTask/hooks/useMicroTasks', () => ({ useMicroTasks: () => ({ tasks: [] }) }))
 import { readFileSync } from 'node:fs'
 import { createElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -36,7 +37,9 @@ let zoomAccessResult: {
   hasFocus: boolean
   state?: 'NO_ACCESS' | 'FOCUS_ACTIVE' | 'FREE_WEEK1' | 'PREMIUM'
 } = { hasFocus: false }
+let userPanelSearchParams = new URLSearchParams()
 const mockOpenPayment = vi.fn()
+const mockMarkNotificationRead = vi.fn()
 
 function createSessionsViewModel({
   activeSessionsTab,
@@ -116,6 +119,11 @@ vi.mock('@/features/zoom/services/zoom.api', () => ({
   useGetMySessionsQuery: () => mySessionsResult,
 }))
 
+vi.mock('@/features/notifications/services/notifications.api', () => ({
+  useGetNotificationsQuery: () => ({ data: [], isLoading: false, isError: false }),
+  useMarkNotificationReadMutation: () => [mockMarkNotificationRead],
+}))
+
 vi.mock('@/app/hooks', () => ({
   useAppSelector: (selector: (state: { auth: { user: unknown } }) => unknown) =>
     selector({ auth: { user: { id: 'user-1', firstName: 'User', email: 'user@example.com' } } }),
@@ -137,8 +145,8 @@ vi.mock('@/features/zoom/hooks/useAccessActions', () => ({
 }))
 
 vi.mock('react-router-dom', () => ({
-  Link: ({ children }: { children: unknown }) => createElement('a', undefined, children),
-  useSearchParams: () => [new URLSearchParams(), vi.fn()],
+  Link: ({ children, to }: { children: unknown; to: string }) => createElement('a', { href: to }, children),
+  useSearchParams: () => [userPanelSearchParams, vi.fn()],
 }))
 
 vi.mock('@/features/zoom/components/calendar/Calendar', () => ({
@@ -149,6 +157,40 @@ vi.mock('@/features/zoom/components/calendar/Calendar', () => ({
 }))
 
 describe('UserZoomPanel', () => {
+  it('keeps only delivered canonical Zoom notification records with a session identity in the USER inbox', async () => {
+    const { filterDeliveredZoomNotifications, getZoomNotificationSessionId } = await import('@/features/zoom/components/user/UserZoomPanelView')
+    const notification = (id: string, extra: Record<string, unknown> = {}) => ({
+      id,
+      userId: 'user-1',
+      type: 'AI_REMINDER',
+      title: 'Zoom нагадування',
+      body: 'Сесія скоро почнеться',
+      status: 'SENT' as const,
+      createdAt: '2026-10-30T10:00:00.000Z',
+      ...extra,
+    })
+
+    const visible = filterDeliveredZoomNotifications([
+      notification('zoom', { data: { sessionId: 'session-1' } }),
+      notification('not-delivered', { status: 'FAILED', data: { sessionId: 'session-2' } }),
+      notification('not-zoom', { data: { event: 'DAILY_MORNING_DUE' } }),
+    ])
+
+    expect(visible.map((entry) => entry.id)).toEqual(['zoom'])
+    expect(getZoomNotificationSessionId(visible[0]!)).toBe('session-1')
+    expect(getZoomNotificationSessionId(notification('stale', { data: { sessionId: '   ' } }))).toBeNull()
+
+    const source = readFileSync(
+      new URL('../../../src/features/zoom/components/user/UserZoomPanelView.tsx', import.meta.url),
+      'utf8',
+    )
+    expect(source).toContain("onClick={() => setNotificationsOpen(true)}")
+    expect(source).toContain('notificationsOpen && <BaseModal')
+    expect(source).toContain('data-zoom-notification={notification.id}')
+    expect(source).toContain('onClick={() => void openNotificationSession(notification)}')
+    expect(source).toContain("setActiveTab('sessions')")
+  })
+
   it('formats the individual-session description in Kyiv time, independent of the browser timezone', () => {
     expect(fmtDateTime('2026-10-24T12:15:00.000Z')).toBe('24.10 · 15:15 (час за Києвом)')
   })
@@ -180,7 +222,26 @@ describe('UserZoomPanel', () => {
 
   beforeEach(() => {
     zoomAccessResult = { hasFocus: false }
+    userPanelSearchParams = new URLSearchParams()
     mockOpenPayment.mockReset()
+    mockUseGetCalendarSessionsQuery.mockClear()
+    mockUseGetIndividualAvailabilityQuery.mockClear()
+    mockUseGetIndividualAvailabilitySummaryQuery.mockClear()
+  })
+
+  it('renders the USER privacy entry to the public route without adding it to the coach panel', async () => {
+    userPanelSearchParams = new URLSearchParams('panel=more')
+    const { UserZoomPanel } = await import('@/features/zoom/UserZoomPanel')
+
+    const markup = renderToStaticMarkup(createElement(UserZoomPanel, { userId: 'user-1' }))
+    const coachSource = readFileSync(
+      new URL('../../../src/features/zoom/CoachZoomPanel.tsx', import.meta.url),
+      'utf8',
+    )
+
+    expect(markup).toContain('ПОЛІТИКА ПРИВАТНОСТІ')
+    expect(markup).toContain('href="/privacy"')
+    expect(coachSource).not.toContain('ПОЛІТИКА ПРИВАТНОСТІ')
   })
 
   it('revalidates the calendar source that owns payment CTA actionability', async () => {
@@ -243,7 +304,7 @@ describe('UserZoomPanel', () => {
     ])
   })
 
-  it('keeps My sessions directly above the calendar without a competing format navigation group', async () => {
+  it('keeps My sessions filters above one deduplicated calendar presentation', async () => {
     const { UserSessionsView } = await import('@/features/zoom/components/user/UserSessionsView')
     const personalSession = {
       id: 'my-requested-session',
@@ -258,9 +319,13 @@ describe('UserZoomPanel', () => {
     } as ZoomCalendarSession
     const calendar = createSessionsViewModel({ activeSessionsTab: 'all', sessions: [personalSession] })
     const calendarMarkup = renderToStaticMarkup(createElement(UserSessionsView, { model: calendar.model as never }))
+    const calendarProps = mockZoomCalendarProps.mock.calls.at(-1)?.[0] as {
+      includeUserHistory: boolean
+      sessionSource: { sessions: ZoomCalendarSession[] }
+    }
 
     expect(calendarMarkup).toContain('CALENDAR:user')
-    expect(calendarMarkup).toContain('data-user-my-session-row="compact"')
+    expect(calendarMarkup).not.toContain('data-user-my-session-row="compact"')
     expect(calendarMarkup).toContain('Мої сесії')
     expect(calendarMarkup).toContain('Майбутні')
     expect(calendarMarkup).toContain('Минулі')
@@ -269,6 +334,8 @@ describe('UserZoomPanel', () => {
     expect(calendarMarkup).not.toContain('ГРУПОВІ')
     expect(calendarMarkup).not.toContain('ІНДИВІДУАЛЬНІ')
     expect(calendarMarkup.indexOf('Мої сесії')).toBeLessThan(calendarMarkup.indexOf('CALENDAR:user'))
+    expect(calendarProps.sessionSource.sessions.map(({ id }) => id)).toEqual(['my-requested-session'])
+    expect(calendarProps.includeUserHistory).toBe(false)
   })
 
   it('uses the existing primary booking CTA in the My sessions header', async () => {
@@ -286,6 +353,26 @@ describe('UserZoomPanel', () => {
 
     ;(bookingButton.props.onClick as () => void)()
     expect(calendar.model.handleBookingCta).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a long USER session title readable without widening its compact card', async () => {
+    const { MySessionRow } = await import('@/features/zoom/components/user/UserSessionPieces')
+    const session = {
+      id: 'long-user-session',
+      scheduledAt: '2099-10-19T17:00:00.000Z',
+      topic: 'Дуже довга назва індивідуальної Zoom-сесії, яка має повністю читатися у вузькому Telegram viewport',
+      status: 'SCHEDULED',
+      type: 'individual',
+      zoomLink: '',
+      isMyBooking: true,
+      canEdit: false,
+    } as ZoomCalendarSession
+
+    const markup = renderToStaticMarkup(createElement(MySessionRow, { session, onSelect: vi.fn() }))
+
+    expect(markup).toContain('break-words')
+    expect(markup).not.toContain('truncate')
+    expect(markup).toContain(session.topic)
   })
 
   it('keeps the USER calendar above the fixed Mini App navigation', () => {
@@ -337,7 +424,7 @@ describe('UserZoomPanel', () => {
     expect(cancelled.emptyMessage).toBe('Немає скасованих сесій.')
   })
 
-  it('renders an enrolled future rescheduled Group Practice in Upcoming with its current and prior time', async () => {
+  it('keeps an enrolled future rescheduled Group Practice in the one USER calendar source', async () => {
     const { UserSessionsView } = await import('@/features/zoom/components/user/UserSessionsView')
     const { buildGoogleCalendarTemplateUrl } = await import('@/features/zoom/utils/calendar-event')
     const session = {
@@ -352,7 +439,14 @@ describe('UserZoomPanel', () => {
       canEdit: false,
     }
     const calendar = createSessionsViewModel({ activeSessionsTab: 'mine', sessions: [session] })
-    const markup = renderToStaticMarkup(createElement(UserSessionsView, { model: calendar.model as never }))
+    renderToStaticMarkup(createElement(UserSessionsView, { model: calendar.model as never }))
+    const calendarProps = mockZoomCalendarProps.mock.calls.at(-1)?.[0] as {
+      sessionSource: { sessions: ZoomCalendarSession[] }
+    }
+    const calendarSource = readFileSync(
+      new URL('../../../src/features/zoom/components/calendar/Calendar.tsx', import.meta.url),
+      'utf8',
+    )
     const upcoming = (await import('@/features/zoom/utils/userPanelPresentation')).getMySessionsFilterPresentation(
       [session], 'upcoming', new Date('2099-11-01T00:00:00.000Z'),
     )
@@ -360,17 +454,14 @@ describe('UserZoomPanel', () => {
       [session], 'cancelled', new Date('2099-11-01T00:00:00.000Z'),
     )
     const calendarUrl = buildGoogleCalendarTemplateUrl(session, new Date('2099-11-01T00:00:00.000Z'))
-
-    expect(markup).toContain('ПЕРЕНЕСЕНО')
-    expect(markup).toContain(`Було: ${fmtDateTime(session.previousScheduledAt)}`)
-    expect(markup).toContain(fmtDateTime(session.scheduledAt))
-    expect(markup).toContain('ВИ ЗАПИСАНІ')
+    expect(calendarProps.sessionSource.sessions.map(({ id }) => id)).toEqual(['rescheduled-group'])
+    expect(calendarSource).toContain('ПЕРЕНЕСЕНО · Було:')
+    expect(calendarSource).toContain('fmtDateTime(session.previousScheduledAt!)')
     expect(upcoming.sessions.map(({ id }) => id)).toEqual(['rescheduled-group'])
     expect(cancelled.sessions).toEqual([])
     expect(new URL(calendarUrl ?? '').searchParams.get('dates')).toContain('20991109T180000Z')
     expect(new URL(calendarUrl ?? '').searchParams.get('dates')).not.toContain('20991102T180000Z')
   })
-
   it('keeps every owned cancelled commerce DTO in USER history regardless of session status', async () => {
     const {
       getMySessionsFilterPresentation,
@@ -481,9 +572,11 @@ describe('UserZoomPanel', () => {
 
     const { UserZoomPanel } = await import('@/features/zoom/UserZoomPanel')
     const markup = renderToStaticMarkup(createElement(UserZoomPanel, { userId: 'user-1' }))
+    const calendarProps = mockZoomCalendarProps.mock.calls.at(-1)?.[0] as {
+      sessionSource: { sessions: ZoomCalendarSession[] }
+    }
 
-    expect(markup).toContain('Зареєстрована практика')
-    expect(markup).toContain('Групова практика')
+    expect(calendarProps.sessionSource.sessions.map(({ topic }) => topic)).toContain('Зареєстрована практика')
     expect(markup).toMatch(/Майбутні<\/span><span[^>]*>1<\/span>/)
     expect(markup).toMatch(/Минулі<\/span><span[^>]*>1<\/span>/)
     expect(markup).toMatch(/Скасовані<\/span><span[^>]*>2<\/span>/)
@@ -738,6 +831,7 @@ describe('UserZoomPanel', () => {
     const markup = renderToStaticMarkup(createElement(UserZoomPanel, { userId: 'user-1' }))
 
     expect(markup).toContain('Zoom Календар')
+    expect(markup).toContain('lucide-calendar-days')
     expect(markup).toContain('Групові та індивідуальні сесії Starway')
     expect(markup).not.toContain('УСІ СЕСІЇ')
     expect(markup).not.toContain('ГРУПОВІ')
@@ -838,11 +932,14 @@ describe('UserZoomPanel', () => {
     const { UserZoomPanel } = await import('@/features/zoom/UserZoomPanel')
     const markup = renderToStaticMarkup(createElement(UserZoomPanel, { userId: 'user-1' }))
     expect(markup).toContain('CALENDAR:user')
-    expect(mockZoomCalendarProps).toHaveBeenLastCalledWith(expect.objectContaining({
-      sessionSource: expect.objectContaining({
-        sessions: [availableSession, bookedSession, pastSession],
-      }),
-    }))
+    const calendarProps = mockZoomCalendarProps.mock.calls.at(-1)?.[0] as {
+      sessionSource: { sessions: ZoomCalendarSession[] }
+    }
+    expect(calendarProps.sessionSource.sessions.map(({ id }) => id)).toEqual([
+      'available-1',
+      'booked-1',
+      'past-1',
+    ])
   })
 
   it('renders pending battle invitation actions for the opponent from canonical session data', async () => {

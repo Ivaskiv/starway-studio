@@ -150,9 +150,9 @@ function ProfileIcon() {
 const USER_NAV_ITEMS: NavItem[] = [
   { id: 'home', label: 'Календар', Icon: HomeIcon },
   { id: 'tracker', label: 'Мої цілі', Icon: TrackerIcon },
-  { id: 'ai', label: 'AI-агенти', Icon: AIIcon },
+  { id: 'ai', label: 'AI-КОУЧ', Icon: AIIcon },
   { id: 'library', label: 'Матеріали', Icon: LibraryIcon },
-  { id: 'profile', label: 'Ще', Icon: ProfileIcon },
+  { id: 'profile', label: 'ПРОФІЛЬ', Icon: ProfileIcon },
 ]
 
 const COACH_NAV_ITEMS: NavItem[] = [

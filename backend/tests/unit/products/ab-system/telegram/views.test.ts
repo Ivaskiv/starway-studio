@@ -9,6 +9,7 @@ const mockScheduleFollowups = vi.fn()
 const mockHasTelegramCtaInteraction = vi.fn()
 const mockGetUserAccessState = vi.fn()
 const mockGetAbTestProfileEmail = vi.fn()
+const mockSendStateMenu = vi.fn()
 
 const mockBuildAbTestEmailGateMessage = vi.fn(() => 'EMAIL_GATE_TEST_MESSAGE')
 const mockEnsureAbTestEmailCapturedFromProfile = vi.fn()
@@ -28,12 +29,19 @@ const mockSendTelegramMessage = vi.fn(
     }),
 )
 
+vi.mock('../../../../../src/modules/telegram-mentor/handlers/start.menu.js', () => ({
+  sendStateMenu: (...args: unknown[]) => mockSendStateMenu(...args),
+}))
+
 vi.mock('../../../../../src/db/client.js', () => ({
   prisma: {
     user: {
       update: vi.fn(),
       findUnique: (...args: unknown[]) => mockUserFindUnique(...args),
     },
+    productSubscription: { findFirst: vi.fn(async () => ({ status: 'expired', paidAt: new Date('2026-10-02T00:00:00Z'), expiresAt: new Date('2026-11-01T00:00:00Z'), amount: 490 })) },
+    paymentLog: { findFirst: vi.fn(async () => null) },
+    checkoutSession: { findFirst: vi.fn(async () => null) },
     zoomSessionAttendee: {
       count: vi.fn(async ({ where }: { where?: { attended?: boolean } }) =>
         where?.attended ? 1 : 2,
@@ -321,6 +329,26 @@ describe('dispatchAbTestResultSequence practice preview keyboard', () => {
     })
   })
 
+  it('routes the actual saved-result callback through the tracked expiry-aware USER navigation', async () => {
+    const ctx = createCtx()
+    mockUserFindUnique.mockResolvedValue({ id: 'user-1', role: 'USER', activeRole: 'USER', lifecycleState: 'FOCUS_PAID', testStartedAt: null, testCompletedAt: new Date('2026-08-03'), offerShownAt: null, testResultType: 'state', updatedAt: new Date('2026-11-01'), firstName: 'Vira', telegramUserName: 'vira' })
+    mockLoadAbTestProgress.mockResolvedValue({ status: 'completed', result_key: 'state' })
+    mockGetUserAccessState.mockResolvedValue({ state: 'NO_ACCESS', isActive: false, hasFocus: false, expiresAt: new Date('2026-11-01T00:00:00Z') })
+
+    await handleAbTestCallback(ctx as never, 'ab_test:show_result')
+
+    expect(mockSendStateMenu).toHaveBeenCalledTimes(1)
+    const presentation = mockSendStateMenu.mock.calls[0][2]
+    expect(presentation.text).toContain('СТАН')
+    const rows = presentation.replyMarkup.inline_keyboard
+    const buttons = rows.flat()
+    expect(buttons.map((button: { text: string }) => button.text)).toEqual(expect.arrayContaining(['МІЙ ШЛЯХ', 'МІЙ РЕЗУЛЬТАТ', 'ПРОДОВЖИТИ ПІДПИСКУ', 'ПРО ПРОГРАМУ']))
+    expect(buttons).toEqual(expect.arrayContaining([expect.objectContaining({ callback_data: 'show_inside_STATE' }), expect.objectContaining({ callback_data: 'open_focus_payment', text: 'ПРОДОВЖИТИ ПІДПИСКУ' })]))
+    expect(JSON.stringify(rows)).not.toContain('ZOOM КАЛЕНДАР')
+    expect(JSON.stringify(rows)).not.toContain('ОБРАТИ ФОРМАТ У ФОКУСІ')
+    expect(ctx.telegram.sendMessage).not.toHaveBeenCalled()
+  })
+
   it('reuses the same canonical inactive keyboard for result replay', async () => {
     const ctx = createCtx()
 
@@ -566,6 +594,18 @@ describe('dispatchAbTestResultSequence practice preview keyboard', () => {
     const sentMessages = JSON.stringify(vi.mocked(ctx.telegram.sendMessage).mock.calls)
     expect(sentMessages).not.toContain(AB_TEST_SCREENSHOT_URLS.state_review)
     expect(sentMessages).not.toContain('drive.google.com')
+  })
+
+  it('continues the Focus offer after Telegram rejects its review image', async () => {
+    const ctx = createCtx()
+    ctx.telegram.sendPhoto.mockRejectedValueOnce(new Error('400 Bad Request: IMAGE_PROCESS_FAILED'))
+    const promise = dispatchAbTestPracticeSequence(ctx as never, {
+      chatId: '42', userId: 'user-1', resultKey: 'state', firstName: 'Vira',
+    })
+    await vi.runAllTimersAsync()
+    await expect(promise).resolves.toBeUndefined()
+    expect(ctx.telegram.sendPhoto).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(ctx.telegram.sendMessage.mock.calls)).toContain('open_focus_payment')
   })
 
   it('resolves the STATE Neonila screenshot deliverable to an absolute https URL before sendPhoto', async () => {

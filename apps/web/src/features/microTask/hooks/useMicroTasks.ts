@@ -34,6 +34,7 @@ export function useMicroTasks(options: UseMicroTasksOptions = {}) {
   return {
     tasks: query.data ?? [],
     isLoading: query.isLoading,
+    isError: query.isError,
     isFetching: query.isFetching,
     refresh: query.refetch,
     createManualTask: (input: {

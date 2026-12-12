@@ -56,7 +56,15 @@ export { CoachSessionActions } from './components/coach/CoachSessionActions'
 export interface CoachZoomPanelProps {
   expertId: string | null
   requestId?: string | null
+  targetSessionId?: string | null
+  targetScheduledAt?: string | null
+  targetCompletionMode?: 'manual' | 'auto' | null
   activeScreen?: 'calendar' | 'participants' | 'battle' | 'analytics' | 'more'
+}
+
+export function parseCoachTargetScheduledAt(value: string | null | undefined): Date | null {
+  const parsed = value ? new Date(value) : null
+  return parsed && !Number.isNaN(parsed.getTime()) ? parsed : null
 }
 
 /** The panel identity belongs to the authenticated coach's linked Expert, never a session participant. */
@@ -104,6 +112,7 @@ export function getCoachRescheduleErrorMessage(code: string | null): string {
     RESCHEDULE_INVALID_TIME: 'Вкажи майбутні дату й час за Києвом.',
     RESCHEDULE_FORBIDDEN: 'Ти не маєш прав переносити цей слот.',
     RESCHEDULE_SESSION_NOT_FOUND: 'Слот більше не існує. Онови календар.',
+    RESCHEDULE_OUTSIDE_AVAILABILITY: 'У графіку коуча немає доступності на цей час.',
     RESCHEDULE_TARGET_UNAVAILABLE: 'Цей час недоступний або вже зайнятий.',
     RESCHEDULE_CONCURRENT_MODIFICATION: 'Календар змінився. Онови дані та спробуй ще раз.',
     RESCHEDULE_SESSION_IMMUTABLE: 'Цей слот більше не можна переносити.',
@@ -142,9 +151,12 @@ function getCoachRescheduleInputValues(value: string): { date: string; time: str
 export function CoachZoomPanel({
   expertId,
   requestId = null,
+  targetSessionId = null,
+  targetScheduledAt = null,
+  targetCompletionMode = null,
   activeScreen: activeCoachScreen = 'calendar',
 }: CoachZoomPanelProps) {
-  const [weekAnchor, setWeekAnchor] = useState(() => new Date())
+  const [weekAnchor, setWeekAnchor] = useState(() => parseCoachTargetScheduledAt(targetScheduledAt) ?? new Date())
   const [calendarMode, setCalendarMode] = useState<'calendar' | 'availability'>('calendar')
   const weekRange = getKyivWeekRange(weekAnchor)
   const user = useAppSelector((state) => state.auth.user)
@@ -211,8 +223,22 @@ export function CoachZoomPanel({
     confirming: boolean
   } | null>(null)
   const [rescheduleError, setRescheduleError] = useState<string | null>(null)
+  const [rescheduleErrorCode, setRescheduleErrorCode] = useState<string | null>(null)
+  const [rescheduleSuccess, setRescheduleSuccess] = useState<{
+    session: ZoomCalendarSession
+    previousScheduledAt: string
+    scheduledAt: string
+  } | null>(null)
   const resolvedDeepLinkRequestId = useRef<string | null>(null)
+  const resolvedTargetSessionId = useRef<string | null>(null)
   const rescheduleRequestVersion = useRef(0)
+
+  useEffect(() => {
+    const targetDate = parseCoachTargetScheduledAt(targetScheduledAt)
+    if (!targetSessionId || !targetDate) return
+
+    setWeekAnchor((current) => current.getTime() === targetDate.getTime() ? current : targetDate)
+  }, [targetScheduledAt, targetSessionId])
 
   useEffect(() => {
     if (!requestId) {
@@ -231,6 +257,27 @@ export function CoachZoomPanel({
     setCompletionSessionId(null)
     setCreateDate(null)
   }, [isFetchingSessions, isLoadingSessions, requestId, sessions])
+
+  useEffect(() => {
+    const targetDate = parseCoachTargetScheduledAt(targetScheduledAt)
+    if (!targetSessionId || !targetDate) {
+      resolvedTargetSessionId.current = null
+      return
+    }
+    if (isLoadingSessions || isFetchingSessions || resolvedTargetSessionId.current === targetSessionId) return
+
+    // The calendar query is already scoped to the authenticated coach. A URL
+    // target can only open a session returned by that authorized read.
+    resolvedTargetSessionId.current = targetSessionId
+    const targetSession = sessions.find((session) => session.id === targetSessionId)
+    if (!targetSession) return
+
+    setSelectedSession(targetSession)
+    setSelectedSessionView(targetCompletionMode ? 'details' : 'actions')
+    setRequestActionError(null)
+    setCompletionSessionId(targetCompletionMode ? targetSession.id : null)
+    setCreateDate(null)
+  }, [isFetchingSessions, isLoadingSessions, sessions, targetScheduledAt, targetSessionId, targetCompletionMode])
 
   // Free individual inventory stays visible so a coach can use the dedicated
   // reschedule command. The server remains the final safety authority.
@@ -301,6 +348,8 @@ export function CoachZoomPanel({
     rescheduleRequestVersion.current += 1
     setRescheduleDraft(null)
     setRescheduleError(null)
+    setRescheduleErrorCode(null)
+    setRescheduleSuccess(null)
   }
 
   const requestSessionCancellation = (sessionId: string) => {
@@ -336,6 +385,8 @@ export function CoachZoomPanel({
     setSelectedSession(session)
     setSelectedSessionView('actions')
     setRescheduleError(null)
+    setRescheduleErrorCode(null)
+    setRescheduleSuccess(null)
     setRescheduleDraft({
       session,
       scheduledAt,
@@ -353,14 +404,23 @@ export function CoachZoomPanel({
     if (!rescheduleDraft || isRescheduling || rescheduleDraft.scheduledAt === rescheduleDraft.session.scheduledAt) return
     const version = ++rescheduleRequestVersion.current
     setRescheduleError(null)
+    setRescheduleErrorCode(null)
     try {
-      await rescheduleCoachSession({ id: rescheduleDraft.session.id, scheduledAt: rescheduleDraft.scheduledAt }).unwrap()
-      if (version === rescheduleRequestVersion.current) closeCoachActionModal()
+      const result = await rescheduleCoachSession({ id: rescheduleDraft.session.id, scheduledAt: rescheduleDraft.scheduledAt }).unwrap()
+      if (version === rescheduleRequestVersion.current) {
+        setRescheduleDraft(null)
+        setRescheduleSuccess({
+          session: result.session,
+          previousScheduledAt: rescheduleDraft.session.scheduledAt,
+          scheduledAt: result.session.scheduledAt,
+        })
+      }
     } catch (error) {
       if (version !== rescheduleRequestVersion.current) return
       const code = error && typeof error === 'object' && 'data' in error
         ? (error as { data?: { error?: string } }).data?.error ?? null
         : null
+      setRescheduleErrorCode(code)
       setRescheduleError(getCoachRescheduleErrorMessage(code))
     }
   }
@@ -483,7 +543,10 @@ export function CoachZoomPanel({
           setCompletionSessionId(null)
           setCreateDate(null)
         }}
-        onDeleteSlot={(session) => requestFreeSlotDeletion(session.id)}
+        onDeleteSlot={(session) => {
+          setSelectedSession(session)
+          requestFreeSlotDeletion(session.id)
+        }}
         onProposeReschedule={openReschedule}
         onCreateSession={handleCreateForDate}
         canManageZoom={canManageZoom}
@@ -536,10 +599,12 @@ export function CoachZoomPanel({
         <CoachActionModal
           title={cancellingSessionId === selectedSessionData.id
             ? 'Скасувати сесію'
+            : rescheduleSuccess
+              ? getNormalizedSessionType(rescheduleSuccess.session) === 'group_practice' ? 'Практику перенесено' : 'Слот перенесено'
             : rescheduleDraft?.confirming
               ? 'Підтвердити перенесення'
-              : rescheduleDraft
-                ? getNormalizedSessionType(rescheduleDraft.session) === 'group_practice' ? 'Перенести практику' : 'Перенести слот'
+            : rescheduleDraft
+                ? 'Оберіть новий час'
             : deletedSlotSuccess
               ? 'Слот видалено'
             : deletingSlotId === selectedSessionData.id
@@ -551,7 +616,8 @@ export function CoachZoomPanel({
                 : selectedIndividualPresentation
                   ? 'ДЕТАЛІ СЕСІЇ'
                   : 'ДЕТАЛІ СЕСІЇ'
-            : selectedSessionData.commerceRequestId && ['REQUESTED', 'APPROVED_PENDING_PAYMENT'].includes(selectedSessionData.commerceStatus ?? '') ? 'Дії з запитом користувача'
+            : selectedSessionData.commerceRequestId && selectedSessionData.commerceStatus === 'REQUESTED' ? 'Дії з запитом користувача'
+            : selectedSessionData.commerceRequestId && selectedSessionData.commerceStatus === 'APPROVED_PENDING_PAYMENT' ? 'Очікує оплату користувачем'
             : getNormalizedSessionType(selectedSessionData) === 'group_practice' ? 'Дії з груповою практикою' : selectedIndividualPresentation?.kind === 'INDIVIDUAL_SLOT' ? 'Дії зі слотом' : 'Дії з сесією'}
           onClose={closeCoachActionModal}
           onBack={rescheduleDraft?.confirming
@@ -560,30 +626,78 @@ export function CoachZoomPanel({
               ? returnToSessionActions
               : undefined}
         >
-          {rescheduleDraft ? (
+          {rescheduleSuccess ? (
+            <div className="flex flex-col items-center gap-4 py-5 text-center">
+              <span className="flex h-14 w-14 items-center justify-center rounded-full border border-emerald-300/30 bg-emerald-500/15 text-emerald-100"><CheckCircle2 className="h-7 w-7" aria-hidden="true" /></span>
+              <div className="w-full space-y-3 text-left">
+                <div className="text-center">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-emerald-200">ПЕРЕНЕСЕНО</p>
+                  <p className="mt-1 text-sm font-semibold text-white">{rescheduleSuccess.session.topic}</p>
+                </div>
+                <p className="text-center text-sm leading-5 text-white/75">{getNormalizedSessionType(rescheduleSuccess.session) === 'group_practice' ? 'Та сама сесія: учасники, питання, місткість і Zoom-посилання збережені.' : 'Вільний слот перенесено без повідомлення USER.'}</p>
+                <div className="space-y-2 rounded-xl border border-sky-300/20 bg-sky-500/[0.07] px-3 py-3 text-xs text-sky-50">
+                  <p><span className="text-sky-100/60">Було:</span> {new Intl.DateTimeFormat('uk-UA', { timeZone: KYIV_TIMEZONE, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(rescheduleSuccess.previousScheduledAt))}</p>
+                  <p><span className="text-sky-100/60">Буде:</span> {new Intl.DateTimeFormat('uk-UA', { timeZone: KYIV_TIMEZONE, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(rescheduleSuccess.scheduledAt))}</p>
+                  <p className="pt-1 text-[11px] text-sky-100/55">час за Києвом</p>
+                </div>
+                {getNormalizedSessionType(rescheduleSuccess.session) === 'group_practice' && rescheduleSuccess.session.attendeesCount !== undefined && <p className="text-center text-xs text-white/65">Учасники: {rescheduleSuccess.session.attendeesCount}</p>}
+              </div>
+              <button type="button" onClick={closeCoachActionModal} className="w-full rounded-xl border border-sky-300/35 bg-sky-500/20 px-4 py-2.5 text-[12px] font-semibold text-sky-50 transition hover:bg-sky-500/30">ЗРОЗУМІЛО</button>
+            </div>
+          ) : rescheduleDraft ? (
             <div className="space-y-4">
               {rescheduleDraft.confirming ? (
                 <>
                   <p className="text-sm leading-5 text-white/80">{getNormalizedSessionType(rescheduleDraft.session) === 'group_practice'
                     ? 'Усі записані учасники залишаться в практиці та отримають повідомлення.'
-                    : 'Підтвердь перенесення вільного слота. Зміна набуде чинності лише після підтвердження.'}</p>
+                    : 'Час вільного слота можна змінити без повідомлення USER. Зміна набуде чинності лише після підтвердження.'}</p>
+                  <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-3 text-xs text-white/80">
+                    <p className="font-semibold text-white">{rescheduleDraft.session.topic}</p>
+                    <p className="mt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-sky-100/60">{getNormalizedSessionType(rescheduleDraft.session) === 'group_practice' ? 'ГРУПОВА ПРАКТИКА' : 'ІНДИВІДУАЛЬНИЙ СЛОТ'}</p>
+                    {getNormalizedSessionType(rescheduleDraft.session) === 'group_practice' && rescheduleDraft.session.attendeesCount !== undefined && (
+                      <div className="mt-3 flex justify-between gap-3"><span>Учасників</span><span className="font-semibold text-white">{rescheduleDraft.session.attendeesCount}</span></div>
+                    )}
+                    {getNormalizedSessionType(rescheduleDraft.session) === 'group_practice' && rescheduleDraft.session.attendeesCount !== undefined && (
+                      <div className="mt-1 flex justify-between gap-3"><span>Telegram-повідомлень</span><span className="font-semibold text-white">{rescheduleDraft.session.attendeesCount}</span></div>
+                    )}
+                  </div>
                   <div className="space-y-2 rounded-xl border border-sky-300/20 bg-sky-500/[0.07] px-3 py-3 text-xs text-sky-50">
                     <p><span className="text-sky-100/60">Було:</span> {new Intl.DateTimeFormat('uk-UA', { timeZone: KYIV_TIMEZONE, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(rescheduleDraft.session.scheduledAt))}</p>
                     <p><span className="text-sky-100/60">Буде:</span> {new Intl.DateTimeFormat('uk-UA', { timeZone: KYIV_TIMEZONE, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(rescheduleDraft.scheduledAt))}</p>
                     <p className="pt-1 text-[11px] text-sky-100/55">час за Києвом</p>
                   </div>
-                  {rescheduleError && <p role="alert" className="rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-[12px] text-red-100">{rescheduleError}</p>}
-                  <div className="flex flex-wrap gap-2">
-                    <button type="button" onClick={() => void confirmReschedule()} disabled={isRescheduling || rescheduleDraft.scheduledAt === rescheduleDraft.session.scheduledAt} className="rounded-xl border border-sky-300/35 bg-sky-500/20 px-4 py-2.5 text-[12px] font-semibold text-sky-50 transition hover:bg-sky-500/30 disabled:cursor-not-allowed disabled:opacity-50">{isRescheduling ? 'ПЕРЕНОСИМО…' : 'ПІДТВЕРДИТИ ПЕРЕНЕСЕННЯ'}</button>
-                    <button type="button" onClick={closeCoachActionModal} disabled={isRescheduling} className="rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-[12px] font-semibold text-white/70 transition hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:opacity-50">СКАСУВАТИ</button>
-                  </div>
+                  {rescheduleError && rescheduleErrorCode === 'RESCHEDULE_OUTSIDE_AVAILABILITY' && getNormalizedSessionType(rescheduleDraft.session) === 'group_practice' ? (
+                    <>
+                      <div role="alert" className="space-y-1 rounded-xl border border-red-400/50 bg-red-500/10 px-3 py-3 text-sm text-red-100">
+                        <p className="font-semibold">На {new Intl.DateTimeFormat('uk-UA', { timeZone: KYIV_TIMEZONE, weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(rescheduleDraft.scheduledAt))} {formatCoachSessionRange({ ...rescheduleDraft.session, scheduledAt: rescheduleDraft.scheduledAt })} у графіку коуча немає доступності.</p>
+                        <p>Щоб перенести практику на цей час, спершу онови графік у «Моя доступність», потім повтори перенесення.</p>
+                      </div>
+                      <p className="text-xs text-white/65">Після оновлення графіка зможеш повернутися і підтвердити перенесення.</p>
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" onClick={() => { setWeekAnchor(new Date(rescheduleDraft.scheduledAt)); closeCoachActionModal(); setCalendarMode('availability') }} className="rounded-xl border border-sky-300/35 bg-sky-500/20 px-4 py-2.5 text-[12px] font-semibold text-sky-50 transition hover:bg-sky-500/30">ВИПРАВИТИ ГРАФІК</button>
+                        <button type="button" onClick={closeCoachActionModal} className="rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-[12px] font-semibold text-white/70 transition hover:bg-white/[0.08]">СКАСУВАТИ</button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      {rescheduleError && <p role="alert" className="rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-[12px] text-red-100">{rescheduleError}</p>}
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" onClick={() => void confirmReschedule()} disabled={isRescheduling || rescheduleDraft.scheduledAt === rescheduleDraft.session.scheduledAt} className="rounded-xl border border-sky-300/35 bg-sky-500/20 px-4 py-2.5 text-[12px] font-semibold text-sky-50 transition hover:bg-sky-500/30 disabled:cursor-not-allowed disabled:opacity-50">{isRescheduling ? 'ПЕРЕНОСИМО…' : 'ПІДТВЕРДИТИ ПЕРЕНЕСЕННЯ'}</button>
+                        <button type="button" onClick={closeCoachActionModal} disabled={isRescheduling} className="rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-[12px] font-semibold text-white/70 transition hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:opacity-50">СКАСУВАТИ</button>
+                      </div>
+                    </>
+                  )}
                 </>
               ) : (
                 <>
+                  <div className="rounded-xl border border-sky-300/20 bg-sky-500/[0.07] px-3 py-3 text-xs text-sky-50">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-sky-100/60">БУЛО</p>
+                    <p className="mt-1">{new Intl.DateTimeFormat('uk-UA', { timeZone: KYIV_TIMEZONE, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(rescheduleDraft.session.scheduledAt))}</p>
+                    <p className="mt-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-sky-100/60">ЧАС ЗА КИЄВОМ · {rescheduleDraft.session.durationMinutes ?? 60} ХВ</p>
+                  </div>
                   <p className="text-sm text-white/75">{getNormalizedSessionType(rescheduleDraft.session) === 'group_practice'
                     ? 'Обери нові дату й час для практики.'
                     : 'Обери нові дату й час для вільного слота.'}</p>
-                  <p className="text-[11px] text-sky-100/55">час за Києвом</p>
                   <div className="grid grid-cols-2 gap-2">
                     <label className="space-y-1 text-[11px] text-sky-100/65">Дата
                       <input type="date" value={rescheduleDraft.dateValue} onChange={(event) => updateRescheduleDraft({ dateValue: event.target.value })} className="w-full rounded-lg border border-white/10 bg-slate-950/50 px-2 py-2 text-sm text-white" />
@@ -696,6 +810,7 @@ export function CoachZoomPanel({
                 mode="coach"
                 userId={expertId ?? 'staff'}
                 initialCompletionOpen={completionSessionId === selectedSessionData.id}
+                initialCompletionDraft={targetCompletionMode === 'auto' && completionSessionId === selectedSessionData.id && targetSessionId === selectedSessionData.id}
                 onClose={closeCoachActionModal}
                 showCloseControl={false}
                 onAddToCalendar={handleAddToCalendar}

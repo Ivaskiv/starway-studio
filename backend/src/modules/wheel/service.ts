@@ -30,6 +30,7 @@ export interface WheelWorkflowOptions {
   scores: WheelScore[]
   userContext: WheelUserContext
   bypassCooldown?: boolean
+  firstFreeOnly?: boolean
 }
 
 export interface WheelWorkflowResult {
@@ -318,37 +319,55 @@ export async function addWheelMicroTasks(userId: string, weakest: WheelScore) {
 }
 
 export async function executeWheelWorkflow(options: WheelWorkflowOptions): Promise<WheelWorkflowResult> {
-  const { userId, expertId, balanceConfigId, scores, userContext, bypassCooldown = false } = options
+  const { userId, expertId, balanceConfigId, scores, userContext, bypassCooldown = false, firstFreeOnly = false } = options
   validateScores(scores)
   
   const weakest = findWeakest(scores)
   const focus = findFocus(scores, weakest)
 
   const insights = await generateWheelInsights(userId, scores, weakest, focus)
-  const analysis = insights.analysis
-
-  const cooldownBeforeSave = await getWheelCooldown(userId)
-
-  if (!bypassCooldown && !cooldownBeforeSave.canFill && cooldownBeforeSave.regenLeft <= 0) {
-    console.warn('quota soft-limit', { userId })
-  }
 
   let entry: UserBalanceEntry
 
-  if (!bypassCooldown && !cooldownBeforeSave.canFill) {
-    const latest = await prisma.userBalanceEntry.findFirst({
-      where: { userId },
-      orderBy: { createdAt: 'desc' },
+  if (firstFreeOnly) {
+    const saved = await prisma.$transaction(async (tx) => {
+      const users = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`
+      if (!users.length) throw new Error('wheel_user_not_found')
+      if (await tx.userBalanceEntry.findFirst({ where: { userId }, select: { id: true } })) throw new Error('wheel_first_free_consumed')
+      return tx.userBalanceEntry.create({ data: { userId, expertId, balanceConfigId, scores: buildStoredScoreMap(scores, 0), note: insights.analysis } })
     })
-
-    if (latest) {
-      entry = await prisma.userBalanceEntry.update({
-        where: { id: latest.id },
-        data: {
-          scores: buildStoredScoreMap(scores, cooldownBeforeSave.regenCount + 1),
-          note: analysis,
-        },
+    entry = saved
+  } else {
+    const analysis = insights.analysis
+    const cooldownBeforeSave = await getWheelCooldown(userId)
+    if (!bypassCooldown && !cooldownBeforeSave.canFill && cooldownBeforeSave.regenLeft <= 0) {
+      console.warn('quota soft-limit', { userId })
+    }
+    if (!bypassCooldown && !cooldownBeforeSave.canFill) {
+      const latest = await prisma.userBalanceEntry.findFirst({
+        where: { userId },
+        orderBy: { createdAt: 'desc' },
       })
+
+      if (latest) {
+        entry = await prisma.userBalanceEntry.update({
+          where: { id: latest.id },
+          data: {
+            scores: buildStoredScoreMap(scores, cooldownBeforeSave.regenCount + 1),
+            note: analysis,
+          },
+        })
+      } else {
+        entry = await prisma.userBalanceEntry.create({
+          data: {
+            userId,
+            expertId,
+            balanceConfigId,
+            scores: buildStoredScoreMap(scores, 0),
+            note: analysis,
+          },
+        })
+      }
     } else {
       entry = await prisma.userBalanceEntry.create({
         data: {
@@ -360,16 +379,6 @@ export async function executeWheelWorkflow(options: WheelWorkflowOptions): Promi
         },
       })
     }
-  } else {
-    entry = await prisma.userBalanceEntry.create({
-      data: {
-        userId,
-        expertId,
-        balanceConfigId,
-        scores: buildStoredScoreMap(scores, 0),
-        note: analysis,
-      },
-    })
   }
 
   const analytics = await getWheelAnalytics(userId)
@@ -415,7 +424,7 @@ export async function executeWheelWorkflow(options: WheelWorkflowOptions): Promi
           weakestSphere: weakest.categoryId,
           focusSphere: focus.categoryId,
           scores: JSON.stringify(scores),
-          analysis: JSON.stringify(analysis),
+          analysis: JSON.stringify(insights.analysis),
         },
       }),
     ])

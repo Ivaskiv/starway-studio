@@ -238,6 +238,15 @@ async function registerMentorBotForEnv(
 }
 
 describe('registerMentorBot runtime parity', () => {
+  it('registers WEB map replies on the main bot before generic message and callback handlers', async () => {
+    const { snapshot } = await registerMentorBotForEnv('production')
+    const entries = snapshot.registrations
+    const reply = entries.findIndex(({ method, event }) => method === 'action' && event === '/^wmr:([A-Za-z0-9_-]{22})$/')
+    expect(reply).toBeGreaterThanOrEqual(0)
+    expect(entries[reply + 1]).toEqual({ method: 'use', event: 'middleware' })
+    expect(reply).toBeLessThan(entries.findIndex(({ method, event }) => method === 'on' && event === 'text'))
+    expect(reply).toBeLessThan(entries.findIndex(({ method, event }) => method === 'on' && event === 'callback_query'))
+  })
   it.each(['development', 'production'] as const)(
     'registers the canonical /start owner in %s',
     async (env) => {

@@ -5,6 +5,7 @@ const mockZoomSessionUpdate = vi.fn()
 const mockZoomSessionAttendeeUpdateMany = vi.fn()
 const mockPrismaTransaction = vi.fn()
 const mockActivateAbsystemTrialAfterFirstZoom = vi.fn()
+const mockQueryRaw = vi.fn()
 
 const mockDb = vi.hoisted(() => ({
   tx: null as null | Record<string, unknown>,
@@ -12,6 +13,7 @@ const mockDb = vi.hoisted(() => ({
 
 vi.mock('../../../../src/db/client.js', () => {
   const tx = {
+    $queryRaw: (...args: unknown[]) => mockQueryRaw(...args),
     zoomSession: {
       findUnique: (...args: unknown[]) => mockZoomSessionFindUnique(...args),
       update: (...args: unknown[]) => mockZoomSessionUpdate(...args),
@@ -64,6 +66,27 @@ describe('completeZoomSession', () => {
     mockActivateAbsystemTrialAfterFirstZoom.mockResolvedValue(undefined)
   })
 
+  it('preserves existing verified attendance and does not invent zero when attendance is omitted', async () => {
+    mockZoomSessionFindUnique.mockResolvedValue({ ...scheduledSession(), postSessionReport: { actualParticipantUserIds: ['user-1'], actualAttendeeCount: 1, transcript: 'saved' } })
+    await completeZoomSession({ sessionId: 'session-1', actor: { userId: 'coach', role: 'EXPERT', expertId: 'expert-1' }, source: 'manual' })
+    expect(mockZoomSessionAttendeeUpdateMany).not.toHaveBeenCalled()
+    expect(mockZoomSessionUpdate.mock.calls[0][0].data.postSessionReport).toMatchObject({ actualParticipantUserIds: ['user-1'], actualAttendeeCount: 1, transcript: 'saved' })
+  })
+
+  it('keeps attendance unknown when no attendance was confirmed', async () => {
+    await completeZoomSession({ sessionId: 'session-1', actor: { userId: 'coach', role: 'EXPERT', expertId: 'expert-1' }, source: 'manual' })
+    expect(mockZoomSessionAttendeeUpdateMany).not.toHaveBeenCalled()
+    const report = mockZoomSessionUpdate.mock.calls[0][0].data.postSessionReport
+    expect(report).not.toHaveProperty('actualAttendeeCount')
+    expect(report).not.toHaveProperty('actualParticipantUserIds')
+  })
+
+  it('preserves recording availability from a stored file id', async () => {
+    mockZoomSessionFindUnique.mockResolvedValue({ ...scheduledSession(), postSessionReport: { audioFileId: 'stored-audio', recordingAvailable: true } })
+    await completeZoomSession({ sessionId: 'session-1', actor: { userId: 'coach', role: 'EXPERT', expertId: 'expert-1' }, source: 'manual' })
+    expect(mockZoomSessionUpdate.mock.calls[0][0].data.postSessionReport).toMatchObject({ audioFileId: 'stored-audio', recordingAvailable: true })
+  })
+
   it('manually completes a session through one transactional owner and persists actual attendance separately', async () => {
     const completed = await completeZoomSession({
       sessionId: 'session-1',
@@ -111,7 +134,8 @@ describe('completeZoomSession', () => {
     expect(completed.status).toBe('COMPLETED')
   })
 
-  it('does not create duplicate attendance rows when the same completion is repeated', async () => {
+  it('does not mutate attendance or reapply entitlement after a completed manual confirmation', async () => {
+    mockZoomSessionFindUnique.mockResolvedValueOnce(scheduledSession()).mockResolvedValue({ ...scheduledSession(), status: 'COMPLETED', postSessionReport: { actualAttendeeCount: 1 } })
     await completeZoomSession({
       sessionId: 'session-1',
       actor: { userId: 'coach-user', role: 'EXPERT', expertId: 'expert-1' },
@@ -125,8 +149,9 @@ describe('completeZoomSession', () => {
       actualParticipantUserIds: ['user-1'],
     })
 
-    expect(mockZoomSessionAttendeeUpdateMany).toHaveBeenCalledTimes(4)
-    expect(mockZoomSessionUpdate).toHaveBeenCalledTimes(2)
+    expect(mockZoomSessionAttendeeUpdateMany).toHaveBeenCalledTimes(2)
+    expect(mockZoomSessionUpdate).toHaveBeenCalledTimes(1)
+    expect(mockActivateAbsystemTrialAfterFirstZoom).toHaveBeenCalledTimes(1)
   })
 
   it('rejects a non-owner coach actor', async () => {
@@ -136,6 +161,11 @@ describe('completeZoomSession', () => {
       source: 'manual',
     })).rejects.toThrow('FORBIDDEN')
 
+    expect(mockZoomSessionUpdate).not.toHaveBeenCalled()
+  })
+
+  it('rejects a USER with the same expertId', async () => {
+    await expect(completeZoomSession({ sessionId: 'session-1', actor: { userId: 'ordinary-user', role: 'USER', expertId: 'expert-1' }, source: 'manual' })).rejects.toThrow('FORBIDDEN')
     expect(mockZoomSessionUpdate).not.toHaveBeenCalled()
   })
 

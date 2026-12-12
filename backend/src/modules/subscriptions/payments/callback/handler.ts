@@ -19,6 +19,7 @@ import { markCheckoutSessionProcessing } from '../wayforpay/checkout.js'
 import { handleFailedPayment } from './failure.js'
 import {
   extractUserIdFromOrderRef,
+  enqueueFocusFirstLeadForPayment,
   sendFocusPaymentOnboardingIfNeeded,
 } from './focus-onboarding.js'
 import {
@@ -34,7 +35,7 @@ export { sendFocusPaymentOnboardingIfNeeded } from './focus-onboarding.js'
 /** WayForPay callback handler — public webhook orchestration owner. */
 export async function wayForPayCallback(req: Request, res: Response) {
   try {
-    const parsedPayload = parseWayForPayPayload(req.body)
+    const parsedPayload = parseWayForPayPayload(req.body, (req as Request & { wayForPayRawBody?: string }).wayForPayRawBody)
     const raw: WayForPayPayload = parsedPayload ?? ((req.body ?? {}) as WayForPayPayload)
     const data = {
       order_reference:
@@ -187,7 +188,7 @@ export async function wayForPayCallback(req: Request, res: Response) {
       orchestrationPath: ['subscriptions', 'payments', 'callback'],
     })
 
-    const isValidSignature = verifySignature(data)
+    const isValidSignature = verifySignature(raw)
     if (!isValidSignature) {
       console.warn('⚠️ Invalid WayForPay signature')
       console.error(`[WayForPay] Callback failed: Invalid Signature`, {
@@ -217,6 +218,20 @@ export async function wayForPayCallback(req: Request, res: Response) {
     console.log(`[WayForPay] Signature verified`, {
       orderReference: data.order_reference,
     })
+
+    if (data.transaction_status === 'Approved') {
+      const signedAmount = String(raw.amount)
+      const captured = await prisma.$queryRaw<Array<{ orderReference: string }>>`
+        INSERT INTO "WayForPayCapture" ("orderReference", "signedAmount", "currency", "providerStatus", "checkoutId", "updatedAt")
+        VALUES (${data.order_reference}, ${signedAmount}, ${data.currency}, 'Approved',
+          (SELECT "id" FROM "CheckoutSession" WHERE "orderReference" = ${data.order_reference} ORDER BY "createdAt" DESC LIMIT 1), CURRENT_TIMESTAMP)
+        ON CONFLICT ("orderReference") DO UPDATE SET "orderReference" = EXCLUDED."orderReference"
+        WHERE "WayForPayCapture"."signedAmount" = EXCLUDED."signedAmount"
+          AND "WayForPayCapture"."currency" = EXCLUDED."currency"
+        RETURNING "orderReference"
+      `
+      if (captured.length !== 1) throw new Error('WAYFORPAY_CAPTURE_TERMS_CONFLICT')
+    }
 
     const isZoomSwapPayment = typeof data.order_reference === 'string'
       && data.order_reference.startsWith('zoom_swap_')
@@ -264,6 +279,13 @@ export async function wayForPayCallback(req: Request, res: Response) {
       return res.status(200).send('OK')
     }
 
+    // A verified replay may arrive after checkout completion, when the normal
+    // checkout verifier rejects it as inactive. Recover only from a persisted
+    // successful FOCUS payment; the helper never reprocesses the payment.
+    if (target?.scope === 'ecosystem' && target.productId === 'focus') {
+      await enqueueFocusFirstLeadForPayment(data.order_reference)
+    }
+
 if (
       typeof data.order_reference === 'string' &&
       data.order_reference.trim()
@@ -298,10 +320,26 @@ if (
         source: 'runtime_advisory_lock_not_acquired',
         action: 'skip_reprocessing',
       })
-      return res.status(200).send('OK')
+      // A concurrent FOCUS callback must retry if the owner dies before the
+      // durable notification job is created.
+      return res.status(target?.scope === 'ecosystem' && target.productId === 'focus' ? 503 : 200).send('OK')
     }
 
     const webhookResult = result.value
+    if (data.transaction_status === 'Approved') {
+      const fulfilled = webhookResult.result?.status === 'approved'
+      await prisma.$executeRaw`
+        UPDATE "WayForPayCapture" SET
+          "paymentLogId" = COALESCE("paymentLogId", (SELECT "id" FROM "PaymentLog" WHERE "orderReference" = ${data.order_reference} LIMIT 1)),
+          "reconciliationState" = CASE WHEN ${fulfilled} AND EXISTS (SELECT 1 FROM "PaymentLog" WHERE "orderReference" = ${data.order_reference} AND "status" = 'SUCCESS') THEN 'FULFILLED' ELSE "reconciliationState" END,
+          "updatedAt" = CURRENT_TIMESTAMP
+        WHERE "orderReference" = ${data.order_reference}
+      `
+    }
+    if (webhookResult.scope === 'ecosystem' && webhookResult.productId === 'focus' &&
+        (webhookResult.duplicate || webhookResult.result?.status === 'approved')) {
+      await enqueueFocusFirstLeadForPayment(webhookResult.payRef)
+    }
     // Commerce core persists payment atomically. Deliver the canonical
     // confirmation after both the first Approved callback and a retried one:
     // notifyCommercePaid owns durable per-user delivery idempotency.

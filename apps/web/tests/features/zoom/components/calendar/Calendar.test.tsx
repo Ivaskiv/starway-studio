@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router-dom'
 
 import type { ZoomCalendarSession } from '@/features/zoom/zoom.types'
 
@@ -102,6 +103,35 @@ vi.mock('@/features/zoom/components/calendar/QuestionModal', () => ({
 }))
 
 describe('Zoom Calendar coach presentation', () => {
+  it('does not present an empty selected day while daily access is still being resolved', async () => {
+    const { default: Calendar } = await import('@/features/zoom/components/calendar/Calendar')
+    state.view = 'week'
+    state.sessions = []
+    const markup = renderToStaticMarkup(createElement(Calendar, { mode: 'user', userId: 'u', dailyCycleState: 'loading' }))
+    expect(markup).toContain('Перевіряємо доступ до щоденних сесій')
+    expect(markup).not.toContain('На вибраний день сесій немає.')
+    expect(markup).not.toContain('0 сесій')
+  })
+  it('renders selected-day daily sessions before and after the first answer', async () => {
+    const { default: Calendar } = await import('@/features/zoom/components/calendar/Calendar')
+    const previousDate = state.currentDate
+    const previousDays = state.weekDays
+    state.view = 'week'
+    state.currentDate = new Date('2026-09-01T00:00:00.000Z')
+    state.weekDays = Array.from({ length: 7 }, (_, index) => new Date(`2026-09-0${index + 1}T00:00:00.000Z`))
+    state.sessions = []
+    const dailyCycle = { history: [], morningTime: '09:00', eveningTime: '21:00', timezone: 'Europe/Kyiv' }
+    const render = (history: any[]) => renderToStaticMarkup(createElement(MemoryRouter, null, createElement(Calendar, { mode: 'user', userId: 'u', dailyCycle: { ...dailyCycle, history } })))
+    const empty = render([])
+    expect(empty).toContain('Ранкова сесія')
+    expect(empty).toContain('Вечірня сесія')
+    expect(empty).toContain('09:00')
+    expect(empty).toContain('21:00')
+    expect(empty).toContain('session=morning&amp;date=2026-09-01')
+    expect(render([{ date: '2026-09-01T12:00:00Z', content: { morning: { q1: 'відповідь' } } }])).toContain('У процесі')
+    state.currentDate = previousDate
+    state.weekDays = previousDays
+  })
   it('finds the nearest eligible USER slot without treating booked, expired, or past items as availability', async () => {
     const { findNearestBookableUserSession } = await import('@/features/zoom/components/calendar/Calendar')
     const now = new Date('2026-10-23T10:00:00.000Z')
@@ -147,7 +177,7 @@ describe('Zoom Calendar coach presentation', () => {
       .not.toContain('setBookingConfirmation')
   })
 
-  it('renders a selectable seven-day USER week and limits session cards to the active date', async () => {
+  it('renders a selectable seven-day USER week with modes, counts, and compact day groups', async () => {
     state.view = 'week'
     state.currentDate = new Date('2026-09-01T00:00:00.000Z')
     state.sessions = [
@@ -170,12 +200,28 @@ describe('Zoom Calendar coach presentation', () => {
     expect(markup.match(/data-user-weekday-selector=/g)).toHaveLength(7)
     expect(markup).toContain('aria-label="Вибір дня тижня"')
     expect(markup).toContain('aria-pressed="true"')
+    expect(markup).toMatch(/data-user-weekday-selector="Вт"[^>]*class="[^"]*bg-sky-500\/20 text-sky-50/)
+    expect(markup).toMatch(/data-user-weekday-selector="Вт"[^>]*class="[^"]*border-transparent[^>]*inset_0_1px_0_0/)
+    expect(markup).toMatch(/data-user-weekday-selector="Пн"[^>]*class="[^"]*border-transparent/)
+    expect(markup).toMatch(/aria-pressed="true"[^>]*class="[^"]*bg-sky-500\/20 text-sky-50[^>]*>ТИЖДЕНЬ/)
     expect(markup).toContain('Обрана дата')
-    expect(markup).not.toContain('Інша дата')
+    expect(markup).toMatch(/class="[^"]*justify-between[^"]*" data-user-session-meta="true"/)
+    expect(markup).toMatch(/class="[^"]*flex-nowrap[^"]*" data-user-session-meta="true"/)
+    expect(markup).toContain('Інша дата')
+    expect(markup).toContain('data-user-calendar-modes="true"')
+    expect(markup).toContain('ТИЖДЕНЬ')
+    expect(markup).toContain('ДЕНЬ')
+    expect(markup).toContain('СПИСОК')
+    expect(markup).toContain('data-user-day-header="2026-09-01"')
+    expect(markup).toContain('class="scroll-mt-3 focus:outline-none"')
+    expect(markup).toContain('focus-visible:ring-2 focus-visible:ring-sky-400')
+    expect(markup).toContain('aria-expanded="true"')
+    expect(markup).toContain('data-user-time-rail="true"')
+    expect(markup).toContain('space-y-2')
     expect(markup).toContain('СЬОГОДНІ')
     expect(markup).toContain('aria-label="Календар дат"')
     expect(markup).toContain('type="date"')
-    expect(source).toContain('onClick={() => setCurrentDate(day)}')
+    expect(source).toContain('onClick={() => selectUserDay(day)}')
     expect(source).toContain('onClick={() => setCurrentDate(new Date())}')
     expect(source).toContain('parseCalendarDateValue(event.currentTarget.value)')
     expect(source).toContain('onClick={prevPeriod}')
@@ -212,7 +258,9 @@ describe('Zoom Calendar coach presentation', () => {
     const { default: Calendar } = await import('@/features/zoom/components/calendar/Calendar')
     const markup = renderToStaticMarkup(createElement(Calendar, { mode: 'user', userId: 'user-1' }))
 
-    expect(markup).toContain('16:15 – 17:15')
+    expect(markup).toContain('16:15')
+    expect(markup).toContain('17:15')
+    expect(markup).toContain('data-user-time-rail="true"')
   })
 
   it('renders one compact empty USER week state with booking and next-week actions', async () => {
@@ -259,7 +307,7 @@ describe('Zoom Calendar coach presentation', () => {
   it('recognizes only a genuinely free future individual slot for the panel booking sheet', async () => {
     const { isAvailableIndividualSlot } = await import('@/features/zoom/components/calendar/Calendar')
     const freeSlot = {
-      id: 'individual-free', scheduledAt: '2026-12-01T17:00:00.000Z', topic: 'Індивідуальна сесія',
+      id: 'individual-free', scheduledAt: '2099-12-01T17:00:00.000Z', topic: 'Індивідуальна сесія',
       status: 'SCHEDULED', type: 'individual', zoomLink: '', attendeesCount: 0,
       remainingSlots: 1, canEdit: false, isMyBooking: false,
     } as ZoomCalendarSession
@@ -274,20 +322,20 @@ describe('Zoom Calendar coach presentation', () => {
     state.view = 'week'
     const originalCurrentDate = state.currentDate
     const originalWeekDays = state.weekDays
-    const futureDate = new Date('2026-12-01T00:00:00.000Z')
+    const futureDate = new Date('2099-12-01T00:00:00.000Z')
     state.currentDate = futureDate
     state.weekDays = [
-      new Date('2026-11-30T00:00:00.000Z'),
+      new Date('2099-11-30T00:00:00.000Z'),
       futureDate,
-      new Date('2026-12-02T00:00:00.000Z'),
-      new Date('2026-12-03T00:00:00.000Z'),
-      new Date('2026-12-04T00:00:00.000Z'),
-      new Date('2026-12-05T00:00:00.000Z'),
-      new Date('2026-12-06T00:00:00.000Z'),
+      new Date('2099-12-02T00:00:00.000Z'),
+      new Date('2099-12-03T00:00:00.000Z'),
+      new Date('2099-12-04T00:00:00.000Z'),
+      new Date('2099-12-05T00:00:00.000Z'),
+      new Date('2099-12-06T00:00:00.000Z'),
     ]
     state.sessions = [
       {
-        id: 'group-no-access', scheduledAt: '2026-12-01T16:00:00.000Z', topic: 'Групова практика',
+        id: 'group-no-access', scheduledAt: '2099-12-01T16:00:00.000Z', topic: 'Групова практика',
         status: 'SCHEDULED', type: 'group_practice', zoomLink: '', attendeesCount: 1,
         remainingSlots: 9, canEdit: false, isMyBooking: false,
       },
@@ -397,7 +445,26 @@ describe('Zoom Calendar coach presentation', () => {
     expect(markup).toContain('hover:brightness-110')
     expect(markup).toContain('›')
     expect(source).toContain('if (isExpiredIndividualReservation(session)) return')
-    expect(source).toContain('onClick={isDisabledReservation ? undefined : () => openUserSession(s)}')
+    expect(source).toContain('onClick={isDisabledReservation ? undefined : () => openUserSession(session)}')
+  })
+
+  it('prioritizes canonical attention status over active and ordinary USER day indicators', async () => {
+    const { getUserDayIndicatorTone } = await import('@/features/zoom/components/calendar/Calendar')
+    const session = (extra: Partial<ZoomCalendarSession> = {}): ZoomCalendarSession => ({
+      id: 'indicator-session',
+      scheduledAt: '2026-09-01T10:00:00.000Z',
+      topic: 'Сесія',
+      status: 'SCHEDULED',
+      type: 'group_practice',
+      zoomLink: '',
+      canEdit: false,
+      ...extra,
+    })
+
+    expect(getUserDayIndicatorTone([])).toBe('bg-slate-400/70')
+    expect(getUserDayIndicatorTone([session()])).toBe('bg-sky-400')
+    expect(getUserDayIndicatorTone([session({ isMyBooking: true })])).toBe('bg-emerald-400')
+    expect(getUserDayIndicatorTone([session({ isMyBooking: true }), session({ commerceStatus: 'APPROVED_PENDING_PAYMENT' })])).toBe('bg-rose-400')
   })
 
   it('renders coach week mode as a vertical day list with one session under its day', async () => {
@@ -494,4 +561,64 @@ describe('Zoom Calendar coach presentation', () => {
     expect(markup).toContain('grid grid-cols-7')
     expect(markup).not.toContain('data-zoom-week-view="coach-vertical"')
   })
+})
+
+describe('calendar task projection', () => {
+  it('uses linked activity dates and local manual deadlines without inventing a date', async () => {
+    const { taskCalendarDate } = await import('@/features/zoom/components/calendar/Calendar')
+    const task = { id: '1', userId: 'u', title: 'task', source: 'aiMentor' } as const
+    expect(taskCalendarDate({ ...task, activityDate: '2026-11-26', dueAt: '2026-11-27T12:00:00Z' })).toBe('2026-11-26')
+    const due = new Date('2026-11-26T12:00:00Z')
+    const localKey = `${due.getFullYear()}-${String(due.getMonth() + 1).padStart(2, '0')}-${String(due.getDate()).padStart(2, '0')}`
+    expect(taskCalendarDate({ ...task, dueAt: due.toISOString() })).toBe(localKey)
+    expect(taskCalendarDate(task)).toBeNull()
+  })
+})
+
+it('renders linked and manual task history as all-day activities in the real calendar', async () => {
+  const { default: Calendar } = await import('@/features/zoom/components/calendar/Calendar')
+  state.sessions = []
+  state.view = 'week'
+  const key = `${state.weekDays[1].getFullYear()}-${String(state.weekDays[1].getMonth() + 1).padStart(2, '0')}-${String(state.weekDays[1].getDate()).padStart(2, '0')}`
+  const base = { userId: 'u', source: 'aiMentor' as const }
+  const markup = renderToStaticMarkup(createElement(Calendar, {
+    mode: 'user', userId: 'u', activities: [
+      { ...base, id: 'ai', title: 'AI task', activityDate: key, status: 'COMPLETED', dueAt: '2030-01-01T12:00:00Z' },
+      { ...base, id: 'manual', title: 'Manual task', status: 'skipped', dueAt: state.weekDays[1].toISOString() },
+    ], onOpenActivity: vi.fn(),
+  }))
+  expect(markup).toContain('data-user-calendar-task="ai"')
+  expect(markup).toContain('data-user-calendar-task="manual"')
+  expect(markup).toContain('Весь день')
+  expect(markup).toContain('Виконано')
+  expect(markup).toContain('Пропущено')
+})
+
+
+it('renders both overdue AI tasks on their linked day and a completed manual task on its own day', async () => {
+  const { default: Calendar } = await import('@/features/zoom/components/calendar/Calendar')
+  state.view = 'week'
+  state.sessions = []
+  const dateKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+  const firstDay = state.weekDays[1]
+  const secondDay = state.weekDays[2]
+  const base = { userId: 'u', source: 'aiMentor' as const }
+  const html = renderToStaticMarkup(createElement(Calendar, {
+    mode: 'user', userId: 'u', activities: [
+      { ...base, id: 'ai-1', title: 'First AI task', status: 'expired', activityDate: dateKey(firstDay), dueAt: secondDay.toISOString() },
+      { ...base, id: 'ai-2', title: 'Second AI task', status: 'expired', activityDate: dateKey(firstDay), dueAt: secondDay.toISOString() },
+      { ...base, id: 'manual-done', title: 'Completed manual task', status: 'COMPLETED', dueAt: secondDay.toISOString() },
+    ], onOpenActivity: vi.fn(),
+  }))
+  const firstSection = html.split(`data-user-week-date="${dateKey(firstDay)}"`)[1].split('</section>')[0]
+  const secondSection = html.split(`data-user-week-date="${dateKey(secondDay)}"`)[1].split('</section>')[0]
+  expect(firstSection).toContain('First AI task')
+  expect(firstSection).toContain('Second AI task')
+  expect(firstSection).toContain('border-slate-400/25')
+  expect(firstSection).toContain('text-slate-200')
+  expect(firstSection).toContain('Прострочено')
+  expect(firstSection).not.toContain('Completed manual task')
+  expect(secondSection).toContain('Completed manual task')
+  expect(secondSection).toContain('Виконано')
+  expect(secondSection).not.toContain('First AI task')
 })

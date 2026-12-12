@@ -5,6 +5,10 @@ const mockPaymentLogFindFirst = vi.fn()
 const mockCheckoutSessionFindFirst = vi.fn()
 const mockBuildShortWayForPayCheckoutUrl = vi.fn()
 const mockBuildPaymentRequest = vi.fn()
+const mockTxFocus = vi.fn()
+const mockTxPaidFocus = vi.fn()
+const mockTxHistory = vi.fn()
+const mockTxCredit = vi.fn()
 
 vi.mock('@/db/client.js', () => ({
   prisma: {
@@ -20,7 +24,9 @@ vi.mock('@/db/client.js', () => ({
     },
     $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
       callback({
-        $queryRaw: vi.fn(async () => undefined),
+        $queryRaw: vi.fn(async (strings: TemplateStringsArray) => strings.join('').includes('FocusAiUpgradeCredit') ? mockTxCredit() : []),
+        productSubscription: { findFirst: (...args: unknown[]) => mockTxFocus(...args) },
+        paymentLog: { findFirst: (...args: unknown[]) => mockTxPaidFocus(...args), findMany: (...args: unknown[]) => mockTxHistory(...args) },
         checkoutSession: {
           findFirst: (...args: unknown[]) => mockCheckoutSessionFindFirst(...args),
           upsert: vi.fn(async () => undefined),
@@ -54,6 +60,10 @@ describe('buildEcosystemPaymentCheckoutSession', () => {
     mockProductSubscriptionFindFirst.mockResolvedValue(null)
     mockPaymentLogFindFirst.mockResolvedValue(null)
     mockCheckoutSessionFindFirst.mockResolvedValue(null)
+    mockTxFocus.mockImplementation(async ({ where }: any) => where.product?.code?.equals === 'focus' ? { id: 'focus-sub' } : null)
+    mockTxPaidFocus.mockResolvedValue({ id: 'focus-payment' })
+    mockTxHistory.mockResolvedValue([{ orderReference: 'focus_1month_x', metadata: { productId: 'focus' } }])
+    mockTxCredit.mockResolvedValue([])
     mockBuildShortWayForPayCheckoutUrl.mockResolvedValue('https://checkout.example/trial')
     mockBuildPaymentRequest.mockImplementation((input: Record<string, unknown>) => ({
       ...input,
@@ -63,6 +73,45 @@ describe('buildEcosystemPaymentCheckoutSession', () => {
     process.env.PUBLIC_API_URL = 'https://api.starway.test'
     process.env.PUBLIC_FRONTEND_URL = 'https://app.starway.test'
     process.env.WAYFORPAY_CALLBACK_URL = 'https://api.starway.test/api/subscriptions/payments/wayforpay/callback'
+  })
+
+  it('persists server-owned promotion identity before exposing its checkout URL', async () => {
+    await buildEcosystemPaymentCheckoutSession('absystem_ai', '1month_upgrade', userId, { source: 'telegram', focusAiUpgrade: true } as never)
+    expect(mockBuildPaymentRequest).toHaveBeenCalledWith(expect.objectContaining({ amount: 1120 }))
+    expect(mockTxFocus).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ paidAt: { not: null }, amount: { gt: 0 } }) }))
+    expect(mockBuildShortWayForPayCheckoutUrl).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ operation: 'FOCUS_TO_AI_UPGRADE' }), expect.anything(), expect.anything())
+  })
+
+  it('denies checkout if paid Focus is missing or promotion is consumed', async () => {
+    mockTxPaidFocus.mockResolvedValueOnce(null)
+    await expect(buildEcosystemPaymentCheckoutSession('absystem_ai', '1month_upgrade', userId, { focusAiUpgrade: true } as never)).rejects.toThrow()
+    mockTxCredit.mockResolvedValueOnce([{ userId }])
+    await expect(buildEcosystemPaymentCheckoutSession('absystem_ai', '1month_upgrade', userId, { focusAiUpgrade: true } as never)).rejects.toThrow()
+    expect(mockBuildShortWayForPayCheckoutUrl).not.toHaveBeenCalled()
+  })
+
+  it('does not reuse an AI renewal or ambiguous legacy checkout for the promotion', async () => {
+    mockCheckoutSessionFindFirst.mockResolvedValue({ token: 'old', orderReference: 'old-ref', payload: { operation: 'AI_RENEWAL' } })
+    await expect(buildEcosystemPaymentCheckoutSession('absystem_ai', '1month_upgrade', userId, { focusAiUpgrade: true } as never)).rejects.toThrow()
+    expect(mockBuildShortWayForPayCheckoutUrl).not.toHaveBeenCalled()
+  })
+
+  it('reuses only a matching persisted promotional session', async () => {
+    mockCheckoutSessionFindFirst.mockResolvedValue({ token: 'promo', orderReference: 'promo-ref', payload: { operation: 'FOCUS_TO_AI_UPGRADE' } })
+    const result = await buildEcosystemPaymentCheckoutSession('absystem_ai', '1month_upgrade', userId, { focusAiUpgrade: true } as never)
+    expect(result.orderReference).toBe('promo-ref')
+    expect(mockBuildShortWayForPayCheckoutUrl).not.toHaveBeenCalled()
+    await expect(buildEcosystemPaymentCheckoutSession('absystem_ai', '1month_upgrade', userId)).rejects.toThrow('UPGRADE_CHECKOUT_CONFLICT')
+  })
+
+  it('fails closed for ambiguous historical successful payments', async () => {
+    mockTxHistory.mockResolvedValue([{ orderReference: 'legacy-unknown', metadata: {} }])
+    await expect(buildEcosystemPaymentCheckoutSession('absystem_ai', '1month_upgrade', userId, { focusAiUpgrade: true } as never)).rejects.toThrow('FOCUS_AI_UPGRADE_INELIGIBLE')
+  })
+
+  it('denies a promotional checkout when AI is already active', async () => {
+    mockTxFocus.mockResolvedValue({ id: 'active-subscription' })
+    await expect(buildEcosystemPaymentCheckoutSession('absystem_ai', '1month_upgrade', userId, { focusAiUpgrade: true } as never)).rejects.toThrow('FOCUS_AI_UPGRADE_INELIGIBLE')
   })
 
   it('builds a real checkout for trial_zoom when the user has not used it yet', async () => {

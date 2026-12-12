@@ -214,6 +214,38 @@ describe('zoom session participant contract', () => {
     mockAppendFile.mockResolvedValue(undefined)
   })
 
+  it('rejects a USER coach-calendar query while retaining the authenticated coach projection', async () => {
+    const coach = createResponse()
+    mockGetCalendarSessions.mockResolvedValue([
+      { id: 'own-session', expertId: 'expert-1', scheduledAt: new Date('2026-10-12T10:00:00.000Z'), topic: 'Own', status: 'SCHEDULED', requests: {}, attendees: [], _count: { attendees: 0 } },
+      { id: 'other-session', expertId: 'expert-2', scheduledAt: new Date('2026-10-12T11:00:00.000Z'), topic: 'Other', status: 'SCHEDULED', requests: {}, attendees: [], _count: { attendees: 0 } },
+    ])
+
+    await handleGetCalendarSessions({
+      user: { id: 'coach-user-1', role: 'USER', activeRole: 'EXPERT' },
+      query: { from: '2026-10-01T00:00:00.000Z', to: '2026-10-31T23:59:59.000Z', role: 'coach' },
+    } as never, coach as never, vi.fn())
+
+    expect(mockGetCalendarSessions).toHaveBeenCalledWith(expect.objectContaining({
+      role: 'coach',
+      expertId: 'expert-1',
+    }))
+    expect(coach.json).toHaveBeenCalledWith([
+      expect.objectContaining({ id: 'own-session' }),
+    ])
+
+    mockGetCalendarSessions.mockClear()
+    const spoofedUser = createResponse()
+    await handleGetCalendarSessions({
+      user: { id: 'user-1', role: 'USER', activeRole: 'USER' },
+      query: { from: '2026-10-01T00:00:00.000Z', to: '2026-10-31T23:59:59.000Z', role: 'coach' },
+    } as never, spoofedUser as never, vi.fn())
+
+    expect(spoofedUser.status).toHaveBeenCalledWith(403)
+    expect(spoofedUser.json).toHaveBeenCalledWith({ error: 'forbidden' })
+    expect(mockGetCalendarSessions).not.toHaveBeenCalled()
+  })
+
   it('binds group questions to attendee user IDs only for the owning coach and hides other questions from users', async () => {
     const row = { id: 'group-owned', expertId: 'expert-1', scheduledAt: new Date('2099-11-02T17:00:00Z'), topic: 'Практика', status: 'SCHEDULED', requests: { type: 'group_practice' }, attendees: [
       { userId: 'a', user: { firstName: 'А', lastName: null, email: null }, goalText: null, progress: [] },
@@ -222,7 +254,14 @@ describe('zoom session participant contract', () => {
     ], _count: { attendees: 3 } }
     mockGetCalendarSessions.mockResolvedValue([row])
     mockGetQuestionSummariesBySessionId.mockResolvedValue(new Map([['group-owned', { questionPreviews: ['питання B', 'питання A'], questionsCount: 2, remainingQuestionsCount: 0, myQuestion: { text: 'питання A', position: 1 }, questionsByUser: new Map([['a', 'питання A'], ['b', 'питання B']]) }]]))
-    const request = (role: string, id: string) => ({ user: { id }, query: { from: '2099-11-01T00:00:00Z', to: '2099-11-30T00:00:00Z', role } })
+    const request = (role: string, id: string) => ({
+      user: {
+        id,
+        role: role === 'coach' ? 'EXPERT' : 'USER',
+        activeRole: role === 'coach' ? 'EXPERT' : 'USER',
+      },
+      query: { from: '2099-11-01T00:00:00Z', to: '2099-11-30T00:00:00Z', role },
+    })
     const coach = createResponse()
     await handleGetCalendarSessions(request('coach', 'coach-user-1') as never, coach as never, vi.fn())
     expect(coach.json.mock.calls[0][0][0].attendees).toEqual([
@@ -974,7 +1013,7 @@ describe('zoom session participant contract', () => {
 
     await handleGetCalendarSessions(
       {
-        user: { id: 'coach-user-1' },
+        user: { id: 'coach-user-1', role: 'EXPERT', activeRole: 'EXPERT' },
         query: {
           from: '2026-09-01T00:00:00.000Z',
           to: '2026-09-30T23:59:59.000Z',
@@ -1110,7 +1149,7 @@ describe('zoom session participant contract', () => {
     ])
     mockPrismaEventFindMany.mockResolvedValue([{ id: `zoom-group-practice-rescheduled:moved:${new Date('2026-11-02T17:00:00.000Z').getTime()}:${new Date('2026-10-27T17:00:00Z').getTime()}`, createdAt: new Date('2026-10-27T14:52:56.000Z') }])
     const response = createResponse()
-    await handleGetCalendarSessions({ user: { id: 'coach-user-1' }, query: { from: '2026-10-01T00:00:00Z', to: '2026-11-30T23:59:59Z', role: 'coach' } } as never, response as never, vi.fn())
+    await handleGetCalendarSessions({ user: { id: 'coach-user-1', role: 'EXPERT', activeRole: 'EXPERT' }, query: { from: '2026-10-01T00:00:00Z', to: '2026-11-30T23:59:59Z', role: 'coach' } } as never, response as never, vi.fn())
     const byId = new Map((response.json.mock.calls[0]?.[0] as Array<Record<string, unknown>>).map((session) => [session.id, session]))
     expect(byId.size).toBe(2)
     expect(byId.get('moved')).toMatchObject({ previousScheduledAt: '2026-11-02T17:00:00.000Z', rescheduledAt: '2026-10-27T14:52:56.000Z' })
@@ -1118,8 +1157,29 @@ describe('zoom session participant contract', () => {
     expect(byId.has('foreign')).toBe(false)
     mockPrismaEventFindMany.mockResolvedValue([])
     const missingAudit = createResponse()
-    await handleGetCalendarSessions({ user: { id: 'coach-user-1' }, query: { from: '2026-10-01T00:00:00Z', to: '2026-11-30T23:59:59Z', role: 'coach' } } as never, missingAudit as never, vi.fn())
+    await handleGetCalendarSessions({ user: { id: 'coach-user-1', role: 'EXPERT', activeRole: 'EXPERT' }, query: { from: '2026-10-01T00:00:00Z', to: '2026-11-30T23:59:59Z', role: 'coach' } } as never, missingAudit as never, vi.fn())
     expect(missingAudit.json.mock.calls[0][0][0]).toMatchObject({ previousScheduledAt: '2026-11-02T17:00:00.000Z', rescheduledAt: null })
+  })
+
+  it('resolves the latest coach reschedule audit from its canonical occurrence identity', async () => {
+    const previous = '2026-11-02T17:00:00.000Z'
+    const current = '2026-10-27T17:00:00.000Z'
+    mockGetCalendarSessions.mockResolvedValue([{
+      id: 'moved', expertId: 'expert-1', scheduledAt: new Date(current), topic: 'Практика', status: 'SCHEDULED',
+      requests: { type: 'group_practice', previousScheduledAt: previous, rescheduleHistory: [
+        { oldScheduledAt: previous, newScheduledAt: current, occurrenceId: 'occurrence-42' },
+      ] }, attendees: [], _count: { attendees: 0 },
+    }])
+    mockPrismaEventFindMany.mockImplementation(async (args: { where?: { id?: { in?: string[] } } }) =>
+      (args.where?.id?.in ?? []).includes('zoom-group-practice-rescheduled:occurrence-42')
+        ? [{ id: 'zoom-group-practice-rescheduled:occurrence-42', createdAt: new Date('2026-10-27T14:52:56.000Z') }]
+        : [],
+    )
+    const response = createResponse()
+    await handleGetCalendarSessions({ user: { id: 'coach-user-1', role: 'EXPERT', activeRole: 'EXPERT' }, query: { from: '2026-10-01T00:00:00Z', to: '2026-11-30T23:59:59Z', role: 'coach' } } as never, response as never, vi.fn())
+    expect(response.json).toHaveBeenCalledWith([expect.objectContaining({
+      id: 'moved', previousScheduledAt: previous, rescheduledAt: '2026-10-27T14:52:56.000Z',
+    })])
   })
 
   it('projects only the immediate prior time of an enrolled USER\'s future rescheduled Group Practice', async () => {
@@ -1232,7 +1292,11 @@ describe('zoom session participant contract', () => {
     })
 
     await handleGetCalendarSessions({
-      user: { id: role === 'coach' ? 'coach-user-1' : 'user-1' },
+      user: {
+        id: role === 'coach' ? 'coach-user-1' : 'user-1',
+        role: role === 'coach' ? 'EXPERT' : 'USER',
+        activeRole: role === 'coach' ? 'EXPERT' : 'USER',
+      },
       query: {
         from: '2026-09-01T00:00:00.000Z',
         to: '2026-09-30T23:59:59.000Z',
@@ -1398,7 +1462,7 @@ describe('zoom session participant contract', () => {
     const response = createResponse()
 
     await handleGetCalendarSessions({
-      user: { id: 'coach-user-1' },
+      user: { id: 'coach-user-1', role: 'EXPERT', activeRole: 'EXPERT' },
       query: { from: '2026-09-01T00:00:00.000Z', to: '2026-09-30T23:59:59.000Z', role: 'coach' },
     } as never, response as never, vi.fn())
 
@@ -1441,7 +1505,7 @@ describe('zoom session participant contract', () => {
     const response = createResponse()
 
     await handleGetCalendarSessions({
-      user: { id: 'coach-user-1' },
+      user: { id: 'coach-user-1', role: 'EXPERT', activeRole: 'EXPERT' },
       query: { from: '2026-09-01T00:00:00.000Z', to: '2026-09-30T23:59:59.000Z', role: 'coach' },
     } as never, response as never, vi.fn())
 
@@ -1518,6 +1582,25 @@ describe('zoom session participant contract', () => {
     expect(mockLoggerInfo).toHaveBeenCalledTimes(1)
   })
 
+  it('preserves unknown, explicitly zero and verified group attendance in the coach calendar DTO', async () => {
+    const base = { scheduledAt: new Date('2026-09-08T18:00:00.000Z'), topic: 'Групова практика', status: 'SCHEDULED', type: 'GROUP', requests: { type: 'group_practice' }, _count: { attendees: 1 }, isMyBooking: false }
+    const attendee = { userId: 'participant', goalText: null, progress: [], attended: false, user: { firstName: 'Participant', lastName: null, email: null } }
+    mockGetCalendarSessions.mockResolvedValue([
+      { ...base, id: 'unknown', attendees: [attendee], postSessionReport: null },
+      { ...base, id: 'zero', attendees: [attendee], postSessionReport: { actualAttendeeCount: 0 } },
+      { ...base, id: 'verified', attendees: [{ ...attendee, attended: true }], postSessionReport: null },
+      { ...base, id: 'legacy-individual', type: 'INDIVIDUAL', requests: [], attendees: [attendee], postSessionReport: null },
+    ])
+    const response = createResponse()
+    await handleGetCalendarSessions({ user: { id: 'coach-user-1', role: 'EXPERT', activeRole: 'EXPERT' }, query: { from: '2026-09-01T00:00:00.000Z', to: '2026-09-30T23:59:59.000Z', role: 'coach' } } as never, response as never, vi.fn())
+    expect(response.json).toHaveBeenCalledWith(expect.arrayContaining([
+      expect.objectContaining({ id: 'zero', actualAttendeeCount: 0 }),
+      expect.objectContaining({ id: 'verified', actualAttendeeCount: 1 }),
+      expect.objectContaining({ id: 'legacy-individual', actualAttendeeCount: 0 }),
+    ]))
+    expect(response.json.mock.calls[0][0].find((session: { id: string }) => session.id === 'unknown')).not.toHaveProperty('actualAttendeeCount')
+  })
+
   it('exposes completed outcome and recording capability for coach calendar DTO', async () => {
     mockGetCalendarSessions.mockResolvedValue([
       {
@@ -1552,7 +1635,7 @@ describe('zoom session participant contract', () => {
 
     await handleGetCalendarSessions(
       {
-        user: { id: 'coach-user-1' },
+        user: { id: 'coach-user-1', role: 'EXPERT', activeRole: 'EXPERT' },
         query: {
           from: '2026-09-01T00:00:00.000Z',
           to: '2026-09-30T23:59:59.000Z',

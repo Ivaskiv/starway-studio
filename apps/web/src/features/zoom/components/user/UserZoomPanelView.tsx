@@ -1,32 +1,112 @@
-import { ArrowRight, Bell } from 'lucide-react';
+import { ArrowRight, Bell, CalendarDays } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { BaseModal } from '@/features/modals/BaseModal';
+import { useGetNotificationsQuery, useMarkNotificationReadMutation } from '@/features/notifications/services/notifications.api';
+import type { Notification } from '@/features/notifications/types/notification.types';
 import { getSessionMeta } from '../../zoom.utils';
 import { fmtDateTime } from '../../utils/userPanelPresentation';
 import { SectionLabel } from './UserSessionPieces';
 import { UserSessionsView } from './UserSessionsView';
 import type { UserZoomPanelModel } from '../../UserZoomPanel';
 
+export function getZoomNotificationSessionId(notification: Notification): string | null {
+  const sessionId = notification.data?.sessionId;
+  return typeof sessionId === 'string' && sessionId.trim() ? sessionId : null;
+}
+
+export function filterDeliveredZoomNotifications(notifications: Notification[]): Notification[] {
+  return notifications.filter((notification) =>
+    notification.status === 'SENT' && getZoomNotificationSessionId(notification) !== null,
+  );
+}
+
 export function UserZoomPanelView({ model }: { model: UserZoomPanelModel }) {
-  const { user, isAccessLoading, zoomAccess, activeTab, activeProgressTab, setActiveProgressTab, accessMessage, activeRewardsTab, setActiveRewardsTab, rewardDetailsOpen, setRewardDetailsOpen, myStats, weeklyZoomPractices, weeklyIndividualSessions, weeklyCompletedBattles, materialSessions, profileName, profileInitials, hasAiMentorAccess, ownedProducts, subscribedProducts, setActiveTab } = model;
+  const { user, isAccessLoading, zoomAccess, activeTab, activeProgressTab, setActiveProgressTab, accessMessage, activeRewardsTab, setActiveRewardsTab, rewardDetailsOpen, setRewardDetailsOpen, myStats, weeklyZoomPractices, weeklyIndividualSessions, weeklyCompletedBattles, materialSessions, profileName, hasAiMentorAccess, ownedProducts, subscribedProducts, setActiveTab, sessions, myCalendarSessions, setRequestedUserSession } = model;
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationsFilter, setNotificationsFilter] = useState<'all' | 'unread'>('all');
+  const { data: notifications = [], isLoading: notificationsLoading, isError: notificationsError } = useGetNotificationsQuery({ limit: 100, channels: 'all' });
+  const [markNotificationRead] = useMarkNotificationReadMutation();
+  const zoomNotifications = useMemo(
+    () => filterDeliveredZoomNotifications(notifications),
+    [notifications],
+  );
+  const unreadZoomNotifications = useMemo(
+    () => zoomNotifications.filter((notification) => !notification.readAt),
+    [zoomNotifications],
+  );
+  const visibleZoomNotifications = notificationsFilter === 'unread'
+    ? unreadZoomNotifications
+    : zoomNotifications;
+  const sessionsById = useMemo(
+    () => new Map([...sessions, ...myCalendarSessions].map((session) => [session.id, session])),
+    [myCalendarSessions, sessions],
+  );
+  const markRead = async (notification: Notification) => {
+    if (notification.readAt) return;
+    try {
+      await markNotificationRead(notification.id).unwrap();
+    } catch {
+      // The inbox remains usable if the canonical read receipt is temporarily unavailable.
+    }
+  };
+  const openNotificationSession = async (notification: Notification) => {
+    const sessionId = getZoomNotificationSessionId(notification);
+    const session = sessionId ? sessionsById.get(sessionId) : undefined;
+    if (!session) return;
+    await markRead(notification);
+    setActiveTab('sessions');
+    setRequestedUserSession(session);
+    setNotificationsOpen(false);
+  };
   return (
     <div className="flex flex-col gap-3">
       <header className="flex items-center justify-between gap-3 px-0.5">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border border-sky-300/25 bg-sky-500/15 text-xs font-semibold text-sky-100 shadow-[0_0_18px_rgba(56,189,248,0.12)]">
-            {profileInitials}
+          <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border border-[var(--border-accent)] bg-[var(--icon-bg)] text-[rgb(var(--accent-soft-rgb))]" aria-hidden="true">
+            <CalendarDays className="h-5 w-5" />
           </div>
           <div className="min-w-0">
             <h1 className="truncate text-[15px] font-semibold leading-tight text-[var(--text-primary)]">Zoom Календар</h1>
             <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">Групові та індивідуальні сесії Starway</p>
           </div>
         </div>
-        <span
+        <button
+          type="button"
+          onClick={() => setNotificationsOpen(true)}
           className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-sky-200"
           aria-label="Сповіщення"
+          aria-haspopup="dialog"
+          aria-expanded={notificationsOpen}
         >
           <Bell className="h-3.5 w-3.5" />
-        </span>
+          {unreadZoomNotifications.length > 0 && <span className="absolute ml-5 -mt-5 min-w-4 rounded-full bg-rose-500 px-1 text-center text-[9px] font-bold leading-4 text-white">{unreadZoomNotifications.length}</span>}
+        </button>
       </header>
+
+      {notificationsOpen && <BaseModal
+        isOpen={notificationsOpen}
+        onClose={() => setNotificationsOpen(false)}
+        fitVisualViewport
+        overlayClassName="bg-black/65"
+        containerClassName="z-[1000] items-center justify-center px-3 pt-[max(1rem,env(safe-area-inset-top))] pb-[calc(5.5rem+env(safe-area-inset-bottom))]"
+        panelClassName="flex max-h-full w-full max-w-lg flex-col overflow-hidden rounded-[28px] border border-white/10 bg-[#0d1117] p-0 shadow-[0_24px_80px_rgba(0,0,0,0.45)]"
+      >
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 px-4 py-4">
+          <div><p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-white/35">СПОВІЩЕННЯ</p><p className="mt-1 text-xs text-white/60">{unreadZoomNotifications.length ? `${unreadZoomNotifications.length} непрочитаних` : 'Нових немає'}</p></div>
+          <button type="button" onClick={() => setNotificationsOpen(false)} aria-label="Закрити сповіщення" className="rounded-lg px-2 py-1 text-lg text-white/60 transition hover:bg-white/[0.06] hover:text-white">×</button>
+        </div>
+        <div className="shrink-0 border-b border-white/10 px-4 py-3"><div className="grid grid-cols-2 rounded-xl border border-white/10 bg-white/[0.03] p-1" role="group" aria-label="Фільтр сповіщень">{([['all', 'УСІ'], ['unread', 'НЕПРОЧИТАНІ']] as const).map(([filter, label]) => <button key={filter} type="button" onClick={() => setNotificationsFilter(filter)} aria-pressed={notificationsFilter === filter} className={notificationsFilter === filter ? 'rounded-lg bg-sky-500/15 px-2 py-2 text-[11px] font-semibold text-sky-100 shadow-[inset_0_0_0_1px_rgba(56,189,248,0.55)]' : 'rounded-lg px-2 py-2 text-[11px] font-semibold text-white/55'}>{label}{filter === 'unread' && unreadZoomNotifications.length > 0 ? ` · ${unreadZoomNotifications.length}` : ''}</button>)}</div></div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4">
+          {notificationsLoading ? <p className="py-8 text-center text-sm text-white/55">Завантажуємо сповіщення…</p> : notificationsError ? <p role="alert" className="py-8 text-center text-sm text-rose-200">Не вдалося завантажити сповіщення. Спробуй ще раз.</p> : visibleZoomNotifications.length === 0 ? <p className="py-8 text-center text-sm text-white/55">Нових сповіщень немає</p> : <div className="space-y-2">{visibleZoomNotifications.map((notification) => {
+            const sessionId = getZoomNotificationSessionId(notification);
+            const session = sessionId ? sessionsById.get(sessionId) : undefined;
+            const topic = session?.topic || (typeof notification.data?.topic === 'string' ? notification.data.topic : null);
+            const scheduledAt = session?.scheduledAt || (typeof notification.data?.scheduledAt === 'string' ? notification.data.scheduledAt : null);
+            return <article key={notification.id} className={notification.readAt ? 'rounded-xl border border-white/10 bg-white/[0.02] p-3' : 'rounded-xl border border-sky-300/20 bg-sky-500/[0.07] p-3'} data-zoom-notification={notification.id}><div className="flex gap-2"><span className={notification.readAt ? 'mt-1 h-2 w-2 shrink-0 rounded-full bg-white/20' : 'mt-1 h-2 w-2 shrink-0 rounded-full bg-sky-300'} aria-hidden="true" /><div className="min-w-0 flex-1"><p className="text-xs font-semibold text-white">{notification.title}</p>{topic && <p className="mt-1 break-words text-xs text-sky-100/80">{topic}</p>}{scheduledAt && <p className="mt-1 text-[11px] text-white/55">Сесія: {fmtDateTime(scheduledAt)}</p>}<p className="mt-1 text-[10px] text-white/40">Надіслано: {fmtDateTime(notification.sentAt ?? notification.createdAt)}</p><p className="mt-1 break-words text-[11px] leading-relaxed text-white/60">{notification.body}</p><div className="mt-3 flex flex-wrap gap-2">{session && <button type="button" onClick={() => void openNotificationSession(notification)} className="rounded-lg border border-sky-300/30 bg-sky-500/10 px-2.5 py-1.5 text-[10px] font-semibold text-sky-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400">ВІДКРИТИ СЕСІЮ</button>}{!notification.readAt && <button type="button" onClick={() => void markRead(notification)} className="rounded-lg border border-white/10 px-2.5 py-1.5 text-[10px] font-semibold text-white/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400">ПРОЧИТАНО</button>}</div></div></div></article>;
+          })}</div>}
+        </div>
+      </BaseModal>}
 
       {accessMessage && (
         <p className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs text-white/70">
@@ -255,6 +335,13 @@ export function UserZoomPanelView({ model }: { model: UserZoomPanelModel }) {
               <p>Мова: {user?.settings?.language ?? 'За замовчуванням'}</p>
               <p>Сповіщення: {user?.settings?.notifications?.enabled === false ? 'Вимкнено' : 'Увімкнено'}</p>
             </div>
+            <Link
+              to="/privacy"
+              aria-label="ПОЛІТИКА ПРИВАТНОСТІ"
+              className="mt-3 inline-flex min-h-11 items-center rounded-xl border border-sky-300/30 bg-sky-500/10 px-3 text-xs font-semibold text-sky-100 transition hover:bg-sky-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+            >
+              ПОЛІТИКА ПРИВАТНОСТІ
+            </Link>
           </div>
 
           <div className="rounded-2xl border border-white/10 bg-white/[0.035] p-4">

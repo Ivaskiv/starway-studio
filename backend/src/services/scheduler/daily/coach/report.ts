@@ -62,11 +62,23 @@ export async function buildCoachDailyBriefingText(snapshot: DailyCoachBriefingDa
     : 'невизначено: 0'
   const dailyCurrency = snapshot.dailyRevenue[0]?.currency ?? snapshot.monthRevenue[0]?.currency ?? 'EUR'
   const monthCurrency = snapshot.monthRevenue[0]?.currency ?? dailyCurrency
+  const rescheduledSessionsSection = snapshot.rescheduledSessionsCount > 0
+    ? [
+        `Перенесені сесії (${snapshot.rescheduledSessionsCount})`,
+        ...snapshot.rescheduledSessions.flatMap((session) => [
+          `${formatKyivDateTime(session.scheduledAt)} — ${escapeHtml(session.displayName)}`,
+          escapeHtml(session.topic),
+          ...(session.previousScheduledAt ? [`Було: ${formatKyivDateTime(session.previousScheduledAt)}`] : []),
+        ]),
+        '',
+      ]
+    : []
 
   return [
     `📈 <b>Coach Daily Briefing</b>`,
     `${formatKyivDate(snapshot.monthNow)}`,
     '',
+    ...rescheduledSessionsSection,
     `1) <b>Funnel Overview</b>`,
     `• Нові ліди: <b>${snapshot.leads}</b>`,
     `• Нові тести: <b>${snapshot.testsStarted}</b>`,

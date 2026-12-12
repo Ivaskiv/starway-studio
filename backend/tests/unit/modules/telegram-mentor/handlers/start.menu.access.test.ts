@@ -1,9 +1,14 @@
+import crypto from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mockResolveLinkedUserIdFromContext = vi.fn()
 const mockGetUserAccessState = vi.fn()
 const mockSetChatMenuButton = vi.fn()
 const mockSetMyCommands = vi.fn()
+const mockPlanMessage = vi.fn()
+const mockResolveTelegramProductSummary = vi.fn()
+const mockUserUpdateMany = vi.fn()
+const mockUserFindUnique = vi.fn()
 
 vi.mock('@/products/absystem/config/content.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/products/absystem/config/content.js')>()
@@ -57,6 +62,10 @@ vi.mock('../../../../../src/core/transport/telegramTransport.ts', () => ({
 
 vi.mock('../../../../../src/db/client.ts', () => ({
   prisma: {
+    user: {
+      updateMany: (...args: unknown[]) => mockUserUpdateMany(...args),
+      findUnique: (...args: unknown[]) => mockUserFindUnique(...args),
+    },
     runtimeOutbox: {
       findUnique: vi.fn(),
       create: vi.fn(),
@@ -117,7 +126,7 @@ vi.mock('../../../../../src/modules/telegram-mentor/services/product/room.ts', (
 }))
 
 vi.mock('../../../../../src/modules/telegram-mentor/services/product/summary.ts', () => ({
-  resolveTelegramProductSummary: vi.fn(),
+  resolveTelegramProductSummary: (...args: unknown[]) => mockResolveTelegramProductSummary(...args),
 }))
 
 vi.mock('@/products/focus/payments/inviteLink.js', () => ({
@@ -125,7 +134,7 @@ vi.mock('@/products/focus/payments/inviteLink.js', () => ({
 }))
 
 vi.mock('../../../../../src/modules/telegram-mentor/conversation/delivery/planDelivery.ts', () => ({
-  planMessage: vi.fn(),
+  planMessage: (...args: unknown[]) => mockPlanMessage(...args),
 }))
 
 vi.mock('../../../../../src/modules/telegram-mentor/handlers/start.shared.ts', () => ({
@@ -138,6 +147,7 @@ vi.mock('../../../../../src/modules/telegram-mentor/handlers/start.recovery.ts',
 
 import {
   getAccessAwareAppReplyMarkupForContext,
+  sendStateMenu,
   syncAccessAwareChatEntryPoints,
 } from '../../../../../src/modules/telegram-mentor/handlers/start.menu.ts'
 
@@ -186,5 +196,377 @@ describe('syncAccessAwareChatEntryPoints', () => {
 
     expect(mockSetChatMenuButton).not.toHaveBeenCalled()
     expect(mockSetMyCommands).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('sendStateMenu', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockPlanMessage.mockResolvedValue({ message_id: 1 })
+    mockResolveTelegramProductSummary.mockResolvedValue({ products: [] })
+    mockUserUpdateMany.mockResolvedValue({ count: 1 })
+    mockUserFindUnique.mockResolvedValue({
+      telegramStartNavigationChatId: null,
+      telegramStartNavigationMessageId: null,
+      telegramStartNavigationRevision: null,
+    })
+  })
+
+  it('is the read-only navigation presenter for /start lifecycle content', async () => {
+    const replyMarkup = {
+      inline_keyboard: [[{ text: 'ПРОДОВЖИТИ ТЕСТ', callback_data: 'ab_test:resume' }]],
+    }
+
+    await sendStateMenu({} as never, 'user-1', {
+      text: 'Ти вже почала тест.',
+      replyMarkup,
+      parseMode: 'HTML',
+    })
+
+    expect(mockPlanMessage).toHaveBeenCalledTimes(1)
+    expect(mockPlanMessage).toHaveBeenCalledWith(
+      expect.anything(),
+      'ctx.reply',
+      'start_home_screen',
+      'Ти вже почала тест.',
+      replyMarkup,
+      'HTML',
+    )
+    expect(mockGetUserAccessState).not.toHaveBeenCalled()
+  })
+
+  function navigationContext(editMessageReplyMarkup = vi.fn()) {
+    return {
+      chat: { id: 73 },
+      from: { id: 73 },
+      telegram: { editMessageReplyMarkup },
+    } as never
+  }
+
+  function newUserPresentation(text = 'Почнімо тест.') {
+    return {
+      text,
+      lifecycleState: 'NEW_USER',
+      replyMarkup: {
+        inline_keyboard: [[{ text: 'ПОЧАТИ ТЕСТ', callback_data: 'ab_test:start' }]],
+      },
+    } as const
+  }
+
+  it('persists the first USER navigation message identity without changing business state', async () => {
+    mockPlanMessage.mockResolvedValue({ message_id: 801 })
+
+    await sendStateMenu(navigationContext(), 'user-1', newUserPresentation())
+
+    expect(mockPlanMessage).toHaveBeenCalledTimes(1)
+    expect(mockGetUserAccessState).not.toHaveBeenCalled()
+    expect(mockUserUpdateMany).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      where: expect.objectContaining({ id: 'user-1' }),
+      data: expect.objectContaining({
+        telegramStartNavigationLeaseId: expect.any(String),
+        telegramStartNavigationLeaseUntil: expect.any(Date),
+      }),
+    }))
+    expect(mockUserUpdateMany).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      data: expect.objectContaining({
+        telegramStartNavigationChatId: '73',
+        telegramStartNavigationMessageId: 801,
+        telegramStartNavigationRevision: expect.any(String),
+        telegramStartNavigationLeaseId: null,
+      }),
+    }))
+  })
+
+  it('replaces persisted navigation at the current chat position and deactivates its previous keyboard', async () => {
+    const editMessageReplyMarkup = vi.fn().mockResolvedValue(true)
+    mockPlanMessage.mockResolvedValue({ message_id: 802 })
+    mockUserFindUnique.mockResolvedValue({
+      telegramStartNavigationChatId: '73',
+      telegramStartNavigationMessageId: 801,
+      telegramStartNavigationRevision: 'old-revision',
+    })
+
+    await sendStateMenu(
+      navigationContext(editMessageReplyMarkup),
+      'user-1',
+      newUserPresentation('Продовжимо тест.'),
+    )
+
+    expect(editMessageReplyMarkup).toHaveBeenCalledWith(
+      '73',
+      801,
+      undefined,
+      { inline_keyboard: [] },
+    )
+    expect(mockPlanMessage).toHaveBeenCalledTimes(1)
+    expect(mockUserUpdateMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        telegramStartNavigationMessageId: 802,
+        telegramStartNavigationRevision: expect.any(String),
+      }),
+    }))
+  })
+
+  it('sends a current navigation even when the tracked presentation revision is unchanged', async () => {
+    const editMessageReplyMarkup = vi.fn().mockResolvedValue(true)
+    mockPlanMessage.mockResolvedValue({ message_id: 802 })
+    const presentation = newUserPresentation()
+    const revision = crypto
+      .createHash('sha256')
+      .update(JSON.stringify({
+        text: presentation.text,
+        replyMarkup: presentation.replyMarkup,
+      }))
+      .digest('hex')
+    mockUserFindUnique.mockResolvedValue({
+      telegramStartNavigationChatId: '73',
+      telegramStartNavigationMessageId: 801,
+      telegramStartNavigationRevision: revision,
+    })
+
+    await sendStateMenu(navigationContext(editMessageReplyMarkup), 'user-1', presentation)
+
+    expect(editMessageReplyMarkup).toHaveBeenCalledWith('73', 801, undefined, { inline_keyboard: [] })
+    expect(mockPlanMessage).toHaveBeenCalledTimes(1)
+    expect(mockUserUpdateMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ telegramStartNavigationMessageId: 802 }),
+    }))
+  })
+
+  it('sends one replacement and atomically replaces the identity when the tracked message cannot be edited', async () => {
+    const editMessageReplyMarkup = vi.fn().mockRejectedValue(new Error("Bad Request: message can't be edited"))
+    mockPlanMessage.mockResolvedValue({ message_id: 802 })
+    mockUserFindUnique.mockResolvedValue({
+      telegramStartNavigationChatId: '73',
+      telegramStartNavigationMessageId: 801,
+      telegramStartNavigationRevision: 'old-revision',
+    })
+
+    await sendStateMenu(navigationContext(editMessageReplyMarkup), 'user-1', newUserPresentation())
+
+    expect(mockPlanMessage).toHaveBeenCalledTimes(1)
+    expect(mockUserUpdateMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        telegramStartNavigationMessageId: 802,
+        telegramStartNavigationLeaseId: null,
+      }),
+    }))
+  })
+
+  it('does not report synchronization success when Telegram edit fails unexpectedly', async () => {
+    const editMessageReplyMarkup = vi.fn().mockRejectedValue(new Error('Telegram unavailable'))
+    mockUserFindUnique.mockResolvedValue({
+      telegramStartNavigationChatId: '73',
+      telegramStartNavigationMessageId: 801,
+      telegramStartNavigationRevision: 'old-revision',
+    })
+
+    await expect(sendStateMenu(navigationContext(editMessageReplyMarkup), 'user-1', newUserPresentation()))
+      .rejects.toThrow('Telegram unavailable')
+
+    expect(mockPlanMessage).not.toHaveBeenCalled()
+    expect(mockUserUpdateMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      data: {
+        telegramStartNavigationLeaseId: null,
+        telegramStartNavigationLeaseUntil: null,
+      },
+    }))
+  })
+
+  it('does not send a competing navigation while another /start owns the durable lease', async () => {
+    mockUserUpdateMany.mockResolvedValueOnce({ count: 0 })
+
+    await sendStateMenu(navigationContext(), 'user-1', newUserPresentation())
+
+    expect(mockPlanMessage).not.toHaveBeenCalled()
+    expect(mockUserFindUnique).not.toHaveBeenCalled()
+  })
+
+  it('uses only entitled product actions, one per row, for an active product', async () => {
+    mockResolveTelegramProductSummary.mockResolvedValue({
+      products: [{
+        key: 'ABsystem',
+        state: 'active',
+        buttons: [[
+          { text: 'ВІДКРИТИ ABSystem', web_app: { url: 'https://example.com/absystem' } },
+          { text: 'МОЯ СТАТИСТИКА', web_app: { url: 'https://example.com/progress' } },
+        ]],
+      }],
+    })
+
+    await sendStateMenu({} as never, 'user-1', {
+      text: 'Твій простір.',
+      lifecycleState: 'TEST_DONE',
+      replyMarkup: {
+        inline_keyboard: [[
+          { text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' },
+          { text: 'ФОКУС', callback_data: 'open_focus_payment' },
+        ]],
+      },
+    })
+
+    expect(mockPlanMessage).toHaveBeenCalledWith(
+      expect.anything(),
+      'ctx.reply',
+      'start_home_screen',
+      'Твій простір.',
+      {
+        inline_keyboard: [
+          [{ text: 'ВІДКРИТИ ABSYSTEM', web_app: { url: 'https://example.com/absystem' } }],
+          [{ text: 'МОЯ СТАТИСТИКА', web_app: { url: 'https://example.com/progress' } }],
+          [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
+          [{ text: 'ФОКУС', callback_data: 'open_focus_payment' }],
+        ],
+      },
+      undefined,
+    )
+  })
+
+  it('keeps the completed-test no-Focus actions in their canonical vertical order', async () => {
+    await sendStateMenu({} as never, 'user-1', {
+      text: 'Твій результат тесту збережено.',
+      lifecycleState: 'TEST_DONE',
+      replyMarkup: {
+        inline_keyboard: [
+          [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
+          [
+            { text: 'ОБРАТИ ФОРМАТ У ФОКУСІ', callback_data: 'open_focus_payment' },
+            { text: 'ПРО ПРОГРАМУ', callback_data: 'show_inside_STATE' },
+          ],
+          [{ text: 'ПРОБНИЙ ZOOM — 1 ГРН', callback_data: 'trial_zoom' }],
+        ],
+      },
+    })
+
+    expect(mockPlanMessage.mock.calls[0][4]).toEqual({
+      inline_keyboard: [
+        [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
+        [{ text: 'ОБРАТИ ФОРМАТ У ФОКУСІ', callback_data: 'open_focus_payment' }],
+        [{ text: 'ПРО ПРОГРАМУ', callback_data: 'show_inside_STATE' }],
+        [{ text: 'ПРОБНИЙ ZOOM — 1 ГРН', callback_data: 'trial_zoom' }],
+      ],
+    })
+  })
+
+  it('keeps the lifecycle menu unchanged for an incomplete test', async () => {
+    await sendStateMenu({} as never, 'user-1', {
+      text: 'Ти вже почала тест.',
+      lifecycleState: 'TEST_IN_PROGRESS',
+      replyMarkup: {
+        inline_keyboard: [[
+          { text: 'ПРОДОВЖИТИ ТЕСТ', callback_data: 'ab_test:resume' },
+          { text: 'ПОЧАТИ ЗАНОВО', callback_data: 'ab_test:restart' },
+        ]],
+      },
+    })
+
+    expect(mockResolveTelegramProductSummary).not.toHaveBeenCalled()
+    expect(mockPlanMessage).toHaveBeenCalledWith(
+      expect.anything(),
+      'ctx.reply',
+      'start_home_screen',
+      'Ти вже почала тест.',
+      {
+        inline_keyboard: [
+          [{ text: 'ПРОДОВЖИТИ ТЕСТ', callback_data: 'ab_test:resume' }],
+          [{ text: 'ПОЧАТИ ЗАНОВО', callback_data: 'ab_test:restart' }],
+        ],
+      },
+      undefined,
+    )
+  })
+
+  it.each(['NEW_USER', 'EXPIRED'])('does not resolve product access for %s', async (lifecycleState) => {
+    await sendStateMenu({} as never, 'user-1', {
+      text: 'Базова дія.',
+      lifecycleState,
+      replyMarkup: {
+        inline_keyboard: [[{ text: 'ПОЧАТИ ТЕСТ', callback_data: 'ab_test:start' }]],
+      },
+    })
+
+    expect(mockResolveTelegramProductSummary).not.toHaveBeenCalled()
+    expect(mockPlanMessage).toHaveBeenCalledWith(
+      expect.anything(),
+      'ctx.reply',
+      'start_home_screen',
+      'Базова дія.',
+      { inline_keyboard: [[{ text: 'ПОЧАТИ ТЕСТ', callback_data: 'ab_test:start' }]] },
+      undefined,
+    )
+  })
+
+  it('does not create a mini-course action when the entitled product has no published action', async () => {
+    mockResolveTelegramProductSummary.mockResolvedValue({
+      products: [{ key: 'STANKEY', state: 'active', buttons: [] }],
+    })
+
+    await sendStateMenu({} as never, 'user-1', {
+      text: 'Твій результат.',
+      lifecycleState: 'TEST_DONE',
+      replyMarkup: {
+        inline_keyboard: [[
+          { text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' },
+          { text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' },
+        ]],
+      },
+    })
+
+    const markup = mockPlanMessage.mock.calls[0][4]
+    expect(markup.inline_keyboard).toEqual([
+      [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
+    ])
+  })
+
+  it('shows the existing published mini-course action in its own row without an emoji label', async () => {
+    mockResolveTelegramProductSummary.mockResolvedValue({
+      products: [{
+        key: 'STANKEY',
+        state: 'active',
+        buttons: [[{ text: '▶️ Продовжити практику', web_app: { url: 'https://example.com/library' } }]],
+      }],
+    })
+
+    await sendStateMenu({} as never, 'user-1', {
+      text: 'Твій простір.',
+      lifecycleState: 'TEST_DONE',
+      replyMarkup: {
+        inline_keyboard: [[{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }]],
+      },
+    })
+
+    const markup = mockPlanMessage.mock.calls[0][4]
+    expect(markup.inline_keyboard).toEqual([
+      [{ text: 'ПРОДОВЖИТИ ПРАКТИКУ', web_app: { url: 'https://example.com/library' } }],
+      [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
+    ])
+  })
+
+  it('removes Focus checkout from an entitled Focus menu without changing its existing actions', async () => {
+    mockResolveTelegramProductSummary.mockResolvedValue({
+      products: [{
+        key: 'FOCUS',
+        state: 'active',
+        buttons: [[{ text: 'ВІДКРИТИ FOCUS', callback_data: 'open_focus_portal' }]],
+      }],
+    })
+
+    await sendStateMenu({} as never, 'user-1', {
+      text: 'Фокус активний.',
+      lifecycleState: 'FOCUS_PAID',
+      replyMarkup: {
+        inline_keyboard: [
+          [{ text: 'ФОКУС', callback_data: 'open_focus_payment' }],
+          [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
+        ],
+      },
+    })
+
+    const markup = mockPlanMessage.mock.calls[0][4]
+    expect(markup.inline_keyboard).toEqual([
+      [{ text: 'ВІДКРИТИ FOCUS', callback_data: 'open_focus_portal' }],
+      [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
+    ])
+    expect(JSON.stringify(markup)).not.toContain('open_focus_payment')
   })
 })

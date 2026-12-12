@@ -114,6 +114,21 @@ const { invalidateUserCache } = vi.hoisted(() => ({
   invalidateUserCache: vi.fn(async () => undefined),
 }))
 
+const {
+  mockSyncLifecycleForUser,
+  mockLoadAbTestProgress,
+  mockSaveAbTestProgress,
+} = vi.hoisted(() => ({
+  mockSyncLifecycleForUser: vi.fn(async () => ({ state: 'paid' })),
+  mockLoadAbTestProgress: vi.fn(async () => ({
+    status: 'idle',
+    result_key: null,
+    email_stage: null,
+    stage: null,
+  })),
+  mockSaveAbTestProgress: vi.fn(async () => undefined),
+}))
+
 vi.mock('../../../src/db/client.js', () => ({
   prisma: {
     product: {
@@ -339,7 +354,12 @@ vi.mock('../../../src/modules/subscriptions/payments/focus-access.js', () => ({
 }))
 
 vi.mock('../../../src/modules/flow-control/service.js', () => ({
-  syncLifecycleForUser: vi.fn(async () => ({ state: 'paid' })),
+  syncLifecycleForUser: (...args: unknown[]) => mockSyncLifecycleForUser(...args),
+}))
+
+vi.mock('../../../src/products/ab-system/telegram/progress.js', () => ({
+  loadAbTestProgress: (...args: unknown[]) => mockLoadAbTestProgress(...args),
+  saveAbTestProgress: (...args: unknown[]) => mockSaveAbTestProgress(...args),
 }))
 
 vi.mock('../../../src/modules/zoom/service.js', () => ({
@@ -385,6 +405,9 @@ describe('user-sync-test-state', () => {
   beforeEach(() => {
     mockState.reset()
     invalidateUserCache.mockClear()
+    mockSyncLifecycleForUser.mockClear()
+    mockLoadAbTestProgress.mockClear()
+    mockSaveAbTestProgress.mockClear()
     delete process.env.NODE_ENV
   })
 
@@ -548,6 +571,121 @@ describe('user-sync-test-state', () => {
     expect(mockState.activateCalls).not.toHaveBeenCalled()
     expect(report.before.access.state).toBe('NO_ACCESS')
     expect(report.after.access.state).toBe('NO_ACCESS')
+  })
+
+  it('does not rebook an existing Zoom attendee during a dry-run', async () => {
+    mockState.zoom = {
+      id: 'zoom-existing',
+      scheduledAt: new Date('2026-08-10T16:00:00.000Z'),
+      status: 'SCHEDULED',
+      isMyBooking: true,
+    }
+
+    const report = await syncUserTestState({
+      telegramId: '630111093',
+      snapshot: {
+        telegramFromId: '630111093',
+        zoom: baseSnapshot.zoom,
+      },
+      options: { mode: 'dry-run' },
+    })
+
+    expect(report.actions.zoom).toBe('rebooked')
+    expect(mockState.unbookCalls).not.toHaveBeenCalled()
+    expect(mockState.registerCalls).not.toHaveBeenCalled()
+    expect(report.after.zoom?.id).toBe('zoom-existing')
+  })
+
+  it('does not register an attendee during a dry-run when no booking exists', async () => {
+    const report = await syncUserTestState({
+      telegramId: '630111093',
+      snapshot: {
+        telegramFromId: '630111093',
+        zoom: baseSnapshot.zoom,
+      },
+      options: { mode: 'dry-run' },
+    })
+
+    expect(report.actions.zoom).toBe('booked')
+    expect(mockState.registerCalls).not.toHaveBeenCalled()
+    expect(mockState.unbookCalls).not.toHaveBeenCalled()
+    expect(report.after.zoom).toBeNull()
+  })
+
+  it('keeps target-session validation errors visible during a dry-run', async () => {
+    await expect(syncUserTestState({
+      telegramId: '630111093',
+      snapshot: {
+        telegramFromId: '630111093',
+        zoom: {
+          ...baseSnapshot.zoom,
+          sessionId: 'missing-session',
+        },
+      },
+      options: { mode: 'dry-run' },
+    })).rejects.toThrow('Zoom session not found locally: missing-session')
+
+    expect(mockState.registerCalls).not.toHaveBeenCalled()
+    expect(mockState.unbookCalls).not.toHaveBeenCalled()
+  })
+
+  it('keeps all user-state mutations read-only during a combined dry-run', async () => {
+    const report = await syncUserTestState({
+      telegramId: '630111093',
+      snapshot: {
+        telegramFromId: '630111093',
+        focus: {
+          state: 'FOCUS_ACTIVE',
+          expiresAt: '2026-09-01T00:00:00.000Z',
+        },
+        trialZoom: { state: 'ELIGIBLE' },
+        abTest: {
+          lifecycleState: 'TEST_DONE',
+          resultKey: 'action',
+          status: 'completed',
+          emailStage: 'captured',
+        },
+        zoom: baseSnapshot.zoom,
+      },
+      options: { mode: 'dry-run' },
+    })
+
+    expect(report.actions).toMatchObject({
+      focus: 'activated',
+      trialZoom: 'reset',
+      abTest: 'synced',
+      zoom: 'booked',
+    })
+    expect(mockState.activateCalls).not.toHaveBeenCalled()
+    expect(mockState.deletedTrialSubscriptions).not.toHaveBeenCalled()
+    expect(mockState.deletedTrialPaymentLogs).not.toHaveBeenCalled()
+    expect(mockState.deletedTrialCheckoutSessions).not.toHaveBeenCalled()
+    expect(mockSaveAbTestProgress).not.toHaveBeenCalled()
+    expect(mockSyncLifecycleForUser).not.toHaveBeenCalled()
+    expect(mockState.registerCalls).not.toHaveBeenCalled()
+    expect(mockState.unbookCalls).not.toHaveBeenCalled()
+  })
+
+  it('preserves apply-mode Zoom rebooking behavior', async () => {
+    mockState.zoom = {
+      id: 'zoom-existing',
+      scheduledAt: new Date('2026-08-10T16:00:00.000Z'),
+      status: 'SCHEDULED',
+      isMyBooking: true,
+    }
+
+    const report = await syncUserTestState({
+      telegramId: '630111093',
+      snapshot: {
+        telegramFromId: '630111093',
+        zoom: baseSnapshot.zoom,
+      },
+    })
+
+    expect(report.actions.zoom).toBe('rebooked')
+    expect(mockState.unbookCalls).toHaveBeenCalledWith({ sessionId: 'zoom-existing' })
+    expect(mockState.registerCalls).toHaveBeenCalledWith({ sessionId: 'zoom-1' })
+    expect(report.after.zoom?.id).toBe('zoom-1')
   })
 
   it('binds a coach telegram identity to an existing STAFF user by user id', async () => {

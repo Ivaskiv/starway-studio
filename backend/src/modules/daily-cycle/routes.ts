@@ -9,6 +9,7 @@ import {
   getHistoryController,
   getTasks,
   getToday,
+  retryMorningMicroTasks,
   saveMorningAnswer,
   saveSessionAnswer,
   skipPreviousDay,
@@ -22,6 +23,8 @@ router.get('/today', requireBehavioralReadAccess('daily_today'), getToday);
 
 // UPSERT daily entry
 router.post('/entry', requireClientAccess, upsertEntry);
+
+router.post('/entry/:entryId/microtasks/retry', requireClientAccess, retryMorningMicroTasks);
 
 // AUTOSAVE morning answer
 router.patch('/morning/answer', requireClientAccess, saveMorningAnswer);

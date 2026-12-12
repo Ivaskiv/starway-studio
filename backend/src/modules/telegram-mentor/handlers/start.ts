@@ -18,7 +18,8 @@ import {
   magicLinkReadyMessage,
   welcomeMessage,
 } from './abTest.start.js'
-import { buildHomeScreen } from './homeScreen.builder.js'
+import { buildHomeScreen, buildVerifiedStartEntryMessages, type StartEntryMessage } from './homeScreen.builder.js'
+import { sendStateMenu } from './start.menu.js'
 import { loadAbTestProgress } from '@/products/ab-system/telegram/progress.js'
 import { buildResultSnapshotPayload } from '@/products/ab-system/telegram/views.js'
 import { generateMagicLink } from '../../deeplinks/service.js'
@@ -28,6 +29,7 @@ import { AB_TEST_ACTIONS } from '@/packages/abTestActions.js'
 import { getUserAccessState, type UserAccessState } from '../../subscriptions/payments/focus-access.js'
 import { logger } from '../../../utils/logger.js'
 import { formatTelegramMessage, sendTelegramMessage } from '../../../lib/telegram/messageFormatter.js'
+import { sendTelegramPhoto } from '../../../lib/telegram/media.js'
 import { removeTelegramReplyKeyboard } from '../../../lib/telegram/send.js'
 
 export * from './start.shared.js'
@@ -60,6 +62,8 @@ export type StartUserSnapshot = {
   testResultType: string | null
   updatedAt: Date
   firstName: string | null
+  hasActiveZoomAccess?: boolean
+  accessState?: UserAccessState | null
 }
 
 const PAID_LIFECYCLE_STATES = new Set<UserLifecycleState>([
@@ -213,6 +217,8 @@ async function loadUserSnapshot(userId: string): Promise<StartUserSnapshot> {
   return {
     ...snapshot,
     lifecycleState: effectiveLifecycleState,
+    hasActiveZoomAccess: accessState?.isActive === true,
+    accessState,
   }
 }
 
@@ -287,6 +293,13 @@ export async function buildPlainStartPreview(userId: string): Promise<PlainStart
   }
 }
 
+async function clearLegacyReplyKeyboard(ctx: StartContext): Promise<void> {
+  await removeTelegramReplyKeyboard(ctx)
+    .catch((error) => {
+      console.warn('[START_LEGACY_REPLY_KEYBOARD_REMOVE_FAILED]', error)
+    })
+}
+
 async function deliver(
   ctx: StartContext,
   payload: {
@@ -294,6 +307,7 @@ async function deliver(
     reply_markup: { inline_keyboard: StartMessagePayload['buttons'] }
     parseMode?: 'HTML'
     digestText?: string
+    entryMessages?: StartEntryMessage[]
   },
 ): Promise<void> {
   const deliveryChatId = ctx.chat?.id ?? ctx.from?.id
@@ -324,10 +338,7 @@ async function deliver(
    * the previous persistent keyboard in Telegram clients and hide the blue
    * bot menu again.
    */
-  await removeTelegramReplyKeyboard(ctx)
-    .catch((error) => {
-      console.warn('[START_LEGACY_REPLY_KEYBOARD_REMOVE_FAILED]', error)
-    })
+  await clearLegacyReplyKeyboard(ctx)
 
   const formattedMessage = formatTelegramMessage({
     text: payload.text,
@@ -336,6 +347,11 @@ async function deliver(
   const formattedDigest = payload.digestText
     ? formatTelegramMessage({ text: payload.digestText, preformatted: payload.parseMode === 'HTML' })
     : null
+  const formattedEntryMessages = (payload.entryMessages ?? []).map((message) => ({
+    photo: message.photo,
+    ...formatTelegramMessage({ text: message.text, preformatted: payload.parseMode === 'HTML' }),
+    replyMarkup: { inline_keyboard: message.buttons },
+  }))
   const webAppInlineKeyboard = payload.reply_markup.inline_keyboard
     .map(row => row.filter(button => 'web_app' in button))
     .filter(row => row.length > 0)
@@ -349,6 +365,12 @@ async function deliver(
   const dedupKey = String(deliveryChatId)
   const payloadSignature = JSON.stringify({
     digestText: formattedDigest?.text ?? null,
+    entryMessages: formattedEntryMessages.map((message) => ({
+      text: message.text,
+      photo: message.photo,
+      reply_markup: message.replyMarkup,
+      parseMode: message.parseMode,
+    })),
     webAppInlineKeyboard,
     text: formattedMessage.text,
     reply_markup: menuReplyMarkup,
@@ -376,14 +398,42 @@ async function deliver(
         formattedDigest,
       )
     }
-    const sentMessage = await planMessage(
-      ctx,
-      'ctx.reply',
-      'start_home_screen',
-      formattedMessage.text,
-      menuReplyMarkup,
-      formattedMessage.parseMode,
-    )
+    let sentMessage: { message_id?: number } | undefined
+    if (formattedEntryMessages.length > 0) {
+      for (const message of formattedEntryMessages) {
+        try {
+          sentMessage = await sendTelegramPhoto(
+            ctx,
+            deliveryChatId,
+            message.photo,
+            { reply_markup: message.replyMarkup },
+          ) as { message_id?: number }
+        } catch (error) {
+          console.error('[START_ENTRY_MEDIA_FAILED]', {
+            deliveryChatId,
+            photo: message.photo,
+            error: error instanceof Error ? error.message : String(error),
+          })
+          sentMessage = await planMessage(
+            ctx,
+            'ctx.reply',
+            'start_verified_entry_fallback',
+            message.text,
+            message.replyMarkup,
+            message.parseMode,
+          ) as { message_id?: number }
+        }
+      }
+    } else {
+      sentMessage = await planMessage(
+        ctx,
+        'ctx.reply',
+        'start_home_screen',
+        formattedMessage.text,
+        menuReplyMarkup,
+        formattedMessage.parseMode,
+      ) as { message_id?: number }
+    }
     recentStartPayloadByChat.set(dedupKey, {
       signature: payloadSignature,
       sentAt: now,
@@ -401,7 +451,7 @@ async function deliver(
     console.info('[START_DELIVER_OK]', {
       deliveryChatId,
       messageId: sentMessage?.message_id ?? null,
-      via: 'planMessage(ctx.reply)',
+      via: formattedEntryMessages.length > 0 ? 'sendTelegramPhoto' : 'planMessage(ctx.reply)',
     })
 
   } catch (err) {
@@ -771,8 +821,22 @@ export async function handleStart(ctx: StartContext) {
       return
     }
 
-    const screen = await buildHomeScreen(user, ctx)
-    await deliver(ctx, screen)
+    const screen = await buildHomeScreen(user, ctx, { accessState: user.accessState })
+    const entryMessages = buildVerifiedStartEntryMessages(user)
+
+    if (entryMessages.length > 0) {
+      // These two cards are distinct verified access content, not the generic
+      // lifecycle navigation menu. Keep their established photo delivery.
+      await deliver(ctx, { ...screen, entryMessages })
+    } else {
+      await clearLegacyReplyKeyboard(ctx)
+    }
+    await sendStateMenu(ctx, user.id, {
+      text: screen.text,
+      replyMarkup: screen.reply_markup,
+      parseMode: screen.parseMode,
+      lifecycleState: user.lifecycleState,
+    })
     startMessageSent = true
 
     if (user.lifecycleState === 'NEW_USER') {

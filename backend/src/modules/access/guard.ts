@@ -11,6 +11,7 @@ type LeadAccessOptions = {
 
 type ClientAccessOptions = {
   requiresTelegram?: boolean
+  deferSubscriptionCheck?: boolean
 }
 
 async function enforceClientAccess(
@@ -35,7 +36,7 @@ async function enforceClientAccess(
     )
   }
 
-  if (!access.hasSubscription) {
+  if (!access.hasSubscription && !options.deferSubscriptionCheck) {
     return sendForbidden(
       req,
       res,

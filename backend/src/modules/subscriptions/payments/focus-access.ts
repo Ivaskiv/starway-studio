@@ -5,7 +5,7 @@ const FOCUS_INCLUDED_PRODUCT_CODES = ['absystem', 'absystem_ai'] as const
 export const EXCHANGE_PRICE = 200
 
 export type UserAccessState = {
-  state: 'FOCUS_ACTIVE' | 'FREE_WEEK1' | 'PREMIUM' | 'NO_ACCESS'
+  state: 'FOCUS_ACTIVE' | 'TEST_FOCUS_ACTIVE' | 'FREE_WEEK1' | 'PREMIUM' | 'NO_ACCESS'
   isActive: boolean
   hasFocus: boolean
   expiresAt: Date | null
@@ -23,6 +23,15 @@ export type ZoomExchangeAccessPolicy = {
   }
 }
 
+// Test access is intentionally separate from real ProductSubscription rows.
+export function canSimulateFocus(user: { role: string; deletedAt: Date | null } | null): boolean {
+  return process.env.NODE_ENV === 'development'
+    && ['true', '1'].includes(process.env.TEST_PAYMENT_ENABLED?.trim() ?? '')
+    && user?.role === 'SUPERADMIN' && !user.deletedAt
+}
+
+export const focusSimulationId = (userId: string) => `focus-simulation:${userId}`
+
 export async function getConfiguredFocusProduct() {
   return prisma.product.findFirst({
     where: {
@@ -34,7 +43,9 @@ export async function getConfiguredFocusProduct() {
 
 export async function hasActiveFocusSubscription(userId: string): Promise<boolean> {
   const accessState = await getUserAccessState(userId)
-  return accessState.hasFocus
+  // A simulated calendar entitlement must never become a paid subscription
+  // for checkout, lifecycle or customer notification decisions.
+  return accessState.state === 'FOCUS_ACTIVE' && accessState.hasFocus
 }
 
 export function buildActiveFocusSubscriptionWhere(now: Date): ProductSubscriptionWhere {
@@ -151,6 +162,7 @@ export async function getUserAccessState(userId: string): Promise<UserAccessStat
       id: true,
       telegramUserId: true,
       telegramChatId: true,
+      role: true,
       testCompletedAt: true,
       deletedAt: true,
     },
@@ -275,6 +287,13 @@ export async function getUserAccessState(userId: string): Promise<UserAccessStat
     },
     orderBy: { createdAt: 'desc' },
   })
+
+  if (!activeSubscription && !activeIncludedSubscription && canSimulateFocus(user)) {
+    const simulation = await prisma.event.findUnique({ where: { id: focusSimulationId(userId) } })
+    if (simulation?.userId === userId && simulation.type === 'FOCUS_TEST_ACTIVATION' && simulation.source === 'internal_test') {
+      return { state: 'TEST_FOCUS_ACTIVE', isActive: true, hasFocus: true, expiresAt: null }
+    }
+  }
 
   const logResult = (result: UserAccessState) => {
     return result

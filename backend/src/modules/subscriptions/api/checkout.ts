@@ -13,6 +13,24 @@ const HOSTED_ARRAY_FIELD_NAMES: Record<string, string> = {
   productPrice: 'productPrice[]',
 }
 
+// Hosted Purchase fields only. CheckoutSession payload also contains internal
+// commerce metadata, which must remain persisted but must not reach WayForPay.
+const HOSTED_WAYFORPAY_FIELDS = new Set([
+  'merchantAccount', 'merchantAuthType', 'merchantDomainName', 'merchantTransactionType',
+  'merchantTransactionSecureType', 'merchantSignature', 'apiVersion', 'language',
+  'returnUrl', 'serviceUrl', 'orderReference', 'orderNo', 'orderDate', 'amount',
+  'currency', 'alternativeAmount', 'alternativeCurrency', 'holdTimeout', 'orderLifetime',
+  'orderTimeout', 'recToken', 'productName', 'productPrice', 'productCount',
+  'productName[]', 'productPrice[]', 'productCount[]', 'clientAccountId', 'socialUri',
+  'deliveryList', 'clientFirstName', 'clientLastName', 'clientAddress', 'clientCity',
+  'clientState', 'clientZipCode', 'clientCountry', 'clientEmail', 'clientPhone',
+  'deliveryFirstName', 'deliveryLastName', 'deliveryAddress', 'deliveryCity',
+  'deliveryState', 'deliveryZipCode', 'deliveryCountry', 'deliveryEmail', 'deliveryPhone',
+  'aviaDepartureDate', 'aviaLocationNumber', 'aviaLocationCodes', 'aviaFirstName',
+  'aviaLastName', 'aviaReservationCode', 'regularBehavior', 'regularMode', 'regularAmount',
+  'dateNext', 'dateEnd', 'regularCount', 'regularOn', 'paymentSystems', 'defaultPaymentSystem',
+])
+
 function escapeHtmlAttribute(value: unknown): string {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -29,6 +47,7 @@ export function toHostedWayForPayPayload(payload: Record<string, unknown>): Reco
 
 export function buildHostedWayForPayFormInputs(payload: Record<string, unknown>): string {
   return Object.entries(payload)
+    .filter(([key]) => HOSTED_WAYFORPAY_FIELDS.has(key))
     .flatMap(([key, value]) => {
       const fieldName = HOSTED_ARRAY_FIELD_NAMES[key] ?? key
       if (Array.isArray(value)) {
@@ -195,6 +214,13 @@ export async function renderWayForPayCheckoutPageHandler(req: Request, res: Resp
       plan: req.query.plan,
       expiresAt: expiredSession?.expiresAt?.toISOString() ?? null,
     })
+  }
+
+  // Only a live, server-persisted promotional checkout may be opened.
+  if (payload.operation === 'FOCUS_TO_AI_UPGRADE') {
+    if (!payloadFromSession) return res.status(410).send('Checkout expired or unavailable')
+    res.setHeader('Content-Type', 'text/html; charset=utf-8')
+    return res.status(200).send(buildHostedWayForPayCheckoutHtml(payload))
   }
 
   // FIX 2026-05-25 PAY_RETRY2: regenerate order reference/signature so repeated pay attempts stay valid.

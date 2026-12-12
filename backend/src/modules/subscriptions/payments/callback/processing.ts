@@ -787,8 +787,8 @@ export async function processPaymentWebhook(
     await db.paymentLog.update({
       where: { id: paymentLog.id },
       data: {
-        status: result.status === 'approved' ? 'SUCCESS' : 'FAILED',
-        processedAt: new Date(),
+        status: result.status === 'approved' ? 'SUCCESS' : data.transaction_status === 'Approved' ? 'PENDING' : 'FAILED',
+        processedAt: result.status !== 'approved' && data.transaction_status === 'Approved' ? null : new Date(),
         metadata: {
           orderReference: payRef,
           scope: target.scope,
@@ -797,6 +797,7 @@ export async function processPaymentWebhook(
           amount,
           currency: data.currency ?? 'EUR',
           transactionId: data.transaction_id ?? null,
+          ...(result.status !== 'approved' && data.transaction_status === 'Approved' ? { fulfillmentStatus: 'NEEDS_RECONCILIATION' } : {}),
           result,
         },
       },
@@ -869,8 +870,8 @@ export async function processPaymentWebhook(
       .update({
         where: { id: paymentLog.id },
         data: {
-          status: 'FAILED',
-          processedAt: new Date(),
+          status: data.transaction_status === 'Approved' ? 'PENDING' : 'FAILED',
+          processedAt: data.transaction_status === 'Approved' ? null : new Date(),
           metadata: {
             orderReference: payRef,
             scope: target.scope,
@@ -879,6 +880,7 @@ export async function processPaymentWebhook(
             amount,
             currency: data.currency ?? 'EUR',
             transactionId: data.transaction_id ?? null,
+            ...(data.transaction_status === 'Approved' ? { fulfillmentStatus: 'NEEDS_RECONCILIATION' } : {}),
             error: error instanceof Error ? error.message : 'unknown_error',
           },
         },

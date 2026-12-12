@@ -1,9 +1,8 @@
-import { useEffect, type MutableRefObject, type RefObject } from 'react'
+import { useEffect, useRef, type MutableRefObject, type RefObject } from 'react'
 import { NavigateFunction } from 'react-router-dom'
-import toast from 'react-hot-toast'
 
 import { EVENING_QUESTIONS } from './dailyCycleFlow.constants'
-import { clearDraft, loadDraft, saveDraft, toDateKey } from './dailyCycleFlow.utils'
+import { clearDraft, loadDraft, saveDraft } from './dailyCycleFlow.utils'
 import type { DailyQuestion } from './dailyCycleFlow.types'
 
 type UseDailyCycleFlowSyncParams = {
@@ -41,6 +40,7 @@ type UseDailyCycleFlowSyncParams = {
   setQuestionSnapshot: (value: DailyQuestion[]) => void
   morningQuestionSeed: DailyQuestion[]
   sessionAnswersFromContent: Record<string, string> | null
+  sessionQueryReady?: boolean
   userId: string
   resumeFromUrl: boolean
   sessionResumeIndex: number
@@ -98,6 +98,7 @@ export function useDailyCycleFlowSync({
   setQuestionSnapshot,
   morningQuestionSeed,
   sessionAnswersFromContent,
+  sessionQueryReady = true,
   userId,
   resumeFromUrl,
   sessionResumeIndex,
@@ -105,15 +106,14 @@ export function useDailyCycleFlowSync({
   questions,
   lastSyncedSessionRef,
   cycleStateActiveStep,
-  cycleStateHasUnfinishedYesterday,
-  cycleStateYesterdayEntryDate,
-  initialDateKey,
-  setRecoveryDateKey,
   setEveningAnalysisPending,
   sendSessionHandoff,
   telegramBotActive,
   sessionSyncKeyRef,
 }: UseDailyCycleFlowSyncParams) {
+  const loadedSessionKeyRef = useRef<string | null>(null)
+  const pendingSessionRef = useRef<{ key: string; initialAnswers: Record<string, string> } | null>(null)
+  const hydrationAnswersRef = useRef<Record<string, string> | null>(null)
   useEffect(() => {
     console.info('[DailyCycle] bootstrap', {
       session,
@@ -175,26 +175,17 @@ export function useDailyCycleFlowSync({
   ])
 
   useEffect(() => {
-    if (!submitted || session !== 'morning') return
+    if (!submitted || session !== 'morning' || recoveryMode) return
     if (todayGeneratedTasksCount > 0) {
       setMicrotaskGenerationState('idle')
       return
     }
 
-    let attempts = 0
-    const maxAttempts = 6
     setMicrotaskGenerationState('waiting')
 
     const timer = window.setInterval(() => {
-      attempts += 1
       void refetchMicroTasks()
       void refetchTodayEntry()
-
-      if (attempts >= maxAttempts) {
-        window.clearInterval(timer)
-        setMicrotaskGenerationState('timeout')
-        toast.error('Мікрозавдання ще не зʼявились. Можна продовжити без очікування.')
-      }
     }, 4000)
 
     return () => window.clearInterval(timer)
@@ -202,6 +193,7 @@ export function useDailyCycleFlowSync({
     dateKey,
     refetchMicroTasks,
     refetchTodayEntry,
+    recoveryMode,
     session,
     setMicrotaskGenerationState,
     submitted,
@@ -237,7 +229,22 @@ export function useDailyCycleFlowSync({
   ])
 
   useEffect(() => {
-    setSubmitted(sessionAlreadyCompleted)
+    const syncKey = `${session}:${dateKey}`
+    if (pendingSessionRef.current?.key !== syncKey) {
+      pendingSessionRef.current = { key: syncKey, initialAnswers: answers }
+    }
+    if (!sessionQueryReady) return
+    const firstServerLoad = Boolean(sessionEntryId && loadedSessionKeyRef.current !== syncKey)
+    if (firstServerLoad) loadedSessionKeyRef.current = syncKey
+    const allEveningAnswersSaved = session === 'evening' && EVENING_QUESTIONS.every(
+      question => Boolean(sessionAnswersFromContent?.[question.id]?.trim()),
+    )
+    const keepEveningAnalysis = session === 'evening' && (
+      (submitted && eveningAnalysisPending && lastSyncedSessionRef.current === syncKey)
+      || (allEveningAnswersSaved && firstServerLoad && Object.keys(answers).length === 0)
+    )
+    setSubmitted(sessionAlreadyCompleted || keepEveningAnalysis)
+    if (keepEveningAnalysis && !sessionAlreadyCompleted) setEveningAnalysisPending(true)
     setValidationMessage(null)
 
     if (sessionAlreadyCompleted) {
@@ -249,17 +256,15 @@ export function useDailyCycleFlowSync({
       return
     }
 
-    const syncKey = `${session}:${dateKey}`
-    if (lastSyncedSessionRef.current !== syncKey) {
+    if (lastSyncedSessionRef.current !== syncKey || (session === 'evening' && firstServerLoad && Object.keys(answers).length === 0)) {
       const draft = loadDraft(userId, session, dateKey)
-      const hasServerAnswers = Boolean(sessionAnswersFromContent && Object.keys(sessionAnswersFromContent).length > 0)
-      const shouldPreferServerState = recoveryMode || hasServerAnswers || sessionResumeIndex > 0
-      const initialAnswers = shouldPreferServerState
-        ? (sessionAnswersFromContent ?? draft?.answers ?? {})
-        : (draft?.answers ?? sessionAnswersFromContent ?? {})
-      const initialStep = shouldPreferServerState
-        ? sessionResumeIndex
-        : (draft?.step ?? sessionResumeIndex ?? 0)
+      const liveEdits = answers !== pendingSessionRef.current.initialAnswers ? answers : {}
+      const draftCurrentId = (session === 'morning' ? morningQuestionSeed : (draft?.questions ?? EVENING_QUESTIONS))[draft?.step ?? 0]?.id
+      const draftCurrentAnswer = draftCurrentId && draft?.answers[draftCurrentId] !== undefined
+        ? { [draftCurrentId]: draft.answers[draftCurrentId] }
+        : {}
+      const initialAnswers = { ...draft?.answers, ...sessionAnswersFromContent, ...draftCurrentAnswer, ...liveEdits }
+      const initialStep = Object.keys(liveEdits).length > 0 ? step : Math.max(sessionResumeIndex, draft?.step ?? 0)
       const sourceQuestions = session === 'morning'
         ? morningQuestionSeed
         : draft?.questions && draft.questions.length > 0
@@ -269,6 +274,7 @@ export function useDailyCycleFlowSync({
         question => !(initialAnswers[question.id] ?? '').trim(),
       )
 
+      hydrationAnswersRef.current = initialAnswers
       setAnswers(initialAnswers)
       setStep(resumeFromUrl && firstIncompleteQuestion >= 0 ? firstIncompleteQuestion : initialStep)
       setQuestionSnapshot(sourceQuestions)
@@ -283,6 +289,8 @@ export function useDailyCycleFlowSync({
     session,
     sessionAlreadyCompleted,
     sessionAnswersFromContent,
+    sessionQueryReady,
+    sessionEntryId,
     sessionResumeIndex,
     setAnswers,
     setQuestionSnapshot,
@@ -290,21 +298,6 @@ export function useDailyCycleFlowSync({
     setSubmitted,
     setValidationMessage,
     userId,
-  ])
-
-  useEffect(() => {
-    if (!cycleStateHasUnfinishedYesterday || recoveryMode || initialDateKey) return
-
-    const unfinishedDate = cycleStateYesterdayEntryDate ? toDateKey(cycleStateYesterdayEntryDate) : null
-    if (!unfinishedDate) return
-
-    setRecoveryDateKey(current => current ?? unfinishedDate)
-  }, [
-    cycleStateHasUnfinishedYesterday,
-    cycleStateYesterdayEntryDate,
-    initialDateKey,
-    recoveryMode,
-    setRecoveryDateKey,
   ])
 
   useEffect(() => {
@@ -336,8 +329,18 @@ export function useDailyCycleFlowSync({
 
   useEffect(() => {
     if (sessionAlreadyCompleted) return
+    const key = `${session}:${dateKey}`
+    if (pendingSessionRef.current?.key !== key) return
+    if (lastSyncedSessionRef.current !== key) {
+      if (answers === pendingSessionRef.current.initialAnswers || Object.keys(answers).length === 0) return
+      const draft = loadDraft(userId, session, dateKey)
+      saveDraft(userId, session, dateKey, { answers: { ...draft?.answers, ...answers }, step, questions })
+      return
+    }
+    if (hydrationAnswersRef.current && answers !== hydrationAnswersRef.current) return
+    hydrationAnswersRef.current = null
     saveDraft(userId, session, dateKey, { answers, step, questions })
-  }, [answers, dateKey, questions, session, sessionAlreadyCompleted, step, userId])
+  }, [answers, dateKey, questions, session, sessionAlreadyCompleted, step, userId, sessionQueryReady])
 
   useEffect(() => {
     if (session !== 'morning' || recoveryMode || sessionAlreadyCompleted) return
@@ -356,7 +359,7 @@ export function useDailyCycleFlowSync({
   }, [cycleStateActiveStep, recoveryMode, session, sessionAlreadyCompleted, setStep])
 
   useEffect(() => {
-    if (embedded || !userId || !telegramBotActive || sessionAlreadyCompleted) return
+    if (embedded || !userId || !telegramBotActive || sessionAlreadyCompleted || !sessionQueryReady || lastSyncedSessionRef.current !== `${session}:${dateKey}` || hydrationAnswersRef.current) return
 
     const syncKey = `${userId}:${session}:${dateKey}`
     if (sessionSyncKeyRef.current === syncKey) return
@@ -381,6 +384,7 @@ export function useDailyCycleFlowSync({
     session,
     sessionAlreadyCompleted,
     sessionSyncKeyRef,
+    sessionQueryReady,
     step,
     telegramBotActive,
     userId,

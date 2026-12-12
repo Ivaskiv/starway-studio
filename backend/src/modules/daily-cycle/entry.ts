@@ -52,7 +52,7 @@ export async function ensureYesterdayResolvedForToday(userId: string, date: Date
   })
 
   if (!yesterdayEntry) {
-    throw new Error('daily_recovery_forbidden')
+    return
   }
 
   const content =

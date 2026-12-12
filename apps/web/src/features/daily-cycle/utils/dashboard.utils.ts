@@ -1,3 +1,4 @@
+import { ROUTES } from '@/config/routes'
 import type { AiMentorDashboardTab, CurrentFlow, CurrentFlowStep, DailyHistoryEntryLike, DailyHistoryProgress, TimelineDayPresentation, TimelineDayTone, TimelineDot } from '@/features/daily-cycle/utils/dashboard.types'
 import type { MicroTask as MicroTaskItem } from '@/features/microTask/types/types'
 import { WHEEL_CATEGORIES } from '@/features/wheel/types/wheel.types'
@@ -105,6 +106,7 @@ export function getDailyHistoryProgress(
   taskStats?: {
     incompleteMicroTaskCount?: number
     totalMicroTaskCount?: number
+    completedMicroTaskCount?: number
   },
 ) {
   const content = entry.content && typeof entry.content === 'object' && !Array.isArray(entry.content)
@@ -127,7 +129,7 @@ export function getDailyHistoryProgress(
   const isHistoricalDay = entryDateKey < yesterdayDateKey
   const incompleteMicroTaskCount = Math.max(0, taskStats?.incompleteMicroTaskCount ?? 0)
   const totalMicroTaskCount = Math.max(0, taskStats?.totalMicroTaskCount ?? 0)
-  const completedMicroTaskCount = Math.max(0, totalMicroTaskCount - incompleteMicroTaskCount)
+  const completedMicroTaskCount = Math.max(0, taskStats?.completedMicroTaskCount ?? 0)
   const hasTaskProgress = completedMicroTaskCount > 0 || totalMicroTaskCount > 0
   const morningDone = typeof morningMeta?.completedAt === 'string'
   const eveningDone = typeof eveningMeta?.completedAt === 'string'
@@ -176,6 +178,7 @@ export function getDailyHistoryProgress(
     unfinishedStepCount,
     incompleteMicroTaskCount,
     totalMicroTaskCount,
+    completedMicroTaskCount,
   } satisfies DailyHistoryProgress
 }
 
@@ -297,6 +300,13 @@ export function getEntryTaskStats(entry: DailyHistoryEntryLike, tasks: MicroTask
 
   return {
     totalMicroTaskCount: relatedTasks.length,
+    completedMicroTaskCount: relatedTasks.filter((task) => {
+      const meta = task.meta
+      const manualUiStatus = meta && typeof meta === 'object' && !Array.isArray(meta)
+        ? (meta as Record<string, unknown>).uiStatus
+        : null
+      return task.status === 'COMPLETED' || Boolean(task.completedAt) || manualUiStatus === 'done'
+    }).length,
     incompleteMicroTaskCount: relatedTasks.filter((task) => {
       const status = task.status ?? 'PENDING'
       const meta = task.meta
@@ -805,7 +815,7 @@ export function getInitialTab(
   if (pathname === '/dashboard/journal') return 'journal'
   if (pathname === '/dashboard/calendar') return 'journal'
   if (pathname === '/dashboard/microtasks') return 'microtasks'
-  if (pathname === '/dashboard/tasks') return 'microtasks'
+  if (pathname === ROUTES.TASKS || pathname === '/dashboard/tasks') return 'microtasks'
   if (pathname === '/dashboard/reports') return 'reports'
 
   switch (section) {

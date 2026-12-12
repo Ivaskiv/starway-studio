@@ -80,7 +80,7 @@ describe('Focus home CTA matrix', () => {
 
     expect(buttons[0]?.[0]).toMatchObject({
       text: 'ПЕРЕГЛЯНУТИ ЗАПИС',
-      web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar' },
+      web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=user' },
     })
   })
 
@@ -219,7 +219,7 @@ describe('Focus home CTA matrix', () => {
     expect(payload.text).not.toContain('Starway')
     expect(payload.text).not.toContain('ABSystem')
     expect(payload.buttons).toEqual([
-      [{ text: 'ПЕРЕГЛЯНУТИ ЗАПИС', web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar' } }],
+      [{ text: 'ПЕРЕГЛЯНУТИ ЗАПИС', web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=user' } }],
       [{ text: 'ПЕРЕГЛЯНУТИ РЕЗУЛЬТАТ', callback_data: expect.any(String) }],
       [{ text: 'ПРОЙТИ ТЕСТ ЩЕ РАЗ', callback_data: 'ab_test:restart' }],
       [{ text: 'КАНАЛ ФОКУСУ', url: 'https://t.me/focus-channel' }],

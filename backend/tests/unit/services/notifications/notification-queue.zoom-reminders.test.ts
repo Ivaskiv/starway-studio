@@ -8,6 +8,10 @@ const mockUserFindUnique = vi.fn()
 const mockNotificationFindFirst = vi.fn()
 const mockNotificationCount = vi.fn()
 const mockEventFindFirst = vi.fn()
+const mockProductSubscriptionFindFirst = vi.fn()
+const mockPaymentLogFindFirst = vi.fn()
+const mockPaymentLogFindUnique = vi.fn()
+const mockEnqueueOnce = vi.fn()
 const mockLoadDeliveryUser = vi.fn()
 const mockSendTelegram = vi.fn()
 const mockSendInApp = vi.fn()
@@ -29,6 +33,13 @@ vi.mock('../../../../src/db/client.ts', () => ({
     },
     event: {
       findFirst: (...args: unknown[]) => mockEventFindFirst(...args),
+    },
+    productSubscription: {
+      findFirst: (...args: unknown[]) => mockProductSubscriptionFindFirst(...args),
+    },
+    paymentLog: {
+      findFirst: (...args: unknown[]) => mockPaymentLogFindFirst(...args),
+      findUnique: (...args: unknown[]) => mockPaymentLogFindUnique(...args),
     },
   },
 }))
@@ -64,6 +75,10 @@ vi.mock('../../../../src/services/notifications/NotificationService.base.js', ()
 
 vi.mock('../../../../src/services/notifications/NotificationService.js', () => ({
   notificationService: {},
+}))
+
+vi.mock('../../../../src/services/notifications/services/NotificationJobService.js', () => ({
+  notificationJobService: { isQueueAvailable: vi.fn().mockResolvedValue(true), enqueueOnce: (...args: unknown[]) => mockEnqueueOnce(...args) },
 }))
 
 vi.mock('../../../../src/modules/events/service.js', () => ({
@@ -113,6 +128,7 @@ vi.mock('../../../../src/core/state-machine/flowTimingFoundation.js', () => ({
 }))
 
 import { NotificationServiceQueue } from '../../../../src/services/notifications/NotificationService.queue.ts'
+import { enqueueFocusFirstLeadForPayment } from '../../../../src/modules/subscriptions/payments/callback/focus-onboarding.ts'
 
 class TestNotificationQueue extends NotificationServiceQueue {
   protected isEventEnabledByPreferences() {
@@ -180,6 +196,31 @@ function dueBackgroundJob(payload: Record<string, unknown>): NotificationJob {
   } as NotificationJob
 }
 
+function dueFocusToAiFirstLeadJob(payload: Record<string, unknown> = {}): NotificationJob {
+  const now = new Date('2026-09-29T07:00:00.000Z')
+  return {
+    id: 'focus-to-ai-first-lead',
+    type: 'AI_REMINDER',
+    payload: {
+      event: 'FOCUS_TO_AI_FIRST_LEAD',
+      userId: 'test-user',
+      payload: {
+        acquisition_context: 'focus_weekly_lifecycle',
+        first_focus_activation_at: '2026-09-21T08:00:00.000Z',
+        first_focus_payment_id: 'first-payment',
+        focus_subscription_id: 'focus-subscription',
+        ...payload,
+      },
+    },
+    runAt: now,
+    status: 'PROCESSING',
+    attempts: 0,
+    lastError: null,
+    createdAt: now,
+    updatedAt: now,
+  } as NotificationJob
+}
+
 describe('NotificationServiceQueue Zoom reminder delivery guard', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -192,6 +233,9 @@ describe('NotificationServiceQueue Zoom reminder delivery guard', () => {
       telegramLinks: [],
       focusPaid: false,
       telegramEnabled: true,
+      deletedAt: null,
+      role: 'USER',
+      activeRole: 'USER',
     })
     mockLoadDeliveryUser.mockResolvedValue({
       id: 'test-user',
@@ -204,6 +248,8 @@ describe('NotificationServiceQueue Zoom reminder delivery guard', () => {
     mockNotificationFindFirst.mockResolvedValue(null)
     mockNotificationCount.mockResolvedValue(0)
     mockEventFindFirst.mockResolvedValue(null)
+    mockPaymentLogFindFirst.mockResolvedValue({ id: 'first-payment', processedAt: new Date('2026-09-21T08:00:00.000Z') })
+    mockProductSubscriptionFindFirst.mockResolvedValueOnce({ id: 'focus-subscription' }).mockResolvedValueOnce(null)
     mockSendTelegram.mockResolvedValue(true)
     mockSendInApp.mockResolvedValue(true)
     mockSendFocusDojim.mockResolvedValue(true)
@@ -222,6 +268,58 @@ describe('NotificationServiceQueue Zoom reminder delivery guard', () => {
     expect(mockZoomSessionFindUnique).toHaveBeenCalledWith({ where: { id: 'test-session' } })
   })
 
+  it.each([
+    ['link added', 'ZOOM_REMINDER_5M', '', 'https://zoom.us/j/123', true],
+    ['link removed', 'ZOOM_REMINDER_5M', 'https://zoom.us/j/old', '', false],
+    ['link absent', 'ZOOM_REMINDER_5M', '', '  ', false],
+    ['2h with link', 'ZOOM_REMINDER_2H', '', 'https://zoom.us/j/123', false],
+  ] as const)('refreshes %s reminder from the current session', async (_label, windowId, oldLink, currentLink, direct) => {
+    mockZoomSessionFindUnique.mockResolvedValue({
+      id: 'test-session', status: 'SCHEDULED', type: 'GROUP', topic: 'Актуальна тема',
+      scheduledAt: new Date('2099-10-08T12:00:00.000Z'), requests: { type: 'group_practice', zoomLink: currentLink },
+    })
+    const job = dueReminderJob(windowId)
+    const queued = (job.payload as any).payload
+    Object.assign(queued, { message_body: 'Застарілий текст', cta_text: 'Стара кнопка', cta_url: oldLink })
+    const queue = new TestNotificationQueue()
+    const build = vi.spyOn(queue as any, 'buildMessage')
+
+    await queue.processJob(job)
+
+    const delivered = build.mock.calls[0][2] as Record<string, string>
+    expect(delivered.message_body).toContain('Актуальна тема')
+    expect(delivered.cta_text).toBe(direct ? 'ПРИЄДНАТИСЯ ДО ZOOM' : 'ДЕТАЛІ СЕСІЇ')
+    if (direct) {
+      expect(delivered.cta_url).toBe(currentLink)
+      expect(delivered.message_body).toContain('Переходь у Zoom')
+    } else {
+      expect(delivered.cta_url).toContain('/miniapp/zoom-calendar?')
+      expect(delivered.cta_url).toContain('sessionId=test-session')
+      expect(delivered.message_body).toContain(windowId === 'ZOOM_REMINDER_2H' ? 'вже доступне' : 'ще не додано')
+    }
+  })
+
+  it('preserves the queued payment reminder content and CTA', async () => {
+    mockZoomSessionFindUnique.mockResolvedValue({
+      id: 'test-session', status: 'SCHEDULED', type: 'GROUP', topic: 'Тема',
+      scheduledAt: new Date('2099-10-08T12:00:00.000Z'), requests: { zoomLink: 'https://zoom.us/j/123' },
+    })
+    const job = dueReminderJob('ZOOM_REMINDER_5M')
+    Object.assign((job.payload as any).payload, {
+      individual_payment_request_id: 'payment-1', message_body: 'Оплата', cta_text: 'ОПЛАТИТИ',
+      payment_url: 'https://example.com/pay', cta_url: 'https://example.com/details',
+    })
+    const queue = new TestNotificationQueue()
+    const build = vi.spyOn(queue as any, 'buildMessage')
+
+    await queue.processJob(job)
+
+    expect(build.mock.calls[0][2]).toEqual(expect.objectContaining({
+      message_body: 'Оплата', cta_text: 'ОПЛАТИТИ', payment_url: 'https://example.com/pay',
+      cta_url: 'https://example.com/details',
+    }))
+  })
+
   it('routes a due AI reminder through the shared Telegram delivery layer', async () => {
     const queue = new TestNotificationQueue()
 
@@ -232,6 +330,101 @@ describe('NotificationServiceQueue Zoom reminder delivery guard', () => {
       { title: 'Тест', body: 'Тестове повідомлення' },
     )
     expect(mockCreateNotification).toHaveBeenCalled()
+  })
+
+  it('delivers the first Focus-to-AI lead only with an active Focus entitlement and no paid AI entitlement', async () => {
+    const queue = new TestNotificationQueue()
+
+    await queue.processJob(dueFocusToAiFirstLeadJob())
+
+    expect(mockProductSubscriptionFindFirst).toHaveBeenCalledTimes(2)
+    expect(mockProductSubscriptionFindFirst).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      where: expect.objectContaining({ id: 'focus-subscription', userId: 'test-user' }),
+    }))
+    expect(mockSendTelegram).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'test-user', telegramChatId: '777' }),
+      { title: 'Тест', body: 'Тестове повідомлення' },
+    )
+    expect(mockEventFindFirst).not.toHaveBeenCalled()
+  })
+
+  it('simulates confirmed payment → canonical enqueue → guarded delivery using the existing owners', async () => {
+    mockPaymentLogFindUnique.mockResolvedValue({
+      userId: 'test-user', status: 'SUCCESS', processedAt: new Date('2026-09-21T08:00:00.000Z'), metadata: { productId: 'focus' },
+    })
+    mockProductSubscriptionFindFirst.mockReset()
+    mockProductSubscriptionFindFirst.mockResolvedValueOnce({ id: 'focus-subscription' })
+      .mockResolvedValueOnce({ id: 'focus-subscription' }).mockResolvedValueOnce(null)
+    await enqueueFocusFirstLeadForPayment('focus-confirmed')
+    const [, envelope, runAt] = mockEnqueueOnce.mock.calls[0]
+    const job = { ...dueFocusToAiFirstLeadJob(), payload: envelope, runAt } as NotificationJob
+    await new TestNotificationQueue().processJob(job)
+    expect(mockSendTelegram).toHaveBeenCalledTimes(1)
+    expect(mockCreateNotification).toHaveBeenCalled()
+  })
+
+  it.each([
+    ['expired Focus', [null]],
+    ['already-paid ABSystem AI', [{ id: 'focus-subscription' }, { id: 'ai-subscription' }]],
+  ])('fails closed for %s at delivery time', async (_label, subscriptions) => {
+    mockProductSubscriptionFindFirst.mockReset()
+    for (const subscription of subscriptions) {
+      mockProductSubscriptionFindFirst.mockResolvedValueOnce(subscription)
+    }
+    const queue = new TestNotificationQueue()
+
+    await queue.processJob(dueFocusToAiFirstLeadJob())
+
+    expect(mockSendTelegram).not.toHaveBeenCalled()
+    expect(mockCreateNotification).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['missing recipient', { telegramChatId: null, telegramUserId: null, telegramLinks: [] }, {}],
+    ['invalid recipient', { telegramChatId: 'not-a-chat-id', telegramUserId: null, telegramLinks: [] }, {}],
+    ['invalid lifecycle context', {}, { acquisition_context: 'zoom_attendance' }],
+    ['wrong payment identity', {}, { first_focus_payment_id: 'another-payment' }],
+    ['wrong activation timestamp', {}, { first_focus_activation_at: '2026-09-22T08:00:00.000Z' }],
+    ['mixed Zoom event', {}, { flow_timer_id: 'ZOOM_REMINDER_2H' }],
+  ])('fails closed for %s', async (_label, user, payload) => {
+    mockLoadDeliveryUser.mockResolvedValueOnce({
+      id: 'test-user',
+      firstName: 'Vira',
+      email: null,
+      telegramChatId: '777',
+      telegramUserId: null,
+      telegramLinks: [],
+      ...user,
+    })
+    const queue = new TestNotificationQueue()
+
+    await queue.processJob(dueFocusToAiFirstLeadJob(payload))
+
+    expect(mockSendTelegram).not.toHaveBeenCalled()
+    expect(mockCreateNotification).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['deleted user', { deletedAt: new Date() }],
+    ['disabled Telegram', { telegramEnabled: false }],
+    ['coach role', { role: 'COACH', activeRole: 'COACH' }],
+  ])('fails closed for %s before delivery', async (_label, overrides) => {
+    mockUserFindUnique.mockResolvedValueOnce({
+      id: 'test-user', deletedAt: null, telegramEnabled: true, role: 'USER', activeRole: 'USER', ...overrides,
+    })
+    await new TestNotificationQueue().processJob(dueFocusToAiFirstLeadJob())
+    expect(mockSendTelegram).not.toHaveBeenCalled()
+  })
+
+  it('does not deliver before the canonical Tuesday', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-09-29T06:59:00.000Z'))
+    try {
+      await new TestNotificationQueue().processJob(dueFocusToAiFirstLeadJob())
+      expect(mockSendTelegram).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('routes a due DOJIM job through the canonical renderer-based DOJIM sender', async () => {

@@ -19,8 +19,11 @@ function sessionWithReport(report: Record<string, unknown> | null) {
     id: 'session-1',
     expertId: 'expert-1',
     topic: 'Групова практика',
-    type: 'group_practice',
+    type: 'GROUP',
     scheduledAt: new Date('2026-09-07T16:00:00.000Z'),
+    status: 'SCHEDULED',
+    requests: { type: 'group_practice', durationMinutes: 60 },
+    attendees: [{ userId: 'user-1', attended: false, user: { firstName: 'A', lastName: null } }],
     postSessionReport: report,
   }
 }
@@ -45,7 +48,7 @@ describe('getZoomCompletionDraft', () => {
       actor: { userId: 'coach-user', role: 'EXPERT', expertId: 'expert-1' },
     })
 
-    expect(draft).toEqual({
+    expect(draft).toMatchObject({
       available: true,
       topic: 'Запуск воронки',
       summary: 'AI підсумок з транскрипту.',
@@ -54,7 +57,7 @@ describe('getZoomCompletionDraft', () => {
     })
   })
 
-  it('returns unavailable when a recording exists but transcript is absent', async () => {
+  it('returns factual data when a recording exists but transcript is absent', async () => {
     mockZoomSessionFindUnique.mockResolvedValue(sessionWithReport({
       audioUrl: 'https://res.cloudinary.com/demo/video/upload/zoom.mp4',
     }))
@@ -62,7 +65,7 @@ describe('getZoomCompletionDraft', () => {
     await expect(getZoomCompletionDraft({
       sessionId: 'session-1',
       actor: { userId: 'coach-user', role: 'EXPERT', expertId: 'expert-1' },
-    })).resolves.toEqual({ available: false, reason: 'transcript_missing' })
+    })).resolves.toMatchObject({ available: true, topic: 'Групова практика', summary: null, recordingUrl: 'https://res.cloudinary.com/demo/video/upload/zoom.mp4', bookingCount: 1, verifiedAttendanceCount: null })
 
   })
 
@@ -89,6 +92,22 @@ describe('getZoomCompletionDraft', () => {
     })
 
     expect(draft).not.toHaveProperty('attendeeCount')
-    expect(draft).not.toHaveProperty('actualAttendeeCount')
+    expect(draft).toHaveProperty('verifiedAttendanceCount', null)
+  })
+
+  it('rejects a non-coach who happens to have the same expert identity', async () => {
+    mockZoomSessionFindUnique.mockResolvedValue(sessionWithReport(null))
+    await expect(getZoomCompletionDraft({ sessionId: 'session-1', actor: { userId: 'user', role: 'USER', expertId: 'expert-1' } })).resolves.toEqual({ available: false, reason: 'forbidden' })
+  })
+
+  it.each([
+    { status: 'CANCELLED' },
+    { status: 'COMPLETED' },
+    { type: 'PRIVATE' },
+    { requests: { type: 'individual' } },
+    { requests: { type: 'battle' } },
+  ])('rejects incompatible sessions %#', async (patch) => {
+    mockZoomSessionFindUnique.mockResolvedValue({ ...sessionWithReport(null), ...patch })
+    await expect(getZoomCompletionDraft({ sessionId: 'session-1', actor: { userId: 'coach', role: 'EXPERT', expertId: 'expert-1' } })).resolves.toEqual({ available: false, reason: 'session_ineligible' })
   })
 })

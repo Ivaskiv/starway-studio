@@ -7,6 +7,11 @@ import type { DailyEntryForAi, DayAnalysisResult } from './types.js'
 import { stableHash } from '../../services/aiGuard.service.js'
 import { runRegisteredAiTask } from '../../services/aiTaskRunner.service.js'
 
+type DailyAnalysisContext = Omit<DailyEntryForAi, 'tasks'> & {
+  tasks: Array<DailyEntryForAi['tasks'][number] & { status?: string; result?: string }>
+  goalsProgress?: Array<{ title: string; progress: number; status: string }>
+}
+
 function trimText(value: unknown) {
   return typeof value === 'string' ? value.trim() : ''
 }
@@ -23,7 +28,7 @@ function normalizeStringList(value: unknown, maxItems: number) {
     .slice(0, maxItems)
 }
 
-export function buildDayAnalysisPrompt(data: DailyEntryForAi): string {
+export function buildDayAnalysisPrompt(data: DailyAnalysisContext): string {
   const completedTasks = data.tasks.filter(task => task.completed).length
   const totalTasks = data.tasks.length
 
@@ -32,6 +37,8 @@ export function buildDayAnalysisPrompt(data: DailyEntryForAi): string {
 Мова: українська. Звертання: "ти". Без кліше і загальних фраз.
 
 ДАНІ ДНЯ (${data.date}):
+ВІДПОВІДІ РАНКУ: ${JSON.stringify(data.morning)}
+ВІДПОВІДІ ВЕЧОРА: ${JSON.stringify(data.evening)}
 РАНОК — ідентичність: ${data.morning.identity ?? '—'}
 РАНОК — стан: ${data.morning.state ?? '—'}
 РАНОК — фокус: ${data.morning.focus ?? '—'}
@@ -42,6 +49,8 @@ export function buildDayAnalysisPrompt(data: DailyEntryForAi): string {
 ВЕЧІР — патерн: ${data.evening.program ?? '—'}
 ВЕЧІР — з якої точки діяла: ${data.evening.power_source ?? '—'}
 МІКРОЗАВДАННЯ: ${completedTasks}/${totalTasks} виконано
+ДЕТАЛІ МІКРОЗАВДАНЬ: ${JSON.stringify(data.tasks)}
+ПРОГРЕС ЦІЛЕЙ: ${JSON.stringify(data.goalsProgress ?? [])}
 
 Поверни ТІЛЬКИ валідний JSON без markdown і без пояснень:
 {
@@ -93,7 +102,7 @@ function normalizeDayAnalysisResult(value: unknown): DayAnalysisResult {
   }
 }
 
-export async function generateDailyAiAnalysis(entry: DailyEntryForAi, userId?: string) {
+export async function generateDailyAiAnalysis(entry: DailyAnalysisContext, userId?: string) {
   const prompt = buildDayAnalysisPrompt(entry)
 
   try {

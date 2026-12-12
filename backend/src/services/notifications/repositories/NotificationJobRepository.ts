@@ -110,7 +110,7 @@ export class NotificationJobRepository {
     }
 
     return withRetry(() => prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`notification-job:${idempotencyKey}`}))`
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`notification-job:${idempotencyKey}`}))::text AS locked`
       const existing = await tx.notificationJob.findFirst({
         where: {
           payload: {

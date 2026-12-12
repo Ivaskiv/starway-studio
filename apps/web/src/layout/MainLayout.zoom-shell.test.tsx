@@ -222,4 +222,34 @@ describe('MainLayout zoom shell ownership', () => {
     expect(markup).toContain('FOOTER')
   })
 
+  it.each([true, false])('reserves space for tasks navigation only in Telegram (%s)', async (miniApp) => {
+    telegramRuntime.miniApp = miniApp
+    state.auth.user = { id: 'user-1', role: 'USER' }
+    state.auth.role = 'USER'
+    const { default: MainLayout } = await import('./MainLayout')
+
+    const markup = renderToStaticMarkup(
+      <MemoryRouter initialEntries={['/app/dashboard/tasks?date=2026-11-25']}>
+        <Routes>
+          <Route element={<MainLayout dashboard />}>
+            <Route path="/app/dashboard/tasks" element={<button>FINAL_TASK_ACTION</button>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(markup).toContain('FINAL_TASK_ACTION')
+    if (miniApp) {
+      expect(markup).toContain('h-dvh')
+      expect(markup).toContain('min-h-0 overflow-y-auto')
+      expect(markup).toContain('[&amp;&gt;.miniapp-bottomnav-shell]:relative')
+      expect(markup).toContain('BOTTOM_NAV')
+      expect(markup).not.toContain('pb-32')
+    } else {
+      expect(markup).toContain('h-screen')
+      expect(markup).toContain('pb-6')
+      expect(markup).not.toContain('BOTTOM_NAV')
+    }
+  })
+
 })

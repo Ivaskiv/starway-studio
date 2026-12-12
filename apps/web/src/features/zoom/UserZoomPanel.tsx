@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAppSelector } from '@/app/hooks';
 import { useSystemState } from '@/features/auth/hooks/useSystemState';
@@ -41,6 +41,7 @@ export function retainUserCalendarQueryWindow(
 
 export interface UserZoomPanelProps {
   userId: string;
+  targetSessionId?: string | null;
 }
 
 type UserPanelTab = 'sessions' | 'progress' | 'materials' | 'rewards' | 'ai' | 'more';
@@ -51,9 +52,9 @@ type UserRewardsTab = 'all' | 'achievements' | 'bonuses' | 'levels';
 
 type UserCreateAction = 'menu' | 'group' | 'individual' | 'battle' | null;
 
-function useUserZoomPanelModel({ userId }: UserZoomPanelProps) {
+function useUserZoomPanelModel({ userId, targetSessionId }: UserZoomPanelProps) {
   const user = useAppSelector((state) => state.auth.user);
-  const { getModuleAccess, isLoading: isAccessLoading, state: accessState, zoomAccess } = useSystemState();
+  const { getModuleAccess, isLoading: isAccessLoading, isError: isAccessError, state: accessState, zoomAccess } = useSystemState();
   const [searchParams, setSearchParams] = useSearchParams();
   const panel = searchParams.get('panel');
   const activeTab: UserPanelTab = panel === 'progress' || panel === 'materials' || panel === 'rewards' || panel === 'ai' || panel === 'more'
@@ -208,6 +209,25 @@ function useUserZoomPanelModel({ userId }: UserZoomPanelProps) {
     mySessionsResponse?.sessions ?? [],
     sessions,
   );
+  const resolvedTargetSessionId = useRef<string | null>(null);
+  useEffect(() => {
+    if (!targetSessionId) {
+      resolvedTargetSessionId.current = null;
+      return;
+    }
+    if (resolvedTargetSessionId.current === targetSessionId) return;
+    resolvedTargetSessionId.current = null;
+    const target = sessions.find((session) => session.id === targetSessionId)
+      ?? mergedSessionHistory.find((session) => session.id === targetSessionId);
+    if (!target) return;
+    resolvedTargetSessionId.current = targetSessionId;
+    if (panel) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('panel');
+      setSearchParams(next, { replace: true });
+    }
+    setRequestedUserSession(target);
+  }, [targetSessionId, sessions, mergedSessionHistory, panel, searchParams, setSearchParams]);
   const mySessionsPresentation = getMySessionsFilterPresentation(
     mergedSessionHistory,
     mySessionsFilter,
@@ -373,14 +393,14 @@ function useUserZoomPanelModel({ userId }: UserZoomPanelProps) {
   };
 
   return {
-    userId, user, getModuleAccess, isAccessLoading, accessState, zoomAccess, searchParams, setSearchParams, panel, activeTab, activeProgressTab, setActiveProgressTab, activeSessionsTab, setActiveSessionsTab, mySessionsFilter, setMySessionsFilter, accessMessage, setAccessMessage, activeRewardsTab, setActiveRewardsTab, rewardDetailsOpen, setRewardDetailsOpen, now, monthStart, calendarMonthEnd, nextMondayWindowEnd, monthEnd, sessions, refetchCalendar, mySessionsResponse, refetchMySessions, sessionHistoryLoadFailed, leaderboard, logProgress, acceptBattle, declineBattle, pendingSwaps, acceptSwap, declineSwap, instructionsOpen, setInstructionsOpen, createAction, setCreateAction, requestedUserSession, setRequestedUserSession, individualDate, setIndividualDate, individualTime, setIndividualTime, individualQuestion, setIndividualQuestion, individualRequestError, setIndividualRequestError, individualCalendarMonth, setIndividualCalendarMonth, individualCalendarFirstDate, individualCalendarStart, individualCalendarEnd, createIndividualRequest, isCreatingIndividualRequest, openPayment, individualAvailability, isFetchingIndividualAvailability, isIndividualAvailabilityError, refetchIndividualAvailability, individualAvailabilitySummary, selectedIndividualSlot, hasOnlyBusyIndividualSlots, todayKey, calendarMonthLabel, calendarMonthDays, calendarOffset, individualFreeSlotCount, selectedIndividualDaySummary, individualQuestionValidationError, canSubmitIndividualRequest, activeBattle, bookedSessionIds, availableSessions, displayMySessions, displayAvailableSessions, individualCalendarGroupSessions, visibleCalendarSessions, mySessionsPresentation, myCalendarSessions, displayActiveBattle, displayLeaderboard, myStats, weekStart, dayFromMonday, weekEnd, completedThisWeek, weeklyZoomPractices, weeklyIndividualSessions, weeklyCompletedBattles, materialSessions, handleLogProgress, handleAcceptBattle, handleDeclineBattle, handleBookingCta, profileName, profileInitials, hasAiMentorAccess, ownedProducts, subscribedProducts, setActiveTab, selectIndividualDate, moveIndividualCalendarMonth, closeCreateModal, handleIndividualRequest
+    userId, user, getModuleAccess, isAccessLoading, isAccessError, accessState, zoomAccess, searchParams, setSearchParams, panel, activeTab, activeProgressTab, setActiveProgressTab, activeSessionsTab, setActiveSessionsTab, mySessionsFilter, setMySessionsFilter, accessMessage, setAccessMessage, activeRewardsTab, setActiveRewardsTab, rewardDetailsOpen, setRewardDetailsOpen, now, monthStart, calendarMonthEnd, nextMondayWindowEnd, monthEnd, sessions, refetchCalendar, mySessionsResponse, refetchMySessions, sessionHistoryLoadFailed, leaderboard, logProgress, acceptBattle, declineBattle, pendingSwaps, acceptSwap, declineSwap, instructionsOpen, setInstructionsOpen, createAction, setCreateAction, requestedUserSession, setRequestedUserSession, individualDate, setIndividualDate, individualTime, setIndividualTime, individualQuestion, setIndividualQuestion, individualRequestError, setIndividualRequestError, individualCalendarMonth, setIndividualCalendarMonth, individualCalendarFirstDate, individualCalendarStart, individualCalendarEnd, createIndividualRequest, isCreatingIndividualRequest, openPayment, individualAvailability, isFetchingIndividualAvailability, isIndividualAvailabilityError, refetchIndividualAvailability, individualAvailabilitySummary, selectedIndividualSlot, hasOnlyBusyIndividualSlots, todayKey, calendarMonthLabel, calendarMonthDays, calendarOffset, individualFreeSlotCount, selectedIndividualDaySummary, individualQuestionValidationError, canSubmitIndividualRequest, activeBattle, bookedSessionIds, availableSessions, displayMySessions, displayAvailableSessions, individualCalendarGroupSessions, visibleCalendarSessions, mySessionsPresentation, myCalendarSessions, displayActiveBattle, displayLeaderboard, myStats, weekStart, dayFromMonday, weekEnd, completedThisWeek, weeklyZoomPractices, weeklyIndividualSessions, weeklyCompletedBattles, materialSessions, handleLogProgress, handleAcceptBattle, handleDeclineBattle, handleBookingCta, profileName, profileInitials, hasAiMentorAccess, ownedProducts, subscribedProducts, setActiveTab, selectIndividualDate, moveIndividualCalendarMonth, closeCreateModal, handleIndividualRequest
   };
 }
 
 export type UserZoomPanelModel = ReturnType<typeof useUserZoomPanelModel>;
 
-export function UserZoomPanel({ userId }: UserZoomPanelProps) {
-  return <UserZoomPanelView model={useUserZoomPanelModel({ userId })} />;
+export function UserZoomPanel({ userId, targetSessionId }: UserZoomPanelProps) {
+  return <UserZoomPanelView model={useUserZoomPanelModel({ userId, targetSessionId })} />;
 }
 
 export { getMySessionsFilterPresentation, filterUserCalendarSessions, routeUserBookingCta } from './utils/userPanelPresentation';

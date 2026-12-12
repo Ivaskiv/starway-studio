@@ -55,6 +55,78 @@ export async function resolvePaymentAdminTarget(rawCallbackData: string): Promis
   })
 }
 
+export type FocusPaymentIssueVerification =
+  | {
+      status: 'CONFIRMED'
+      userId: string
+      checkoutId: string
+    }
+  | {
+      status: 'NOT_CONFIRMED'
+      userId: string
+      checkoutId: string
+    }
+  | {
+      status: 'STALE'
+    }
+
+/**
+ * Resolves the deny action against the canonical checkout and the records
+ * written only after WayForPay signature verification. This is intentionally
+ * read-only: an OPS review must never alter payment or entitlement state.
+ */
+export async function verifyFocusPaymentIssue(rawCallbackData: string): Promise<FocusPaymentIssueVerification> {
+  const target = await resolvePaymentAdminTarget(rawCallbackData)
+  if (!target?.userId || !target.orderReference) {
+    return { status: 'STALE' }
+  }
+
+  const checkout = await prisma.checkoutSession.findFirst({
+    where: {
+      userId: target.userId,
+      orderReference: target.orderReference,
+    },
+    select: {
+      id: true,
+      userId: true,
+      orderReference: true,
+      amount: true,
+      currency: true,
+      productCode: true,
+    },
+  })
+
+  if (!checkout || checkout.productCode.trim().toLowerCase() !== 'focus') {
+    return { status: 'STALE' }
+  }
+
+  const [payment, capture] = await Promise.all([
+    prisma.paymentLog.findUnique({
+      where: { orderReference: checkout.orderReference },
+      select: { userId: true, status: true, processedAt: true },
+    }),
+    prisma.wayForPayCapture.findUnique({
+      where: { orderReference: checkout.orderReference },
+      select: { signedAmount: true, currency: true, providerStatus: true },
+    }),
+  ])
+
+  const paymentConfirmed =
+    payment?.userId === checkout.userId &&
+    payment.status === 'SUCCESS' &&
+    payment.processedAt !== null
+  const captureConfirmed =
+    capture?.providerStatus === 'Approved' &&
+    Number(capture.signedAmount) === checkout.amount &&
+    capture.currency === checkout.currency
+
+  return {
+    status: paymentConfirmed || captureConfirmed ? 'CONFIRMED' : 'NOT_CONFIRMED',
+    userId: checkout.userId,
+    checkoutId: checkout.id,
+  }
+}
+
 export async function activateTrialZoomFromValidatedPayment(input: {
   userId: string
   orderReference: string

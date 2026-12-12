@@ -199,10 +199,13 @@ const rawBaseQuery = fetchBaseQuery({
       headers.delete('x-skip-access-token');
     }
 
-    if (miniAppAuthHeader && isMiniAppRuntime) {
-      headers.set('Authorization', miniAppAuthHeader)
-    } else if (accessToken && !skipAccessToken) {
+    // initData proves the Telegram identity during bootstrap, but it is a
+    // short-lived credential. Once that bootstrap has established a session,
+    // protected Mini App requests must use the refreshable access token.
+    if (accessToken && !skipAccessToken) {
       headers.set('Authorization', `Bearer ${accessToken}`);
+    } else if (miniAppAuthHeader && isMiniAppRuntime) {
+      headers.set('Authorization', miniAppAuthHeader)
     } else {
       if (miniAppAuthHeader) {
         headers.set('Authorization', miniAppAuthHeader)

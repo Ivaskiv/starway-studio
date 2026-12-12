@@ -5,6 +5,7 @@ import type { UserSystemState } from './types.js'
 import { getAccessControlState, getUserAccess } from './control.service.js'
 import { getAccessUserSnapshot } from './snapshot.service.js'
 import { hasActiveAbsystemAiEntitlement } from './trial.service.js'
+import { canUpgradeFocusToAi } from '../subscriptions/payments/business/checkout.js'
 
 const PRODUCT_TEMPLATES: UserSystemState['products']['templates'] = [
   {
@@ -42,6 +43,11 @@ export async function getUserSystemState(userId: string): Promise<UserSystemStat
     absystemGrantSource: user.absystemGrantSource,
   })
   const now         = new Date()
+  // The read path never reserves credit; checkout rechecks under the user lock.
+  const focusAiUpgradeEligible = await canUpgradeFocusToAi(userId).catch(() => {
+    console.warn('[access/state] Focus upgrade eligibility unavailable')
+    return false
+  })
   const isSuperAdmin = String(access.role).toUpperCase() === 'SUPERADMIN'
 
   // fix6: prisma.product / prisma.enrollment — звертаємось через реальні моделі схеми
@@ -111,6 +117,7 @@ export async function getUserSystemState(userId: string): Promise<UserSystemStat
 
   return {
     accessControl,
+    canUpgradeFocusToAi: focusAiUpgradeEligible,
     zoomAccess: {
       state: zoomAccess.state,
       isActive: zoomAccess.isActive,

@@ -5,6 +5,7 @@ import { authRequired } from '../auth/middleware/auth.js';
 import { requireGenerationQuota } from '../quota/generation.middleware.js';
 import { requireBehavioralReadAccess } from '../../core/access/behavioralAccess.js';
 import * as aiController from './controllers.js';
+import { createResponseHandler, getResponses, completeResponseHandler } from '../microTask/controller.js';
 
 const router: Router = Router();
 router.use(authRequired);
@@ -32,6 +33,9 @@ router.patch('/micro-tasks/:id/complete', requireClientAccess, aiController.comp
 router.patch('/micro-tasks/:id/skip',     requireClientAccess, aiController.skipMicroTask);
 router.patch('/micro-tasks/:id/progress', requireClientAccess, aiController.updateMicroTaskProgressController);
 router.patch('/micro-tasks/:id/step',     requireClientAccess, aiController.updateMicroTaskStepController);
+router.post('/micro-tasks/response', requireClientAccess, createResponseHandler);
+router.get('/micro-tasks/response', requireBehavioralReadAccess('continuity_artifacts'), getResponses);
+router.post('/micro-tasks/response/:responseId/complete', requireClientAccess, completeResponseHandler);
 
 router.get('/setup/progress',              requireBehavioralReadAccess('continuity_artifacts'), aiController.getOnboardingStage);
 router.post('/setup/wheel',                requireClientAccess, aiController.setupWheel);

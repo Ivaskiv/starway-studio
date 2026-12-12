@@ -28,7 +28,7 @@ export function DailyCycleToolbar({
   isTelegramLinkLoading,
 }: DailyCycleToolbarProps) {
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex min-w-0 flex-wrap items-center gap-3">
       {!embedded ? (
         <button
           type="button"
@@ -38,10 +38,10 @@ export function DailyCycleToolbar({
           ← Кабінет
         </button>
       ) : (
-        <div className="ml-auto" />
+        null
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
         {(['morning', 'evening'] as const).map(value => (
           <button
             key={value}
@@ -54,7 +54,7 @@ export function DailyCycleToolbar({
                 : 'border border-[rgba(var(--accent-rgb),0.26)] bg-[rgba(var(--accent-rgb),0.05)] text-[var(--text-secondary)] hover:border-[rgba(var(--accent-soft-rgb),0.34)] hover:bg-[rgba(var(--accent-rgb),0.12)] hover:text-[var(--text-primary)]',
             ].join(' ')}
           >
-            {value === 'morning' ? '🌞 Ранок' : '🌙 Вечір'}
+            {value === 'morning' ? 'Ранок' : 'Вечір'}
           </button>
         ))}
 

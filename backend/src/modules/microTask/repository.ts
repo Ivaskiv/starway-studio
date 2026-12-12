@@ -72,8 +72,8 @@ export function mapMicroTask(task: {
   }
 }
 
-export async function createMicroTask(input: CreateMicroTaskInput) {
-  return prisma.microTask.create({
+export async function createMicroTask(input: CreateMicroTaskInput, db: Pick<Prisma.TransactionClient, 'microTask'> = prisma) {
+  return db.microTask.create({
     data: {
       userId: input.userId,
       expertId: input.expertId ?? null,
@@ -97,7 +97,7 @@ export async function createMicroTask(input: CreateMicroTaskInput) {
   })
 }
 
-export async function listMicroTasksForUser(userId: string, status: 'active' | 'done' | 'expired' | 'skipped' | 'all' = 'all', options: { readOnly?: boolean } = {}) {
+export async function listMicroTasksForUser(userId: string, status: 'active' | 'done' | 'expired' | 'skipped' | 'all' = 'all', options: { readOnly?: boolean; includeActivityDate?: boolean } = {}) {
   const now = new Date()
   const where: Prisma.MicroTaskWhereInput = { userId }
 
@@ -122,7 +122,7 @@ export async function listMicroTasksForUser(userId: string, status: 'active' | '
 
   if (expiredIds.length > 0 && !options.readOnly) {
     await prisma.microTask.updateMany({
-      where: { id: { in: expiredIds } },
+      where: { id: { in: expiredIds }, userId, status: { in: ['active', 'manual'] }, isCompleted: false, dueAt: { lt: now } },
       data: { status: 'expired' },
     })
   }
@@ -138,7 +138,19 @@ export async function listMicroTasksForUser(userId: string, status: 'active' | '
     })
     : tasks
 
-  const mappedTasks = freshTasks.map(mapMicroTask)
+  // DailyEntry is referenced by ID rather than a Prisma relation. Scope the
+  // lookup to the same user so a malformed reference cannot expose another user.
+  const entryIds = options.includeActivityDate
+    ? [...new Set(freshTasks.map(task => task.generatedFromEntryId).filter((id): id is string => Boolean(id)))]
+    : []
+  const entries = entryIds.length
+    ? await prisma.dailyEntry.findMany({ where: { userId, id: { in: entryIds } }, select: { id: true, date: true } })
+    : []
+  const entryDates = new Map(entries.map(entry => [entry.id, entry.date.toISOString().slice(0, 10)]))
+  const mappedTasks = freshTasks.map(task => ({
+    ...mapMicroTask(options.readOnly && expiredIds.includes(task.id) ? { ...task, status: 'expired' } : task),
+    activityDate: task.generatedFromEntryId ? entryDates.get(task.generatedFromEntryId) : undefined,
+  }))
   return mappedTasks.sort((left, right) => {
     const leftManual = left.taskKind === 'manual' ? 0 : 1
     const rightManual = right.taskKind === 'manual' ? 0 : 1
@@ -163,7 +175,7 @@ export async function getUserMicroTasks(userId: string) {
 export async function generateMicroTasksFromEntry(
   userId: string,
   entryId: string,
-  options: GenerateMicroTaskOptions = {},
+  options: GenerateMicroTaskOptions & { onExisting?: () => void } = {},
 ) {
   console.log('[microTask] generate:start', { userId, entryId })
   const [entry, user, activeTasks, profile, latestWheel, streak] = await Promise.all([
@@ -227,7 +239,7 @@ export async function generateMicroTasksFromEntry(
     }
     return acc
   }, {})
-  const existingTasksForEntry = replaceExisting ? await prisma.microTask.findMany({
+  const existingTasksForEntry = await prisma.microTask.findMany({
         where: {
           userId,
           status: { not: 'manual' },
@@ -247,7 +259,7 @@ export async function generateMicroTasksFromEntry(
           originalDueAt: true,
           response: { select: { id: true } },
         },
-      }) : []
+      })
   const canReplace = (task: (typeof existingTasksForEntry)[number]) =>
     task.status === 'active' && !task.isCompleted && !task.completedAt && !task.response
     && (!Array.isArray(task.stepsCompleted) || !task.stepsCompleted.some(Boolean))
@@ -257,6 +269,7 @@ export async function generateMicroTasksFromEntry(
   const manualTasksForEntry = existingTasksForEntry.filter(task => isManualMicroTaskStatus(task.status))
   if (existingTasksForEntry.length > 0) {
     if (!replaceExisting) {
+      options.onExisting?.()
       console.log('[microTask] generate:already-exists', {
         userId,
         entryId,
@@ -466,24 +479,33 @@ export async function generateMicroTasksFromEntry(
     }))
   }
 
-  const created = await Promise.all(generated.map(task =>
-    createMicroTask({
-      userId,
-      expertId: user.expertId ?? null,
-      title: task.title,
-      description: task.steps[0] ?? task.insight ?? task.why,
-      why: task.insight ?? task.why,
-      steps: task.steps,
-      sphere: task.sphere,
-      priority: task.priority,
-      xpReward: task.xpReward,
-      daysToComplete: task.daysToComplete,
-      dueDate: buildDueDate(task.daysToComplete),
-      generatedFromEntryId: entryId,
-      aiContext: aiRawContext,
-      source: 'daily',
-    }),
-  ))
+  const created = await prisma.$transaction(async tx => {
+    // Serialize the final check and insert across processes for this entry.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${entryId}, 0))`
+    const existing = await tx.microTask.findFirst({ where: { userId, generatedFromEntryId: entryId, status: { not: 'manual' } }, select: { id: true } })
+    if (existing) {
+      options.onExisting?.()
+      return []
+    }
+    return Promise.all(generated.map(task =>
+      createMicroTask({
+        userId,
+        expertId: user.expertId ?? null,
+        title: task.title,
+        description: task.steps[0] ?? task.insight ?? task.why,
+        why: task.insight ?? task.why,
+        steps: task.steps,
+        sphere: task.sphere,
+        priority: task.priority,
+        xpReward: task.xpReward,
+        daysToComplete: task.daysToComplete,
+        dueDate: buildDueDate(task.daysToComplete),
+        generatedFromEntryId: entryId,
+        aiContext: aiRawContext,
+        source: 'daily',
+      }, tx),
+    ))
+  })
 
   console.log('[microTask] generate:created', {
     userId,
@@ -493,7 +515,7 @@ export async function generateMicroTasksFromEntry(
   })
   await cacheDel(`microtasks:entry:${entryId}`)
 
-  if (!replaceExisting) {
+  if (!replaceExisting && created.length > 0) {
     await notificationService.sendNewMicroTasks(userId, user.firstName ?? 'Привіт', created.map(task => task.title))
   }
 

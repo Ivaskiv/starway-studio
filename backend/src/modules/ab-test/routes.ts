@@ -26,9 +26,11 @@ import {
   saveAbTestProgress,
 } from '../../products/ab-system/telegram/progress.js'
 import { persistCanonicalCompletedAbTestProgress } from '../../products/ab-system/telegram/handler.js'
+import { getAbTestResultDefinition, interpolateFirstName } from '../../products/ab-system/content/abTest.results.js'
 import { resolveUserLifecycle } from '../users/runtime/resolveUserLifecycle.js'
 import type { AuthenticatedRequest } from '../../types/globalTypes.js'
 import { getServerUser } from '../auth/server-user.js'
+import { logger } from '../../utils/logger.js'
 
 type AbTestSubmissionAnswer = {
   questionId: AbTestQuestionId
@@ -119,23 +121,26 @@ async function loadStoredTestResult(userId: string) {
       currentStep: true,
       funnelStage: true,
       testResultType: true,
+      testCompletedAt: true,
+      firstName: true,
     },
   })
 
-  if (!user || !isCanonicalTestResultType(user.testResultType)) {
-    return null
+  const resultType = toPublicResultType(user?.testResultType)
+  if (!user || !resultType) {
+    return { user, result: null }
   }
 
-  const dominantBlock = toBehavioralBlock(user.testResultType)
+  const dominantBlock = toBehavioralBlock(resultType)
 
   const resolvedLifecycle = resolveUserLifecycle(user ?? {}).value
-  return {
-    type: user.testResultType,
+  return { user, result: {
+    type: resultType,
     dominantBlock,
     lifecycleState: resolvedLifecycle,
     nextAction: buildNextAction(dominantBlock),
     nextActionCta: resolveNextActionCtaLabel(dominantBlock),
-  }
+  } }
 }
 
 function isBehavioralBlock(value: unknown): value is BehavioralBlock {
@@ -513,16 +518,61 @@ router.get(
   optionalAuth,
   async (req: AuthenticatedRequest, res: Response) => {
     const userId = req.user?.id
+    const includeHistory = req.query.includeHistory === '1'
     if (!userId) {
+      if (includeHistory) return res.status(401).json({ error: 'unauthorized' })
       return res.status(404).json({ error: 'result_not_found' })
     }
 
-    const storedResult = await loadStoredTestResult(userId)
-    if (!storedResult) {
+    const { user, result: storedResult } = await loadStoredTestResult(userId)
+    if (!storedResult && !includeHistory) {
       return res.status(404).json({ error: 'result_not_found' })
     }
 
-    return res.json(storedResult)
+    if (!includeHistory) return res.json(storedResult)
+
+    // Read the stored snapshot directly: loadAbTestProgress may repair and write it.
+    const settings = await loadUserUiSettings(userId)
+    const progress = getAbTestProgressFromUiSettings(settings)
+    const diagnostics = {
+      resultTypePresent: typeof user?.testResultType === 'string' && user.testResultType.trim().length > 0,
+      resultTypeValid: toPublicResultType(user?.testResultType) !== null,
+      testCompletedAtPresent: Boolean(user?.testCompletedAt),
+      savedAnswerCount: progress.answers.length,
+      completionState: progress.status,
+    }
+    if (process.env.NODE_ENV !== 'production') {
+      logger.info(`[ENTRY_HISTORY_DIAGNOSTIC] ${JSON.stringify(diagnostics)}`)
+    }
+    return res.json({
+      ...storedResult,
+      currentResultDescription: storedResult ? (() => {
+        const definition = getAbTestResultDefinition(storedResult.dominantBlock)
+        return interpolateFirstName(definition.msg1, user?.firstName).replace(/\*\*/g, '')
+      })() : null,
+      diagnostics,
+      history: {
+        status: progress.status,
+        answers: progress.answers.map((saved) => {
+          const question = getAbTestQuestion(saved.question_id)
+          const option = getAbTestAnswer(saved.question_id, saved.answer_id)
+          return {
+            questionId: saved.question_id,
+            answerId: saved.answer_id,
+            answeredAt: saved.answered_at,
+            question: question?.prompt ?? null,
+            answer: option?.text ?? null,
+          }
+        }),
+        // Definitions are current catalog copy; no historical text version is stored.
+        answerDefinitions: 'current',
+        focusOpenedAt: progress.focus_opened_at ?? null,
+        focusPaymentRecordedAt: progress.payment_success_at ?? null,
+        report: null,
+        narrative: null,
+        historicalReportStatus: 'unverified',
+      },
+    })
   }
 )
 

@@ -1,4 +1,5 @@
 import { ExpertStatsSection, Greeting } from '@/features/daily-cycle/components/DashboardChrome'
+import { isTelegramMiniApp } from '@/features/social/utils/telegramWebApp'
 
 import type { DashboardState } from '../../hooks/dashboard/useDashboardState'
 
@@ -11,19 +12,32 @@ type Props = {
 }
 
 export default function AiMentorDashboardScreenContent({ state }: Props) {
+  const isMicrotasks = state.activeTab === 'microtasks' && !state.isExpert
+  const compactMicrotasks = isMicrotasks && isTelegramMiniApp(state.location.pathname)
+  const spacing = isMicrotasks
+    ? `mx-auto max-w-6xl space-y-4 py-4 ${compactMicrotasks ? 'max-md:space-y-4 max-md:py-3' : ''}`
+    : 'space-y-8 py-6 lg:space-y-10'
+  const greeting = (
+    <Greeting
+      name={state.name}
+      isExpert={state.isExpert}
+      isSuperAdmin={state.isSuperAdmin}
+      mode={state.activeTab === 'cycle' ? 'cycle' : 'default'}
+    />
+  )
+
   return (
-    <div className="space-y-8 px-4 py-6 sm:px-6 lg:space-y-10 lg:px-8">
+    <div className={`px-4 sm:px-6 lg:px-8 ${spacing}`}>
       <AiMentorDashboardLevelUpCallout
         visible={state.showLevelUpCallout}
         onClose={() => state.setShowLevelUpCallout(false)}
       />
 
-      <Greeting
-        name={state.name}
-        isExpert={state.isExpert}
-        isSuperAdmin={state.isSuperAdmin}
-        mode={state.activeTab === 'cycle' ? 'cycle' : 'default'}
-      />
+      {isMicrotasks ? (
+        <div className="[&>div]:items-center [&>div]:gap-3 [&>div]:bg-[radial-gradient(ellipse_at_78%_100%,rgba(55,138,221,0.32),transparent_61%),linear-gradient(112deg,#1b203e,#0a1428_60%,#0b203b)] [&>div]:px-4 [&>div]:py-3 sm:[&>div]:px-6">
+          {greeting}
+        </div>
+      ) : greeting}
 
       {state.isExpert ? (
         <div className="space-y-6">

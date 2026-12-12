@@ -72,7 +72,7 @@ export function resolveBookingSessionDateLabel(
 
 export type ZoomAccessSnapshot =
   | {
-      state: 'NO_ACCESS' | 'FOCUS_ACTIVE' | 'FREE_WEEK1' | 'PREMIUM'
+      state: 'NO_ACCESS' | 'FOCUS_ACTIVE' | 'TEST_FOCUS_ACTIVE' | 'FREE_WEEK1' | 'PREMIUM'
       isActive: boolean
       hasFocus: boolean
     }
@@ -111,7 +111,7 @@ export function resolveZoomAccessState(input: {
   }
 
   if (
-    (input.zoomAccess.state === 'FOCUS_ACTIVE' &&
+    ((input.zoomAccess.state === 'FOCUS_ACTIVE' || input.zoomAccess.state === 'TEST_FOCUS_ACTIVE') &&
       input.zoomAccess.hasFocus === true &&
       input.zoomAccess.isActive) ||
     input.zoomAccess.state === 'FREE_WEEK1'
@@ -135,7 +135,7 @@ export function hasConfirmedFocusAccess(
     | undefined
 ) {
   return Boolean(
-    (state?.zoomAccess?.state === 'FOCUS_ACTIVE' &&
+    ((state?.zoomAccess?.state === 'FOCUS_ACTIVE' || state?.zoomAccess?.state === 'TEST_FOCUS_ACTIVE') &&
       state.zoomAccess.hasFocus === true &&
       state.zoomAccess.isActive) ||
     state?.zoomAccess?.state === 'FREE_WEEK1' ||

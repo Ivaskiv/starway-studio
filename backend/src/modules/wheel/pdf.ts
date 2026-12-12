@@ -32,14 +32,14 @@ type PDFDoc = InstanceType<typeof PDFDocument>
 // Кольори
 // ─────────────────────────────────────────────────────────
 const C = {
-  bg:           '#0f1117',
-  surface:      '#1a1d27',
-  border:       '#2a2e3a',
-  accent:       '#f97316',
-  accentSoft:   '#fbbf24',
+  bg:           '#0b0f1a',
+  surface:      '#111827',
+  border:       '#334155',
+  accent:       '#4d7fe8',
+  accentSoft:   '#dcaa48',
   white:        '#ffffff',
   muted:        '#9da5b9',
-  dim:          '#4a5568',
+  dim:          '#9da5b9',
   textSec:      '#cbd5e1',
   tagRed:       '#7f1d1d',
   tagRedText:   '#fca5a5',
@@ -81,7 +81,7 @@ function bodyText(doc: PDFDoc, text: string, x: number, y: number, w: number, si
 function measureHeight(doc: PDFDoc, text: string, width: number, size: number) {
   reg(doc)
   doc.fontSize(size)
-  return doc.heightOfString(text, { width })
+  return doc.heightOfString(text, { width, lineGap: 1.5 })
 }
 
 function measureWidth(doc: PDFDoc, text: string, size: number) {
@@ -158,7 +158,7 @@ function drawScoreBars(doc: PDFDoc, scores: WheelScore[], x: number, y: number, 
   scores.forEach(s => {
     const label = labelForSphere(s.categoryId)
     const pct   = s.score / 10
-    const barW  = colW - 60
+    const barW  = colW - 100
 
     reg(doc)
     doc.fontSize(9).fillColor(C.textSec).text(label, x, cy, { width: 72 })
@@ -166,7 +166,7 @@ function drawScoreBars(doc: PDFDoc, scores: WheelScore[], x: number, y: number, 
     filledRect(doc, x + 76, cy + 1, barW, 8, C.border, 3)
 
     if (pct > 0) {
-      const fillColor = s.score >= 7 ? C.accent : s.score >= 5 ? C.accentSoft : '#ef4444'
+      const fillColor = s.score >= 8 ? '#3cbe6e' : s.score <= 4 ? '#dc5c54' : s.score <= 5 ? C.accentSoft : C.accent
       filledRect(doc, x + 76, cy + 1, Math.max(4, barW * pct), 8, fillColor, 3)
     }
 
@@ -328,9 +328,10 @@ function drawFooter(doc: PDFDoc, pageNum: number) {
   line(doc, 48, y, 547, y, C.border)
   reg(doc)
   doc.fontSize(8).fillColor(C.dim)
-    .text('Starway Studio · ABsystem Report · starway.ai · Конфіденційно', 48, y + 6, { width: 300 })
+    .text('Starway Studio · ABsystem Report · starway.ai · Конфіденційно', 48, y + 6, { lineBreak: false })
+  const pageLabel = `Сторінка ${pageNum}`
   doc.fontSize(8).fillColor(C.dim)
-    .text(`Сторінка ${pageNum}`, 48, y + 6, { width: pageW, align: 'right' })
+    .text(pageLabel, 48 + pageW - doc.widthOfString(pageLabel), y + 6, { lineBreak: false })
 }
 
 // ─────────────────────────────────────────────────────────
@@ -364,8 +365,7 @@ export async function createWheelPDF(data: WheelPDFData): Promise<Buffer> {
 
   // ── Нормалізуємо scores ────────────────────────────────
   const orderedScores: WheelScore[] = WHEEL_SPHERES
-    .map(id => data.scores.find(s => s.categoryId === id) ?? { categoryId: id, score: 0 })
-    .filter(s => s.score > 0 || data.scores.length === 0)
+    .flatMap(id => data.scores.filter(s => s.categoryId === id))
     .concat(data.scores.filter(s => !WHEEL_SPHERES.some(id => id === s.categoryId)))
 
   const scores    = orderedScores.length ? orderedScores : data.scores
@@ -373,21 +373,64 @@ export async function createWheelPDF(data: WheelPDFData): Promise<Buffer> {
   const weakestId = data.weakestSphere ?? sorted[0]?.categoryId ?? ''
   const focusId   = data.focusSphere   ?? sorted[sorted.length - 1]?.categoryId ?? ''
 
-  // ═══════════════════════════════════
-  // СТОРІНКА 1 — Огляд + Оцінки
-  // ═══════════════════════════════════
-  doc.addPage()
-  fillPageBackground(doc)
-  drawHeader(doc, data)
+  // All content shares one cursor.  The footer is outside this printable area.
+  const contentTop = 90
+  const contentBottom = 786
+  let y = contentTop
+  let pageNumber = 0
+  const newPage = () => {
+    if (pageNumber) drawFooter(doc, pageNumber)
+    doc.addPage()
+    fillPageBackground(doc)
+    drawHeader(doc, data)
+    pageNumber++
+    y = contentTop
+  }
+  const ensure = (height: number) => {
+    if (y + height > contentBottom) newPage()
+  }
+  const cardHeight = (value: string) => measureHeight(doc, value, pageW - 20, 10) + 32
+  const heading = (title: string, firstHeight = 60) => {
+    // Keep the heading with its first block, or with a first fragment if oversized.
+    ensure(18 + (firstHeight <= contentBottom - contentTop - 18 ? firstHeight : 60))
+    y = sectionTitle(doc, title, y)
+  }
+  const writeCard = (label: string, value: string) => {
+    let remaining = value.trim()
+    const wholeHeight = cardHeight(remaining)
+    if (wholeHeight <= contentBottom - contentTop && y + wholeHeight > contentBottom) newPage()
+    while (remaining) {
+      ensure(54)
+      const available = contentBottom - y - 32
+      let low = 1
+      let high = remaining.length
+      let fit = 0
+      while (low <= high) {
+        const middle = Math.floor((low + high) / 2)
+        if (measureHeight(doc, remaining.slice(0, middle), pageW - 20, 10) <= available) {
+          fit = middle
+          low = middle + 1
+        } else high = middle - 1
+      }
+      if (!fit) { newPage(); continue }
+      if (fit < remaining.length) {
+        const boundary = remaining.slice(0, fit).search(/\s+\S*$/)
+        if (boundary > 0) fit = boundary
+      }
+      const part = remaining.slice(0, fit).trim()
+      y = insightBlock(doc, label, part, 48, y, pageW)
+      remaining = remaining.slice(fit).trimStart()
+    }
+  }
 
-  let y = 90
+  newPage()
   y = drawStatCards(doc, scores, weakestId, focusId, y)
   y += 6
 
-  y = sectionTitle(doc, 'Оцінки по сферах · Радарна діаграма', y)
+  heading('Оцінки по сферах · Радарна діаграма', 180)
 
-  const leftW   = 260
-  const radarCX = 48 + leftW + 80
+  const leftW   = 235
+  const radarCX = 48 + leftW + 120
   const radarCY = y + 80
   const radarR  = 68
 
@@ -396,103 +439,76 @@ export async function createWheelPDF(data: WheelPDFData): Promise<Buffer> {
 
   y += Math.max(scores.length * 18 + 10, 180)
 
-  drawFooter(doc, 1)
-
-  // ═══════════════════════════════════
-  // СТОРІНКА 2 — AI Аналіз
-  // ═══════════════════════════════════
-  doc.addPage()
-  fillPageBackground(doc)
-  drawHeader(doc, data)
-  y = 90
-
-  y = sectionTitle(doc, 'AI-аналіз балансу', y)
-  if (data.insights.analysis)  y = insightBlock(doc, 'Загальна картина',   data.insights.analysis,  48, y, pageW)
-  if (data.insights.diagnosis) y = insightBlock(doc, 'Діагноз дисбалансу', data.insights.diagnosis, 48, y, pageW)
+  heading('AI-аналіз балансу', cardHeight(data.insights.analysis || data.insights.diagnosis || ' '))
+  if (data.insights.analysis) writeCard('Загальна картина', data.insights.analysis)
+  if (data.insights.diagnosis) writeCard('Діагноз дисбалансу', data.insights.diagnosis)
   y += 4
 
-  y = sectionTitle(doc, 'Профіль особистості', y)
   const pp = data.insights.personalityProfile
   if (pp) {
-    const hw = (pageW - 8) / 2
-    const y1 = y
-    insightBlock(doc, 'Стиль рішень',    pp.decisionStyle,  48,          y1, hw)
-    insightBlock(doc, 'Мотивація',        pp.motivationType, 48 + hw + 8, y1, hw)
-    const h1 = Math.max(
-      measureHeight(doc, pp.decisionStyle, hw - 20, 10),
-      measureHeight(doc, pp.motivationType, hw - 20, 10),
-    ) + 32
-    y = y1 + h1
-
-    const y2 = y
-    insightBlock(doc, 'Реакція на стрес', pp.stressPattern,  48,          y2, hw)
-    insightBlock(doc, 'Рушій розвитку',   pp.growthDriver,   48 + hw + 8, y2, hw)
-    const h2 = Math.max(
-      measureHeight(doc, pp.stressPattern, hw - 20, 10),
-      measureHeight(doc, pp.growthDriver, hw - 20, 10),
-    ) + 32
-    y = y2 + h2
+    heading('Профіль особистості', cardHeight(pp.decisionStyle || ' '))
+    writeCard('Стиль рішень', pp.decisionStyle)
+    writeCard('Мотивація', pp.motivationType)
+    writeCard('Реакція на стрес', pp.stressPattern)
+    writeCard('Рушій розвитку', pp.growthDriver)
   }
   y += 4
 
   if (data.insights.trajectoryPrediction) {
-    y = sectionTitle(doc, 'Прогноз траєкторії', y)
     const tp = data.insights.trajectoryPrediction
-    if (tp.predictionSummary) y = insightBlock(doc, 'Прогноз', tp.predictionSummary, 48, y, pageW)
-
-    let tx = 48
-    bold(doc)
-    doc.fontSize(8).fillColor(C.muted).text('ЗОНИ РИЗИКУ', 48, y, { characterSpacing: 0.8 })
-    y += 14
-    tp.riskAreas.forEach(t => { tx += tagPill(doc, t, tx, y, 'red') })
-    y += 22
-
-    tx = 48
-    bold(doc)
-    doc.fontSize(8).fillColor(C.muted).text('ПОТЕНЦІАЛ РОСТУ', 48, y, { characterSpacing: 0.8 })
-    y += 14
-    tp.growthPotential.forEach(t => { tx += tagPill(doc, t, tx, y, 'green') })
-    y += 26
+    heading('Прогноз траєкторії', tp.predictionSummary ? cardHeight(tp.predictionSummary) : 45)
+    if (tp.predictionSummary) writeCard('Прогноз', tp.predictionSummary)
+    const tags = (label: string, values: string[], type: 'red' | 'green') => {
+      if (!values.length) return
+      ensure(45)
+      bold(doc)
+      doc.fontSize(8).fillColor(C.muted).text(label, 48, y, { characterSpacing: 0.8 })
+      y += 14
+      let x = 48
+      for (const value of values) {
+        const width = measureWidth(doc, value, 8) + 20
+        if (width > pageW) {
+          if (x !== 48) y += 20
+          writeCard(label, value)
+          x = 48
+          continue
+        }
+        if (x + width > 48 + pageW) { y += 20; x = 48 }
+        ensure(20)
+        x += tagPill(doc, value, x, y, type)
+      }
+      if (x !== 48) y += 22
+    }
+    tags('ЗОНИ РИЗИКУ', tp.riskAreas, 'red')
+    tags('ПОТЕНЦІАЛ РОСТУ', tp.growthPotential, 'green')
   }
 
-  drawFooter(doc, 2)
-
-  // ═══════════════════════════════════
-  // СТОРІНКА 3 — План дій + Місії
-  // ═══════════════════════════════════
-  doc.addPage()
-  fillPageBackground(doc)
-  drawHeader(doc, data)
-  y = 90
-
-  y = sectionTitle(doc, `7-денний план дій · ${labelForSphere(weakestId)}`, y)
   if (data.insights.actionPlan?.length) {
-    y = drawActionPlan(doc, data.insights.actionPlan, 48, y, pageW)
+    heading(`7-денний план дій · ${labelForSphere(weakestId)}`, Math.max(16, measureHeight(doc, data.insights.actionPlan[0].action, pageW - 30, 9.5) + 4))
+    for (const item of data.insights.actionPlan) {
+      const height = Math.max(16, measureHeight(doc, item.action, pageW - 30, 9.5) + 4)
+      if (height > contentBottom - contentTop) writeCard(`День ${item.day}`, item.action)
+      else { ensure(height); y = drawActionPlan(doc, [item], 48, y, pageW) }
+    }
   }
   y += 8
 
-  y = sectionTitle(doc, 'Адаптивні місії', y)
   if (data.insights.adaptiveMissions?.length) {
-    y = drawMissions(doc, data.insights.adaptiveMissions, 48, y, pageW)
+    const first = data.insights.adaptiveMissions[0]
+    heading('Адаптивні місії', measureHeight(doc, first.mission, pageW - 20, 10) + measureHeight(doc, first.rationale, pageW - 20, 8.5) + 26)
+    for (const mission of data.insights.adaptiveMissions) {
+      const height = measureHeight(doc, mission.mission, pageW - 20, 10) + measureHeight(doc, mission.rationale, pageW - 20, 8.5) + 26
+      if (height > contentBottom - contentTop) writeCard('Місія', `${mission.mission}\n${mission.rationale}`)
+      else { ensure(height); y = drawMissions(doc, [mission], 48, y, pageW) }
+    }
   }
 
-  drawFooter(doc, 3)
-
-  // ═══════════════════════════════════
-  // СТОРІНКА 4 — Гейміфікація
-  // ═══════════════════════════════════
   if (data.gamification) {
-    doc.addPage()
-    fillPageBackground(doc)
-    drawHeader(doc, data)
-    y = 90
-
-    y = sectionTitle(doc, 'Прогрес та нагороди', y)
+    heading('Прогрес та нагороди', 50)
     y = drawGamification(doc, data.gamification, 48, y, pageW)
-
-    drawFooter(doc, 4)
   }
 
+  drawFooter(doc, pageNumber)
   doc.end()
   return pdfPromise
 }

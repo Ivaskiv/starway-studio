@@ -5,7 +5,7 @@ const mockProductSubscriptionFindFirst = vi.fn()
 const mockProductSubscriptionFindMany = vi.fn()
 const mockZoomSessionAttendeeFindFirst = vi.fn()
 
-vi.mock('../../../../db/client.ts', () => ({
+vi.mock('@/db/client.js', () => ({
   prisma: {
     user: {
       findUnique: (...args: unknown[]) => mockUserFindUnique(...args),
@@ -20,7 +20,7 @@ vi.mock('../../../../db/client.ts', () => ({
   },
 }))
 
-import { getUserAccessState } from '../focus-access.ts'
+import { getUserAccessState } from '@/modules/subscriptions/payments/focus-access.js'
 
 describe('getUserAccessState', () => {
   beforeEach(() => {

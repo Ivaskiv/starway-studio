@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { parse as parseEnv } from 'dotenv'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -51,12 +52,10 @@ type PrismaErrorListenerClient = PrismaClient & {
 }
 type ForensicQuerySnapshot = {
   at: string
-  target: string
   duration: number
-  query: string
+  queryHash: string
 }
 const forensicQueryRingBuffer: ForensicQuerySnapshot[] = []
-let lastForensicSnapshotAt = 0
 
 function ensureRuntimeApplicationName(url: URL): void {
   if (!url.searchParams.has('application_name')) {
@@ -80,10 +79,10 @@ function dumpForensicQuerySnapshots(source: string): void {
     return
   }
 
-  console.warn('[DB_FORENSIC_LAST_QUERIES]', {
+  console.warn('[DB_FORENSIC_LAST_QUERIES]', JSON.stringify({
     source,
     lastQueries: forensicQueryRingBuffer,
-  })
+  }))
 }
 
 function normalizeDatabaseUrl(input: string | undefined): string | undefined {
@@ -198,55 +197,6 @@ function applyRuntimePoolLimit(input: string | undefined): string | undefined {
   }
 }
 
-async function captureForensicPgStatActivitySnapshot(): Promise<void> {
-  if (!DB_FORENSIC_LOGGING || !directUrl) {
-    return
-  }
-
-  const now = Date.now()
-  if (now - lastForensicSnapshotAt < 60_000) {
-    return
-  }
-  lastForensicSnapshotAt = now
-
-  const directClient = new PrismaClient({
-    log: ['error'],
-    datasources: {
-      db: {
-        url: directUrl,
-      },
-    },
-  })
-
-  try {
-    const snapshot = await directClient.$queryRaw<
-      Array<{
-        application_name: string | null
-        state: string | null
-        count: bigint
-      }>
-    >`SELECT application_name, state, count(*)
-      FROM pg_stat_activity
-      GROUP BY application_name, state
-      ORDER BY count(*) DESC`
-
-    console.warn('[DB_FORENSIC_SNAPSHOT]', {
-      at: new Date(now).toISOString(),
-      rows: snapshot.map((row) => ({
-        application_name: row.application_name,
-        state: row.state,
-        count: Number(row.count),
-      })),
-    })
-  } catch (error) {
-    console.warn('[DB_FORENSIC_SNAPSHOT_FAILED]', {
-      error: error instanceof Error ? error.message : String(error),
-    })
-  } finally {
-    await directClient.$disconnect().catch(() => undefined)
-  }
-}
-
 const databaseUrl = applyRuntimePoolLimit(
   resolveSupabasePassword(process.env.DATABASE_URL)
 )
@@ -353,7 +303,83 @@ const prismaClientSingleton = () =>
 
 export const prisma = globalForPrisma.prisma ?? prismaClientSingleton()
 
+type PendingForensicOperation = {
+  kind: 'query' | 'transaction'
+  operation: string
+  startedAt: number
+  inTransaction?: boolean
+  phase?: 'waiting' | 'running'
+  callsite?: string
+}
+
+function safeApplicationName(value: string | null): string {
+  return value && /^starway-backend-(?:development|production|test)-[0-9]+$/.test(value) ? value : 'custom-or-unavailable'
+}
+
 if (DB_FORENSIC_LOGGING) {
+  const pending = new Map<number, PendingForensicOperation>()
+  const reportedErrors = new WeakSet<object>()
+  let nextOperationId = 0
+  const reportPoolTimeout = (error: unknown) => {
+    if (!error || typeof error !== 'object' || !('code' in error) || error.code !== 'P2024' || reportedErrors.has(error)) return
+    reportedErrors.add(error)
+    const now = Date.now()
+    let appName: string | null = null
+    try { appName = runtimeDatabaseUrl ? new URL(runtimeDatabaseUrl).searchParams.get('application_name') : null } catch { /* Invalid datasource is reported without its contents. */ }
+    const entry = process.argv[1] ?? ''
+    const runtime = /(?:^|\/)background\//.test(entry) ? 'background'
+      : /(?:^|\/)interactive\//.test(entry) || /(?:^|\/)src\/index\.[cm]?[jt]s$/.test(entry) ? 'interactive' : 'other'
+    const operations = [...pending.values()].sort((a, b) => a.startedAt - b.startedAt)
+    console.warn('[DB_FORENSIC_P2024]', JSON.stringify({
+      at: new Date(now).toISOString(), processId: process.pid, runtime,
+      applicationName: safeApplicationName(appName), datasource: runtimeDatabaseSource,
+      pendingCount: operations.length,
+      pending: operations.slice(0, 50).map(({ startedAt, ...operation }) => ({
+        ...operation, startedAt: new Date(startedAt).toISOString(), elapsedMs: now - startedAt,
+      })),
+    }))
+    dumpForensicQuerySnapshots('P2024')
+    // Do not open another connection while diagnosing connection exhaustion.
+  }
+
+  prisma.$use(async (params, next) => {
+    const id = ++nextOperationId
+    pending.set(id, { kind: 'query', operation: `${params.model ?? 'raw'}.${params.action}`, startedAt: Date.now(), inTransaction: params.runInTransaction })
+    try {
+      return await next(params)
+    } catch (error) {
+      reportPoolTimeout(error)
+      throw error
+    } finally {
+      pending.delete(id)
+    }
+  })
+
+  const originalTransaction = prisma.$transaction.bind(prisma)
+  prisma.$transaction = ((...args: unknown[]) => {
+    const id = ++nextOperationId
+    const callsite = new Error().stack?.split('\n').map((line) => line.match(/(?:backend\/src|packages\/db\/src)\/[a-zA-Z0-9_./-]+:\d+:\d+/)?.[0]).find(Boolean)
+    const operation: PendingForensicOperation = { kind: 'transaction', operation: typeof args[0] === 'function' ? 'interactive' : 'batch', startedAt: Date.now(), phase: 'waiting', callsite }
+    pending.set(id, operation)
+    if (typeof args[0] === 'function') {
+      const callback = args[0]
+      args[0] = (...callbackArgs: unknown[]) => {
+        operation.phase = 'running'
+        return Reflect.apply(callback, undefined, callbackArgs)
+      }
+    }
+    try {
+      return Promise.resolve(Reflect.apply(originalTransaction, prisma, args)).catch((error: unknown) => {
+        reportPoolTimeout(error)
+        throw error
+      }).finally(() => pending.delete(id))
+    } catch (error) {
+      reportPoolTimeout(error)
+      pending.delete(id)
+      throw error
+    }
+  }) as typeof prisma.$transaction
+
   ;(prisma as PrismaErrorListenerClient).$on('query', (event) => {
     if (event.duration <= 500) {
       return
@@ -361,9 +387,8 @@ if (DB_FORENSIC_LOGGING) {
 
     const snapshot = {
       at: new Date().toISOString(),
-      target: event.target,
       duration: event.duration,
-      query: event.query.slice(0, 200),
+      queryHash: createHash('md5').update(event.query).digest('hex'),
     }
     pushForensicQuerySnapshot(snapshot)
     console.warn('[DB_SLOW_QUERY]', snapshot)
@@ -377,7 +402,6 @@ if (DB_FORENSIC_LOGGING) {
 ;(prisma as PrismaErrorListenerClient).$on('error', (event) => {
   if (DB_FORENSIC_LOGGING && isRecoverableConnectionMessage(event.message)) {
     dumpForensicQuerySnapshots('prisma_error_event')
-    void captureForensicPgStatActivitySnapshot()
   }
   if (isRecoverableConnectionMessage(event.message)) {
     return

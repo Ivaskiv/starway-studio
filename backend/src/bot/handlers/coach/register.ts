@@ -22,6 +22,7 @@ import {
   rejectRequest as rejectZoomCommerceRequest,
 } from '../../../modules/zoom/commerce/zoom.commerce-request.service.js'
 import { notifyAssignedPrivateSession } from '../../../modules/zoom/private/zoom.private-booking.service.js'
+import { resolveCoachIndividualTicket, sendCoachRequestedPaymentReminder } from '../../../modules/zoom/commerce/zoom.commerce-telegram.js'
 import { switchLocalTestPersona } from '../../../scripts/user-sync-test-state.js'
 import {
   removeTelegramReplyKeyboard,
@@ -75,11 +76,15 @@ import {
 import {
   activateTrialZoomFromValidatedPayment,
   resolvePaymentAdminTarget,
+  verifyFocusPaymentIssue,
 } from './payments.js'
+import { withRuntimeAdvisoryLock } from '../../../core/runtime/idempotency.js'
+import { enqueueRuntimeOutboxItem } from '../../../core/runtime/outbox.js'
 import {
   confirmCoachZoomSession,
   showCoachNewZoomPrompt,
 } from './zoom.js'
+import { registerCoachZoomRescheduleTelegramHandlers } from './reschedule-telegram.js'
 
 const TEST_ROLE_COMMAND_PATTERN = /^\/test-role(?:@\w+)?$/iu
 const TEST_ROLE_ACTION_PATTERN = /^coach:test-role:(USER|EXPERT|ADMIN|SUPERADMIN)$/u
@@ -148,10 +153,25 @@ async function maybeHandleUserPersonaStart(ctx: Parameters<RegisteredHandler>[0]
 
 type RegisteredHandler = (ctx: any) => Promise<unknown> | unknown
 
+async function resolveOpsPaymentIssueMessage(ctx: any, text: string): Promise<boolean> {
+  try {
+    await ctx.editMessageText(text, { reply_markup: { inline_keyboard: [] } })
+    return true
+  } catch {
+    try {
+      await replyWithTelegramMessage(ctx, text)
+      return true
+    } catch {
+      return false
+    }
+  }
+}
+
 export function registerCoachBotHandlers(telegramBot: Telegraf): void {
   validateCoachContentCatalog()
 
   registerZoomMenuAfterHandlerEnforcement(telegramBot, { zoomRole: 'coach' })
+  registerCoachZoomRescheduleTelegramHandlers(telegramBot)
 
   telegramBot.use(async (ctx, next) => {
     if (!ctx.message || !('text' in ctx.message)) {
@@ -602,27 +622,144 @@ export function registerCoachBotHandlers(telegramBot: Telegraf): void {
     /^admin:deny_focus:/,
     withCoachRuntimeProtection('action:admin:deny_focus', async (ctx) => {
       const hasAccess = await checkCoachAccess(ctx)
-      if (!hasAccess && !isStarwayOpsChat(ctx)) {
+      if (!hasAccess) {
         return ctx.answerCbQuery('Немає доступу').catch(() => undefined)
       }
       const raw =
         'data' in ctx.callbackQuery ? String(ctx.callbackQuery.data ?? '') : ''
-      const checkoutTarget = await resolvePaymentAdminTarget(raw)
-      if (!checkoutTarget?.userId) {
-        await ctx
-          .answerCbQuery(coachBotContent.paymentAdmin.invalidToken)
-          .catch(() => undefined)
+      const verification = await verifyFocusPaymentIssue(raw)
+
+      if (verification.status === 'STALE') {
+        const opsFeedbackDelivered = await resolveOpsPaymentIssueMessage(
+          ctx,
+          '⚠️ Checkout не знайдено або вже недійсний. Стан доступу не змінювали.',
+        )
+        await ctx.answerCbQuery(
+          opsFeedbackDelivered
+            ? 'Checkout не знайдено'
+            : 'Checkout не знайдено — OPS повідомлення не доставлено',
+        ).catch(() => undefined)
         return
       }
-      const userId = checkoutTarget.userId
-      await ctx
-        .answerCbQuery(coachBotContent.paymentAdmin.denied)
-        .catch(() => undefined)
-      await notifyUserFocusPaymentIssueDenied(userId).catch(() => undefined)
-      await replyWithTelegramMessage(ctx,
-        `${coachBotContent.paymentAdmin.manualAccessDenied}\nuserId: ${userId}`
+
+      const claimResult = await withRuntimeAdvisoryLock(
+        {
+          scope: 'ops_payment_issue',
+          type: 'deny_focus_review',
+          source: 'telegram',
+          userId: verification.userId,
+          requestFingerprint: verification.checkoutId,
+        },
+        () => enqueueRuntimeOutboxItem({
+          scope: 'ops_payment_issue',
+          type: 'deny_focus_review',
+          source: 'telegram',
+          userId: verification.userId,
+          payload: { checkoutId: verification.checkoutId },
+          runtime: {
+            requestFingerprint: verification.checkoutId,
+            runtimeStage: 'payment_review',
+            orchestrationPath: ['ops', 'payment_issue', 'deny_focus'],
+          },
+        }),
       )
+      const claim = claimResult.acquired
+        ? claimResult.value
+        : { duplicate: true, dedupeKey: verification.checkoutId }
+
+      if (claim.duplicate) {
+        const opsFeedbackDelivered = await resolveOpsPaymentIssueMessage(
+          ctx,
+          'ℹ️ Цю перевірку вже опрацьовано. Стан доступу не змінювали.',
+        )
+        await ctx.answerCbQuery(
+          opsFeedbackDelivered
+            ? 'Вже опрацьовано'
+            : 'Вже опрацьовано — OPS повідомлення не доставлено',
+        ).catch(() => undefined)
+        return
+      }
+
+      if (verification.status === 'CONFIRMED') {
+        const outcome = '✅ Оплата підтверджена. Доступ не змінювали.'
+        const opsFeedbackDelivered = await resolveOpsPaymentIssueMessage(ctx, outcome)
+        await ctx.answerCbQuery(
+          opsFeedbackDelivered ? 'Оплату підтверджено' : 'Оплату підтверджено — OPS повідомлення не доставлено',
+        ).catch(() => undefined)
+        return
+      }
+
+      let userNotified = false
+      let userNotificationError: string | null = null
+      try {
+        userNotified = await notifyUserFocusPaymentIssueDenied(verification.userId)
+      } catch (error) {
+        userNotificationError = error instanceof Error ? error.message : String(error)
+      }
+
+      const outcome = userNotified
+        ? '⚠️ Підтвердженої оплати не знайдено. Користувача повідомлено; стан доступу не змінювали.'
+        : '⚠️ Підтвердженої оплати не знайдено. Стан доступу не змінювали; користувача не вдалося повідомити.'
+      const opsFeedbackDelivered = await resolveOpsPaymentIssueMessage(ctx, outcome)
+      await ctx.answerCbQuery(
+        userNotified && opsFeedbackDelivered
+          ? 'Оплату не підтверджено'
+          : 'Оплату не підтверджено — повідомлення не доставлено',
+      ).catch(() => undefined)
+
+      if (userNotificationError) {
+        console.error('[coach-start:admin:deny_focus] user notification failed', {
+          error: userNotificationError,
+        })
+      }
     })
+  )
+  telegramBot.action(
+    /^czi:[ar]:[A-Za-z0-9_-]{22}$/u,
+    withCoachRuntimeProtection('action:coach:zoom:individual-ticket', async (ctx) => {
+      if (!await checkCoachAccess(ctx)) return ctx.answerCbQuery('Немає доступу')
+      const telegramUserId = String(ctx.from?.id ?? '').trim()
+      const coach = telegramUserId ? await resolveCoachAccessProfileByTelegramId(telegramUserId) : null
+      const raw = 'data' in ctx.callbackQuery ? String(ctx.callbackQuery.data ?? '') : ''
+      const match = raw.match(/^czi:([ar]):([A-Za-z0-9_-]{22})$/u)
+      const ticket = match ? await resolveCoachIndividualTicket(match[2]) : null
+      if (!coach || !ticket || ticket.coachUserId !== coach.id) return ctx.answerCbQuery('Недоступно')
+      if (match?.[1] === 'r') {
+        await rejectZoomCommerceRequest(ticket.requestId, coach.expertId ?? '')
+        await ctx.editMessageReplyMarkup({ inline_keyboard: [] }).catch(() => undefined)
+        return ctx.answerCbQuery('Запит відхилено')
+      }
+      const approval = await approveZoomCommerceRequest(ticket.requestId, coach.expertId ?? '')
+      if (approval.request.kind !== 'INDIVIDUAL' || !approval.request.zoomSessionId || !approval.checkoutUrl) {
+        return ctx.answerCbQuery('Запит уже оброблено')
+      }
+      await notifyAssignedPrivateSession({
+        commerceRequestId: approval.request.id,
+        sessionId: approval.request.zoomSessionId,
+        userId: approval.request.requesterUserId,
+        checkoutUrl: approval.checkoutUrl,
+        origin: 'user_approved',
+      })
+      await ctx.editMessageReplyMarkup({ inline_keyboard: [] }).catch(() => undefined)
+      return ctx.answerCbQuery('Сесію підтверджено')
+    })
+  )
+  telegramBot.action(
+    /^coach:payrem:([A-Za-z0-9_-]+)$/,
+    withCoachRuntimeProtection('action:coach:payrem', async (ctx) => {
+      if (!await checkCoachAccess(ctx)) return ctx.answerCbQuery('Немає доступу')
+      const telegramUserId = String(ctx.from?.id ?? '').trim()
+      const coach = telegramUserId ? await resolveCoachAccessProfileByTelegramId(telegramUserId) : null
+      if (!coach?.expertId) return ctx.answerCbQuery('Коуча не знайдено')
+      const requestId = String(ctx.match?.[1] ?? '').trim()
+      const result = await sendCoachRequestedPaymentReminder({ requestId, expertId: coach.expertId })
+      return ctx.answerCbQuery({
+        sent: 'Нагадування доставлено',
+        already_sent: 'Нагадування вже доставлено',
+        unavailable: 'Оплата або слот уже неактивні',
+        unknown: 'Результат доставки невідомий — не повторюй дію',
+      }[result])
+    }),
   )
   telegramBot.action(
     /^coach:zoom:commerce:(approve|reject):(.+)$/,

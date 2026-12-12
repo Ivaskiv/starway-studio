@@ -13,6 +13,7 @@ import {
   sendTelegramDocument,
   sendTelegramMessage,
   sendTelegramPhoto,
+  sendTelegramVideo,
   sendTelegramVoice,
 } from '@/lib/telegram/messageFormatter.js'
 import { resolveAbTestFollowupCopy } from '@/products/ab-system/content/abTest.followups.js'
@@ -404,7 +405,7 @@ describe('messageFormatter', () => {
     const sendPhoto = vi.fn()
       .mockRejectedValueOnce(new Error('400 Bad Request: failed to get HTTP URL content'))
       .mockResolvedValueOnce({ message_id: 4 })
-    const fetchMock = vi.fn(async () => new Response(new Uint8Array([137, 80, 78, 71])))
+    const fetchMock = vi.fn(async () => new Response(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])))
     vi.stubGlobal('fetch', fetchMock)
 
     await sendTelegramPhoto(
@@ -421,6 +422,28 @@ describe('messageFormatter', () => {
       filename: 'focus-review-choice.png',
     })
     vi.unstubAllGlobals()
+  })
+
+  it('does not upload a successful HTML fallback response as a photo', async () => {
+    const sendPhoto = vi.fn().mockRejectedValueOnce(new Error('400 Bad Request: failed to get HTTP URL content'))
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<!doctype html><html></html>', { headers: { 'content-type': 'text/html' } })))
+    try {
+      await expect(sendTelegramPhoto({ sendMessage: vi.fn(), sendPhoto }, '42', 'https://api.starway.test/deliverables/focus-review-state.png')).rejects.toThrow('telegram_media_invalid_response')
+      expect(sendPhoto).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('does not upload HTML disguised as an MP4', async () => {
+    const sendVideo = vi.fn().mockRejectedValueOnce(new Error('400 Bad Request: failed to get HTTP URL content'))
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>fallback</html>', { headers: { 'content-type': 'video/mp4' } })))
+    try {
+      await expect(sendTelegramVideo({ sendMessage: vi.fn(), sendVideo }, '42', 'https://api.starway.test/deliverables/focus-presentation.mp4')).rejects.toThrow('telegram_media_invalid_response')
+      expect(sendVideo).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('formats audio captions through the canonical formatter', async () => {

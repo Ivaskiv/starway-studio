@@ -833,6 +833,7 @@ async function syncZoomBooking(params: {
   userId: string
   snapshot: ZoomSnapshot
   current: Awaited<ReturnType<typeof getUpcomingZoomBookingView>>
+  mode: SyncMode
 }): Promise<'noop' | 'booked' | 'unbooked' | 'rebooked'> {
   const targetSession = await resolveTargetZoomSession(params.snapshot)
   const currentBookedSessionId = params.current?.isMyBooking ? params.current.id : null
@@ -843,11 +844,17 @@ async function syncZoomBooking(params: {
     }
 
     if (currentBookedSessionId && currentBookedSessionId !== targetSession.id) {
+      if (!isApplyMode(params.mode)) {
+        return 'rebooked'
+      }
       await unbookSlot(currentBookedSessionId, params.userId)
       await registerAttendee(params.userId, targetSession.id)
       return 'rebooked'
     }
 
+    if (!isApplyMode(params.mode)) {
+      return 'booked'
+    }
     await registerAttendee(params.userId, targetSession.id)
     return 'booked'
   }
@@ -856,6 +863,9 @@ async function syncZoomBooking(params: {
     return 'noop'
   }
 
+  if (!isApplyMode(params.mode)) {
+    return 'unbooked'
+  }
   await unbookSlot(currentBookedSessionId, params.userId)
   return 'unbooked'
 }
@@ -924,6 +934,7 @@ export async function syncUserTestState(input: {
         userId,
         snapshot: input.snapshot.zoom,
         current: beforeZoom,
+        mode,
       })
     : 'noop'
 

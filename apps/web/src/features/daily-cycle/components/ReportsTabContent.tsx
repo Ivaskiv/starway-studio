@@ -317,7 +317,7 @@ export default function ReportsTabContent() {
         <PdfPreviewPanel
           pdfPreviewUrl={pdfPreviewUrl}
           pdfPreviewTitle={pdfPreviewTitle}
-          onClose={() => setPdfPreviewUrl(null)}
+          onClose={() => { if (pdfUrlRef.current) URL.revokeObjectURL(pdfUrlRef.current); pdfUrlRef.current = null; setPdfPreviewUrl(null) }}
         />
       ) : null}
 

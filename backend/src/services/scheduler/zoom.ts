@@ -16,6 +16,10 @@ import {
   getCoachReminderUserIds,
 } from '../../modules/zoom/notifications/zoom.reminders.service.js'
 import { buildZoomCalendarUrl } from '../../modules/zoom/urls.js'
+import { isGroupPracticeRequest, selectCanonicalMondayGroupPracticeSessions } from '../../modules/zoom/shared/zoom.session-selection.js'
+import { notificationJobService } from '../notifications/services/NotificationJobService.js'
+import { NotificationEvent } from '../notifications/NotificationEvent.js'
+import { isNotificationRoleAllowed } from '../notifications/domain/notificationRoleRules.js'
 import { AB_TEST_LIFECYCLE_REMINDERS,type LifecycleReminderKey } from '../../products/ab-system/content/abTest.followups.js'
 import {
   endOfDay,
@@ -127,6 +131,100 @@ function resolveZoomSessionEndAt(scheduledAt: Date, requests: unknown): Date {
       : 60
 
   return new Date(scheduledAt.getTime() + durationMinutes * 60 * 1000)
+}
+
+/** Last Sunday whose 21:00 Prague boundary has passed, including restart recovery. */
+export function mostRecentPragueReminderWeek(now: Date): string {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Prague', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', hourCycle: 'h23',
+  }).formatToParts(now).map((part) => [part.type, part.value]))
+  const date = new Date(Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day)))
+  let daysBack = date.getUTCDay()
+  if (daysBack === 0 && Number(parts.hour) < 21) daysBack = 7
+  date.setUTCDate(date.getUTCDate() - daysBack)
+  return date.toISOString().slice(0, 10)
+}
+
+type GroupReportCandidate = {
+  id: string; expertId: string | null; type: string; status: string;
+  requests: unknown; postSessionReport: unknown; scheduledAt: Date
+}
+
+export function selectUnfinishedGroupReports<T extends GroupReportCandidate>(sessions: T[], now: Date): T[] {
+  const practices = sessions.filter((session) => session.type === 'GROUP' && isGroupPracticeRequest(session.requests))
+  return selectCanonicalMondayGroupPracticeSessions(practices).filter((session) => {
+    const report = session.postSessionReport && typeof session.postSessionReport === 'object' && !Array.isArray(session.postSessionReport)
+      ? session.postSessionReport as Record<string, unknown> : null
+    return session.status === 'SCHEDULED' && !report?.completedAt && resolveZoomSessionEndAt(session.scheduledAt, session.requests) <= now
+  })
+}
+
+export async function scanUnfinishedGroupReports(now = new Date()): Promise<void> {
+  if (!await notificationJobService.isQueueAvailable()) throw new Error('notification_job_table_missing')
+  const week = mostRecentPragueReminderWeek(now)
+  // At 21:00 UTC Prague is 22:00 or 23:00, even on a DST transition day.
+  const utcCandidate = new Date(`${week}T21:00:00.000Z`)
+  const pragueHour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Prague', hour: '2-digit', hourCycle: 'h23' }).format(utcCandidate))
+  const dueAt = new Date(utcCandidate.getTime() - (pragueHour - 21) * 60 * 60 * 1000)
+  const sessions = await prisma.zoomSession.findMany({ where: { type: 'GROUP', scheduledAt: { lte: dueAt } } })
+  for (const session of selectUnfinishedGroupReports(sessions, dueAt)) {
+    if (!session.expertId) {
+      const key = `weekly-group-report:ops:${session.id}:${week}`
+      await notificationJobService.enqueueOnce(NotificationType.AI_REMINDER, {
+        event: 'OPS_OWNERLESS_GROUP_REPORT',
+        payload: { sessionId: session.id, week, idempotencyKey: key },
+      }, now, key)
+      continue
+    }
+    const coaches = await prisma.user.findMany({ where: { expertId: session.expertId, deletedAt: null, role: { in: ['EXPERT', 'SUPERADMIN'] } }, select: { id: true } })
+    if (!coaches.length) {
+      await sendOpsTelegramMessage(`Незавершена групова практика: sessionId ${session.id}, expertId ${session.expertId}. Обліковий запис коуча не знайдено.`)
+      continue
+    }
+    for (const coach of coaches) {
+      const key = `weekly-group-report:${coach.id}:${session.id}:${week}`
+      await notificationJobService.enqueueOnce(NotificationType.AI_REMINDER, {
+        event: NotificationEvent.COACH_GROUP_REPORT_REMINDER, userId: coach.id,
+        payload: { sessionId: session.id, expertId: session.expertId, week, idempotencyKey: key },
+      }, now, key)
+    }
+  }
+}
+
+export async function deliverOwnerlessGroupReport(sessionId: string): Promise<void> {
+  const session = await prisma.zoomSession.findUnique({ where: { id: sessionId } })
+  if (!session || session.expertId || !selectUnfinishedGroupReports([session], new Date()).length) return
+  const sent = await sendOpsTelegramMessage(`Незавершена групова практика без коуча: sessionId ${session.id}. Призначте власника та перевірте звіт.`)
+  if (!sent) throw new Error('ownerless_group_report_ops_delivery_failed')
+}
+
+export async function deliverUnfinishedGroupReport(input: { sessionId: string; expertId: string; coachId: string }): Promise<void> {
+  const session = await prisma.zoomSession.findUnique({ where: { id: input.sessionId }, include: { attendees: { select: { id: true } } } })
+  if (!session || session.expertId !== input.expertId || !selectUnfinishedGroupReports([session], new Date()).length) return
+  const nearby = await prisma.zoomSession.findMany({ where: { expertId: input.expertId, type: 'GROUP', scheduledAt: {
+    gte: new Date(session.scheduledAt.getTime() - 36 * 60 * 60 * 1000),
+    lte: new Date(session.scheduledAt.getTime() + 36 * 60 * 60 * 1000),
+  } } })
+  if (!selectCanonicalMondayGroupPracticeSessions(nearby.filter((candidate) => isGroupPracticeRequest(candidate.requests))).some((candidate) => candidate.id === session.id)) return
+  const coach = await prisma.user.findFirst({ where: { id: input.coachId, expertId: input.expertId, deletedAt: null, role: { in: ['EXPERT', 'SUPERADMIN'] } }, select: { id: true, role: true, activeRole: true } })
+  if (!coach || !isNotificationRoleAllowed(NotificationEvent.COACH_GROUP_REPORT_REMINDER, coach.role, coach.activeRole)) return
+  const report = session.postSessionReport && typeof session.postSessionReport === 'object' && !Array.isArray(session.postSessionReport)
+    ? session.postSessionReport as Record<string, unknown> : {}
+  const count = typeof report.actualAttendeeCount === 'number' ? String(report.actualAttendeeCount) : 'НЕ ПІДТВЕРДЖЕНО'
+  const makeUrl = (completion: 'manual' | 'auto') => {
+    const url = new URL(buildZoomCalendarUrl({ zoomRole: 'coach', sessionId: session.id }))
+    url.searchParams.set('scheduledAt', session.scheduledAt.toISOString())
+    url.searchParams.set('completion', completion)
+    return url.toString()
+  }
+  const date = new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', dateStyle: 'medium', timeStyle: 'short' }).format(session.scheduledAt)
+  const message = ['Незавершений звіт групової практики', '', `${date} (Київ)`, escapeHtml(session.topic), `Записано: ${session.attendees.length}`, `Присутність: ${count}`].join('\n')
+  const results = await sendCoachZoomSummary(input.expertId, message, { targetUserIds: [input.coachId], replyMarkup: { inline_keyboard: [
+    [{ text: 'ЗАВЕРШИТИ ВРУЧНУ', web_app: { url: makeUrl('manual') } }],
+    [{ text: 'ЗАПОВНИТИ АВТОМАТИЧНО', web_app: { url: makeUrl('auto') } }],
+  ] } })
+  if (!results.some((result) => result.userId === input.coachId && result.sent)) throw new Error('coach_group_report_delivery_failed')
 }
 
 type BookingQuestionEventPayload = {
@@ -316,19 +414,7 @@ export async function scanZoomCoachSummary(): Promise<void> {
       },
     })
 
-    const pendingCoachIds = new Set<string>()
-    for (const coach of coachRecipients) {
-      const alreadySent = await wasZoomReminderSentRecently(
-        coach.id,
-        session.id,
-        'ZOOM_COACH_SUMMARY_60M',
-      )
-      if (!alreadySent) {
-        pendingCoachIds.add(coach.id)
-      }
-    }
-
-    if (pendingCoachIds.size === 0) continue
+    if (coachRecipients.length === 0) continue
 
     const questionEvents = await prisma.event.findMany({
       where: {
@@ -355,37 +441,69 @@ export async function scanZoomCoachSummary(): Promise<void> {
       topProblems,
       hasQuestions: questionTexts.length > 0,
     })
-    const sendResults = await sendCoachZoomSummary(session.expertId, summaryMessage, {
-      targetUserIds: [...pendingCoachIds],
-      replyMarkup: {
-        inline_keyboard: [[
-          { text: 'Відкрити календар', web_app: { url: buildZoomCalendarUrl() } },
-        ]],
-      },
-    })
+    for (const coach of coachRecipients) {
+      const claim = await prisma.$transaction(async (tx) => {
+        const claimKey = `zoom-coach-summary:${session.id}:${coach.id}:ZOOM_COACH_SUMMARY_60M`
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${claimKey}))::text AS locked`
 
-    for (const result of sendResults) {
-      if (!pendingCoachIds.has(result.userId)) continue
-
-      await prisma.notification.create({
-        data: {
-          expertId: session.expertId,
-          userId: result.userId,
-          channel: NotificationChannel.TELEGRAM,
-          type: NotificationType.AI_REMINDER,
-          templateKey: 'ZOOM_COACH_SUMMARY_60M',
-          title: 'Pre-Zoom Coach Summary',
-          body: `Session ${session.id}`,
-          status: result.sent ? NotificationStatus.SENT : NotificationStatus.FAILED,
-          sentAt: result.sent ? new Date() : undefined,
-          failureReason: result.sent ? undefined : 'coach_chat_not_found',
-          data: {
-            sessionId: session.id,
-            scheduledAt: session.scheduledAt.toISOString(),
-            participantsCount: session.attendees.length,
-            questionCount: questionTexts.length,
-            topProblems,
+        const existing = await tx.notification.findFirst({
+          where: {
+            userId: coach.id,
+            type: NotificationType.AI_REMINDER,
+            templateKey: 'ZOOM_COACH_SUMMARY_60M',
+            data: { path: ['sessionId'], equals: session.id },
           },
+          select: { id: true },
+        })
+        if (existing) return null
+
+        return tx.notification.create({
+          data: {
+            expertId: session.expertId,
+            userId: coach.id,
+            channel: NotificationChannel.TELEGRAM,
+            type: NotificationType.AI_REMINDER,
+            templateKey: 'ZOOM_COACH_SUMMARY_60M',
+            title: 'Pre-Zoom Coach Summary',
+            body: `Session ${session.id}`,
+            status: NotificationStatus.PENDING,
+            data: {
+              sessionId: session.id,
+              scheduledAt: session.scheduledAt.toISOString(),
+              participantsCount: session.attendees.length,
+              questionCount: questionTexts.length,
+              topProblems,
+            },
+          },
+          select: { id: true },
+        })
+      })
+
+      if (!claim) continue
+
+      const sendResults = await sendCoachZoomSummary(
+        session.expertId,
+        summaryMessage,
+        {
+          targetUserIds: [coach.id],
+          replyMarkup: {
+            inline_keyboard: [[
+              { text: 'Відкрити календар', web_app: { url: buildZoomCalendarUrl() } },
+            ]],
+          },
+        },
+      )
+
+      const sent = sendResults.some(
+        (result) => result.userId === coach.id && result.sent,
+      )
+
+      await prisma.notification.update({
+        where: { id: claim.id },
+        data: {
+          status: sent ? NotificationStatus.SENT : NotificationStatus.FAILED,
+          sentAt: sent ? new Date() : undefined,
+          failureReason: sent ? undefined : 'coach_chat_not_found',
         },
       })
     }
@@ -586,7 +704,7 @@ export async function scanZoomNoShowRecovery(
         {
           replyMarkup: {
             inline_keyboard: [
-              [{ text: 'Написати причину', callback_data: 'continue_ai_mentor_chat' }],
+              [{ text: 'НАПИСАТИ ПРИЧИНУ', callback_data: `zoom:no_show:reason:${attendee.session.id}` }],
               [{ text: 'Записатись ще раз', web_app: { url: bookingUrl } }],
             ],
           },

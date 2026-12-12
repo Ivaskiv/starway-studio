@@ -44,6 +44,7 @@ export const dailyCycleApi = api.injectEndpoints({
       }),
       invalidatesTags: [
         { type: 'DailyCycle' as const, id: 'ENTRY' },
+        { type: 'DailyCycle' as const, id: 'HISTORY' },
       ],
     }),
 
@@ -55,6 +56,7 @@ export const dailyCycleApi = api.injectEndpoints({
       }),
       invalidatesTags: [
         { type: 'DailyCycle' as const, id: 'ENTRY' },
+        { type: 'DailyCycle' as const, id: 'HISTORY' },
       ],
     }),
 

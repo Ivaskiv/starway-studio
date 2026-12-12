@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mockUserFindUnique = vi.fn()
 const mockGetUserAccessState = vi.fn()
 
-vi.mock('../../../db/client.ts', () => ({
+vi.mock('@/db/client.js', () => ({
   prisma: {
     user: {
       findUnique: (...args: unknown[]) => mockUserFindUnique(...args),
@@ -11,27 +11,30 @@ vi.mock('../../../db/client.ts', () => ({
   },
 }))
 
-vi.mock('../../../lib/cache/index.ts', () => ({
+vi.mock('@/lib/cache/index.js', () => ({
   cacheDel: vi.fn(),
 }))
 
-vi.mock('../../subscriptions/payments/focus-access.ts', () => ({
+vi.mock('@/modules/subscriptions/payments/focus-access.js', () => ({
   getUserAccessState: (...args: unknown[]) => mockGetUserAccessState(...args),
+  canSimulateFocus: vi.fn(() => false),
 }))
 
-vi.mock('../../../lib/funnel/stage.ts', () => ({
+vi.mock('@/lib/funnel/stage.js', () => ({
   mapLifecycleToFunnelStage: vi.fn(() => 'paid'),
 }))
 
-vi.mock('../../integrations/sendpulse/sendpulse.service.ts', () => ({
+vi.mock('@/modules/integrations/sendpulse/sendpulse.service.js', () => ({
   stopLeadMagnet: vi.fn(),
 }))
 
-vi.mock('../../../services/notifications/domain/notificationRoleRules.ts', () => ({
+vi.mock('@/services/notifications/domain/notificationRoleRules.js', () => ({
   isNotificationRoleAllowed: vi.fn(() => true),
 }))
 
-import { resolveUserLifecycle } from '../service.ts'
+vi.mock('@/modules/access/control.service.js', () => ({ getAccessControlState: vi.fn(async () => ({ hasSubscription: false })) }))
+
+import { resolveUserLifecycle } from '@/modules/flow-control/service.js'
 
 describe('resolveUserLifecycle', () => {
   beforeEach(() => {

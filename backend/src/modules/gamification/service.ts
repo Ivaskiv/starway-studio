@@ -248,31 +248,31 @@ export async function getProfile(userId: string): Promise<GamificationProfileVie
   }
 }
 
-export async function applyReward(userId: string, reward: RewardPayload): Promise<GamificationProfileView> {
-  await ensureProfile(userId)
-  const previous = await prisma.gamificationProfile.findUnique({
-    where: { userId },
-    select: { level: true, mindXP: true },
-  })
-
+export async function applyRewardInTransaction(
+  client: Pick<Prisma.TransactionClient, 'gamificationProfile'>,
+  userId: string,
+  reward: RewardPayload,
+) {
+  await client.gamificationProfile.upsert({ where: { userId }, update: {}, create: { userId } })
   const updateData: Prisma.GamificationProfileUpdateInput = {}
   if (reward.bitMind) updateData.bitMind = { increment: reward.bitMind }
   if (reward.xp) updateData.mindXP = { increment: reward.xp }
   if (reward.neuroGems) updateData.neuroGems = { increment: reward.neuroGems }
 
-  const updated = await prisma.gamificationProfile.update({ where: { userId }, data: updateData })
+  const updated = await client.gamificationProfile.update({ where: { userId }, data: updateData })
+  const previousXp = updated.mindXP - (reward.xp || 0)
+  const previousLevel = updated.level
   const level = resolveLevel(updated.mindXP)
   if (updated.level !== level.level) {
-    await prisma.gamificationProfile.update({ where: { userId }, data: { level: level.level } })
+    await client.gamificationProfile.update({ where: { userId }, data: { level: level.level } })
     updated.level = level.level
   }
-  await onXpGained({
-    userId,
-    previousLevel: previous?.level ?? resolveLevel(previous?.mindXP ?? 0).level,
-    nextLevel: updated.level,
-    previousXp: previous?.mindXP ?? 0,
-    nextXp: updated.mindXP,
-  })
+  return { updated, level, event: { userId, previousLevel, nextLevel: updated.level, previousXp, nextXp: updated.mindXP } }
+}
+
+export async function applyReward(userId: string, reward: RewardPayload): Promise<GamificationProfileView> {
+  const { updated, level, event } = await prisma.$transaction(tx => applyRewardInTransaction(tx, userId, reward))
+  await onXpGained(event)
   const xpToNextLevel = getXpToNextLevel(updated.mindXP)
   const streak = await getDailyStreak(userId)
   return {

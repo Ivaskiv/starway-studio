@@ -197,3 +197,4 @@ backend/.env.local
 # Local env backups
 backend/.env.local.bak
 *.env.local.bak
+*.dmg

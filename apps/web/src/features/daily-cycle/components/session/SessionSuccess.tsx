@@ -1,15 +1,14 @@
 import { CheckCircle2, Loader2 } from 'lucide-react'
 
+import { ROUTES } from '@/config/routes'
 import type { DayAnalysis } from '@/features/daily-cycle/types/daily.types'
+import type { MicroTask } from '@/features/microTask/types/types'
 import { Button } from '@/ui'
 
 interface SessionSuccessProps {
   session: 'morning' | 'evening'
-  loadingTasks?: boolean
-  tasksReady?: boolean
-  allowContinueWhileLoading?: boolean
+  tasks?: MicroTask[]
   embedded?: boolean
-  onGoToTasks: () => void
   onFinishDay: () => void
   stage?: 'saved' | 'analysis'
   analysis?: DayAnalysis | null
@@ -29,11 +28,8 @@ const levelTrackClass = {
 
 export function SessionSuccess({
   session,
-  loadingTasks = false,
-  tasksReady = true,
-  allowContinueWhileLoading = false,
+  tasks = [],
   embedded = false,
-  onGoToTasks,
   onFinishDay,
   stage = 'saved',
   analysis,
@@ -46,13 +42,13 @@ export function SessionSuccess({
       ? 'Підсумок дня готовий'
       : 'Вечірню сесію збережено'
   const subtitle = isMorning
-    ? 'Аналізуємо відповіді та формуємо твої завдання.'
+    ? (tasks.length > 0 ? 'Ранкові відповіді збережено.' : 'Опрацьовуємо твої відповіді…')
     : isAnalysisStage
       ? 'Переглянь короткий підсумок і підтвердь завершення дня.'
       : 'Підсумок дня збережено. Можна завершувати цикл.'
 
   const card = (
-    <div className="mx-auto w-full max-w-4xl overflow-hidden rounded-[28px] border border-white/10 bg-[rgba(7,10,21,0.92)] text-center shadow-[0_24px_80px_rgba(0,0,0,0.45)]">
+    <div className="mx-auto w-full min-w-0 max-w-4xl overflow-hidden break-words rounded-[28px] border border-white/10 bg-[rgba(7,10,21,0.92)] text-center shadow-[0_24px_80px_rgba(0,0,0,0.45)]">
       <div className="border-b border-white/10 px-5 py-5">
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-[rgba(var(--accent-rgb),0.24)] bg-[rgba(var(--accent-rgb),0.1)] text-[rgb(var(--accent-soft-rgb))]">
           <CheckCircle2 className="h-6 w-6" />
@@ -64,19 +60,38 @@ export function SessionSuccess({
       {isMorning ? (
         <div className="px-5 py-5">
           <div className="space-y-3">
-            {loadingTasks ? (
+            {tasks.length === 0 ? (
               <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm text-white/70">
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Аналізуємо відповіді та формуємо завдання...
+                Готуємо твої мікрозавдання…
               </div>
-            ) : null}
-            {(tasksReady || allowContinueWhileLoading) ? (
-              <div>
-                <Button onClick={onGoToTasks} size="lg" variant="solid">
-                  {tasksReady ? 'Твої завдання готові →' : 'Перейти до мікрозавдань →'}
-                </Button>
-              </div>
-            ) : null}
+            ) : (
+              <section className="text-left">
+                <h3 className="text-center text-lg font-semibold text-white">Твої мікрозавдання готові</h3>
+                <ol className="mt-4 space-y-3">
+                  {tasks.map((task, index) => (
+                    <li key={task.id} className="rounded-2xl border border-white/10 bg-white/5 p-4 text-white/85">
+                      <p className="font-medium">{index + 1}. {task.title}</p>
+                      {task.description ? <p className="mt-2 text-sm text-white/65">{task.description}</p> : null}
+                    </li>
+                  ))}
+                </ol>
+                <div className="mt-5 flex flex-col items-center gap-3">
+                  <a href={ROUTES.MICROTASKS} className="hero-cta-primary inline-flex items-center justify-center text-center">
+                    ПЕРЕЙТИ ДО ЗАВДАНЬ
+                  </a>
+                  {typeof window !== 'undefined' && typeof (window as typeof window & { Telegram?: { WebApp?: { close?: () => void } } }).Telegram?.WebApp?.close === 'function' ? (
+                    <button
+                      type="button"
+                      className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm font-semibold text-white/75"
+                      onClick={() => (window as typeof window & { Telegram?: { WebApp?: { close?: () => void } } }).Telegram?.WebApp?.close?.()}
+                    >
+                      ПОВЕРНУТИСЯ В TELEGRAM
+                    </button>
+                  ) : null}
+                </div>
+              </section>
+            )}
           </div>
         </div>
       ) : isAnalysisStage && analysis ? (
@@ -87,7 +102,7 @@ export function SessionSuccess({
               ['focus_level', 'Фокус'],
               ['drain_level', 'Злив енергії'],
             ] as const).map(([key, label]) => (
-              <div key={key} className="p-4">
+              <div key={key} className="min-w-0 p-3 sm:p-4">
                 <div className="mb-2 text-[11px] uppercase tracking-[0.2em] text-white/45">{label}</div>
                 <div className="mb-2 h-1 rounded-full bg-white/10">
                   <div className={`h-full rounded-full ${levelTrackClass[analysis[key]]}`} />
@@ -166,7 +181,7 @@ export function SessionSuccess({
   if (embedded) return card
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 px-4 py-6">
+    <div className="fixed inset-0 z-40 flex items-start overflow-y-auto bg-black/70 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))]">
       {card}
     </div>
   )

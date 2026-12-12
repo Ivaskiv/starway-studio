@@ -17,6 +17,9 @@ import {
   generateWheelInsights,
 } from './ai.js'
 import { sendWheelNotification } from './telegram.js'
+import { bot } from '../../lib/telegram.js'
+import { verifyTelegramInitData } from '../auth/telegram.js'
+import { requireTelegramBotConfig } from '../telegram-mentor/runtime/botConfig.js'
 import type { WheelPDFData, WheelScore, WheelNotificationPayload } from './types.js'
 import { AuthenticatedRequest } from '../../types/globalTypes.js'
 import { WHEEL_CONFIG } from './types.js'
@@ -166,6 +169,7 @@ export async function createWheelAssessment(req: AuthenticatedRequest, res: Resp
       scores,
       userContext,
       bypassCooldown,
+      firstFreeOnly: req.accessControl?.hasSubscription === false,
     })
 
     const state = await resolveUserState(userId).catch(() => null)
@@ -195,6 +199,10 @@ export async function createWheelAssessment(req: AuthenticatedRequest, res: Resp
 
   } catch (error: any) {
     const message = error?.message
+
+    if (message === 'wheel_first_free_consumed') {
+      return res.status(403).json({ error: 'forbidden', reason: 'SUBSCRIPTION_REQUIRED', message: 'Щоб відкрити цю частину, потрібно відновити доступ', currentFlow: req.accessControl?.currentFlow ?? null, accessLevel: req.accessControl?.accessLevel ?? 'GUEST' })
+    }
 
     if (message === 'balance_config_not_found') {
       console.error('❌ createWheelAssessment missing balance config', {
@@ -226,6 +234,23 @@ export async function createWheelAssessment(req: AuthenticatedRequest, res: Resp
       payload: payloadSummary
     })
 
+    return res.status(500).json({ error: 'server_error' })
+  }
+}
+
+export async function getWheelEligibilityHandler(req: AuthenticatedRequest, res: Response) {
+  if (!req.user?.id) return res.status(401).json({ error: 'unauthorized' })
+  if (typeof req.accessControl?.hasSubscription !== 'boolean') return res.status(500).json({ error: 'server_error' })
+
+  res.setHeader('Cache-Control', 'no-store')
+  if (req.accessControl.hasSubscription) return res.json({ eligibility: 'paid_access' })
+  try {
+    const existing = await prisma.userBalanceEntry.findFirst({
+      where: { userId: req.user.id },
+      select: { id: true },
+    })
+    return res.json({ eligibility: existing ? 'subscription_required' : 'first_free_available' })
+  } catch {
     return res.status(500).json({ error: 'server_error' })
   }
 }
@@ -291,7 +316,7 @@ export async function getLatestWheelHandler(req: AuthenticatedRequest, res: Resp
     return res.json({ success: true, wheel: wheel ?? null })
   } catch (error) {
     console.error('❌ getLatestWheel', error)
-    return res.json({ success: true, wheel: null })
+    return res.status(500).json({ error: 'server_error' })
   }
 }
 
@@ -317,15 +342,12 @@ export async function getWheelAnalyticsHandler(req: AuthenticatedRequest, res: R
   }
 }
 
-export async function generateWheelPDFHandler(req: AuthenticatedRequest, res: Response) {
-  try {
-    const userId = req.user!.id
-    const { id } = req.params
+async function buildOwnedWheelPdf(userId: string, id: string) {
     const entry = await prisma.userBalanceEntry.findFirst({
       where: { id, userId },
       include: { user: true },
     })
-    if (!entry) return res.status(404).json({ error: 'Колесо не знайдено' })
+    if (!entry) return null
 
     const scores = scoresFromMap(entry.scores)
     const weakest = findWeakest(scores)
@@ -341,7 +363,15 @@ export async function generateWheelPDFHandler(req: AuthenticatedRequest, res: Re
       createdAt: entry.createdAt.toISOString(),
     }
 
-    const buffer = await createWheelPDF(pdfData)
+    return createWheelPDF(pdfData)
+}
+
+export async function generateWheelPDFHandler(req: AuthenticatedRequest, res: Response) {
+  try {
+    const userId = req.user!.id
+    const { id } = req.params
+    const buffer = await buildOwnedWheelPdf(userId, id)
+    if (!buffer) return res.status(404).json({ error: 'Колесо не знайдено' })
     const state = await resolveUserState(userId).catch(() => null)
     await trackEvent({
       userId,
@@ -358,6 +388,31 @@ export async function generateWheelPDFHandler(req: AuthenticatedRequest, res: Re
   } catch (error) {
     console.error('❌ generateWheelPDF', error)
     return res.status(500).json({ error: 'server_error' })
+  }
+}
+
+export async function sendWheelPdfToTelegramHandler(req: AuthenticatedRequest, res: Response) {
+  try {
+    const initData = String(req.headers['x-telegram-init-data'] ?? '')
+    const botToken = requireTelegramBotConfig('wheel pdf delivery').token
+    let telegramUser: ReturnType<typeof verifyTelegramInitData>
+    try {
+      telegramUser = verifyTelegramInitData(initData, botToken)
+    } catch {
+      return res.status(401).json({ error: 'invalid_telegram_session' })
+    }
+    const userId = req.user!.id
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { telegramUserId: true, telegramChatId: true } })
+    if (!user || user.telegramUserId !== telegramUser.id || user.telegramChatId !== telegramUser.id) return res.status(403).json({ error: 'telegram_identity_unverified' })
+    const link = await prisma.telegramLink.findFirst({ where: { userId, chatId: telegramUser.id, isActive: true }, select: { id: true } })
+    if (!link) return res.status(403).json({ error: 'telegram_identity_unverified' })
+    const buffer = await buildOwnedWheelPdf(userId, req.params.id)
+    if (!buffer) return res.status(404).json({ error: 'not_found' })
+    const message = await bot.telegram.sendDocument(telegramUser.id, { source: buffer, filename: 'wheel-report.pdf' } as never)
+    const username = message.from?.is_bot && /^[A-Za-z0-9_]{5,32}$/.test(message.from.username ?? '') ? message.from.username : undefined
+    return res.json({ success: true, ...(username ? { botUsername: username } : {}) })
+  } catch {
+    return res.status(502).json({ error: 'telegram_delivery_failed' })
   }
 }
 

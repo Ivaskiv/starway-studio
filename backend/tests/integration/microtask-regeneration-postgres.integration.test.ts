@@ -7,11 +7,6 @@ vi.mock('@/modules/microTask/ai.js', () => ({
   generateTasksWithAi: ai.generate,
 }))
 vi.mock('@/services/notifications/NotificationService.js', () => ({ notificationService: { sendNewMicroTasks: vi.fn() } }))
-// Use a direct Prisma connection only for the guarded, isolated PostgreSQL harness.
-vi.mock('@/db/client.js', async () => {
-  const { PrismaClient } = await import('@starway/db/prisma-client')
-  return { prisma: new PrismaClient({ datasources: { db: { url: process.env.DATABASE_URL } } }) }
-})
 import { prisma } from '@/db/client.js'
 import { generateMicroTasksFromEntry } from '@/modules/microTask/repository.js'
 import { createResponse } from '@/modules/microTask/responses.js'

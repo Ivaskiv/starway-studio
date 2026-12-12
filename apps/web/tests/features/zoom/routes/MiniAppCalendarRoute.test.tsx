@@ -55,8 +55,8 @@ vi.mock('@/features/auth/hooks/useSystemState', () => ({
 }))
 
 vi.mock('@/features/zoom/CoachZoomPanel', () => ({
-  CoachZoomPanel: ({ expertId, requestId }: { expertId: string | null; requestId?: string | null }) =>
-    createElement('section', undefined, `COACH_ZOOM_PANEL:${expertId ?? 'null'}:${requestId ?? 'none'}`),
+  CoachZoomPanel: ({ expertId, requestId, targetSessionId, targetScheduledAt, targetCompletionMode }: { expertId: string | null; requestId?: string | null; targetSessionId?: string | null; targetScheduledAt?: string | null; targetCompletionMode?: string | null }) =>
+    createElement('section', undefined, `COACH_ZOOM_PANEL:${expertId ?? 'null'}:${requestId ?? 'none'}:${targetSessionId ?? 'none'}:${targetScheduledAt ?? 'none'}:${targetCompletionMode ?? 'none'}`),
 }))
 
 vi.mock('@/features/zoom/UserZoomPanel', () => ({
@@ -213,7 +213,27 @@ describe('MiniAppCalendarRoute', () => {
       '/miniapp/zoom-calendar?zoomRole=coach&requestId=request-42',
     )
 
-    expect(markup).toContain('COACH_ZOOM_PANEL:expert-1:request-42')
+    expect(markup).toContain('COACH_ZOOM_PANEL:expert-1:request-42:none:none')
+  })
+
+  it('passes the canonical attention target identity into the authenticated Coach calendar', async () => {
+    routeState.auth.user = {
+      id: 'expert-user', role: 'EXPERT', activeRole: 'EXPERT', expertId: 'expert-1',
+    }
+    routeState.auth.role = 'EXPERT'
+
+    const markup = await renderMiniAppCalendarRoute(
+      '/miniapp/zoom-calendar?zoomRole=coach&sessionId=session-42&scheduledAt=2026-10-19T17%3A00%3A00.000Z',
+    )
+
+    expect(markup).toContain('COACH_ZOOM_PANEL:expert-1:none:session-42:2026-10-19T17:00:00.000Z')
+  })
+
+  it.each(['manual', 'auto'])('passes the %s completion intent only to the authenticated coach panel', async (mode) => {
+    routeState.auth.user = { id: 'expert-user', role: 'EXPERT', activeRole: 'EXPERT', expertId: 'expert-1' }
+    routeState.auth.role = 'EXPERT'
+    const markup = await renderMiniAppCalendarRoute(`/miniapp/zoom-calendar?zoomRole=coach&sessionId=session-42&scheduledAt=2026-10-19T17%3A00%3A00.000Z&completion=${mode}`)
+    expect(markup).toContain(`session-42:2026-10-19T17:00:00.000Z:${mode}`)
   })
 
   it('keeps every Coach nav item on a concrete calendar section route', () => {
@@ -242,7 +262,9 @@ describe('MiniAppCalendarRoute', () => {
     expect(layoutSource).toContain("const COACH_ZOOM_ROUTE = '/miniapp/zoom-calendar?zoomRole=coach'")
     expect(layoutSource).toContain("return withZoomRole(route, 'user')")
     expect(userHomeSource).toContain("navigate('/miniapp/zoom-calendar?zoomRole=user')")
-    expect(accessActionSource).toContain("targetPath: '/miniapp/zoom-calendar?zoomRole=user&payment=success'")
+    // The payment owner returns Telegram-origin checkouts to Telegram rather
+    // than redirecting to the old web-only targetPath.
+    expect(accessActionSource).toContain("source: 'telegram'")
     expect(routeSource).toContain("'#participants': 'participants'")
     expect(routeSource).toContain("'#battle': 'battle'")
     expect(routeSource).toContain("'#analytics': 'analytics'")

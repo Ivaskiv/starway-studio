@@ -72,6 +72,15 @@ async function sendTelegramMedia(
     }
 
     const bytes = Buffer.from(await response.arrayBuffer())
+    const contentType = response.headers.get('content-type')?.toLowerCase() ?? ''
+    const prefix = bytes.subarray(0, 256).toString('utf8').trimStart().toLowerCase()
+    const path = new URL(asset).pathname.toLowerCase()
+    const isHtml = contentType.includes('text/html') || prefix.startsWith('<!doctype html') || prefix.startsWith('<html')
+    const isPng = bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+    const isMp4 = bytes.length >= 12 && bytes.subarray(4, 8).toString('ascii') === 'ftyp'
+    if (isHtml || (path.startsWith('/deliverables/') && ((method === 'sendPhoto' && path.endsWith('.png') && !isPng) || (method === 'sendVideo' && path.endsWith('.mp4') && !isMp4)))) {
+      throw new Error('telegram_media_invalid_response')
+    }
     const fileNameFromUrl = (() => {
       try {
         const pathname = new URL(asset).pathname

@@ -1,56 +1,45 @@
-import { useSendAssistantMessageMutation } from "@/features/assistant/services/assistant.api"
-import type { ChatMessage } from "@/features/modules/types/modules.types"
-import { Button, Textarea } from "@/ui"
-import { useState } from "react"
+import { useSendCoachQuestionMutation } from '@/features/web-map/services/web-map.api'
+import type { ChatMessage } from '@/features/modules/types/modules.types'
+import { Button, Textarea } from '@/ui'
+import { useRef, useState } from 'react'
 
-type CoachTabProps = {
-  initialMessages?: ChatMessage[]
-}
+type CoachTabProps = { initialMessages?: ChatMessage[] }
 
-export function CoachTab({ initialMessages = [] }: CoachTabProps) {
-  const [messages, setMessages] = useState<ChatMessage[]>(initialMessages)
+export function CoachTab(_props: CoachTabProps) {
   const [input, setInput] = useState('')
-  const [send, { isLoading }] = useSendAssistantMessageMutation()
+  const [aiConsent, setAiConsent] = useState(false)
+  const [status, setStatus] = useState<'idle' | 'sent' | 'error' | 'unavailable'>('idle')
+  const pending = useRef(false)
+  const [send, { isLoading }] = useSendCoachQuestionMutation()
 
   const handleSend = async () => {
-    if (!input.trim()) return
-
-    const createdAt = new Date().toISOString()
-    const userMsg: ChatMessage = {
-      id: Date.now().toString(),
-      role: 'user',
-      content: input,
-      createdAt,
+    const message = input.trim()
+    if (!message || message.length > 2000 || pending.current) return
+    pending.current = true
+    setStatus('idle')
+    try {
+      await send({ message, aiConsent }).unwrap()
+      setInput('')
+      setAiConsent(false)
+      setStatus('sent')
+    } catch (error) {
+      const data = error && typeof error === 'object' && 'data' in error ? error.data : null
+      setStatus(data && typeof data === 'object' && 'error' in data && data.error === 'coach_unavailable' ? 'unavailable' : 'error')
+    } finally {
+      pending.current = false
     }
-    setMessages(p => [...p, userMsg])
-    setInput('')
-
-    const res = await send({ message: input }).unwrap()
-    const assistantContent =
-      res && typeof res === 'object' && 'message' in res && typeof res.message === 'string'
-        ? res.message
-        : ''
-
-    setMessages(p => [
-      ...p,
-      {
-        id: `${Date.now()}-assistant`,
-        role: 'assistant',
-        content: assistantContent,
-        createdAt: new Date().toISOString(),
-      },
-    ])
   }
 
   return (
     <div>
-      {messages.map(m => <div key={m.id}>{m.content}</div>)}
-
-      <Textarea value={input} onChange={e => setInput(e.target.value)} />
-
-      <Button onClick={handleSend} loading={isLoading}>
-        Send
+      <Textarea aria-label="Повідомлення коучу" value={input} maxLength={2000} onChange={e => { setInput(e.target.value); setStatus('idle') }} />
+      <label><input type="checkbox" checked={aiConsent} onChange={e => setAiConsent(e.target.checked)} /> Дозволяю використати моє запитання для підготовки AI-чернетки відповіді коучу.</label>
+      <Button onClick={handleSend} loading={isLoading} disabled={isLoading || !input.trim()}>
+        {isLoading ? 'НАДСИЛАННЯ…' : 'НАДІСЛАТИ'}
       </Button>
+      {status === 'sent' && <p role="status">Твоє повідомлення надіслано коучу.</p>}
+      {status === 'unavailable' && <p role="alert">Коуч зараз недоступний. Звернись до підтримки, щоб перевірити зв’язок із коучем.</p>}
+      {status === 'error' && <p role="alert">Не вдалося надіслати повідомлення коучу. Спробуй ще раз.</p>}
     </div>
   )
 }

@@ -1,5 +1,8 @@
 import toast from 'react-hot-toast'
+import { useRef } from 'react'
 import type { NavigateFunction } from 'react-router-dom'
+
+import { ROUTES } from '@/config/routes'
 
 import type { DailyQuestion } from './dailyCycleFlow.types'
 import { clearDraft } from './dailyCycleFlow.utils'
@@ -9,7 +12,7 @@ type SubmitDailyCycle = (payload: {
   answers: Record<string, string>
   date: string
   finalize?: boolean
-}) => { unwrap: () => Promise<{ id: string }> }
+}) => { unwrap: () => Promise<{ id: string; status?: string }> }
 
 type SaveSessionAnswer = (payload: {
   entryId: string
@@ -18,7 +21,7 @@ type SaveSessionAnswer = (payload: {
   answer: string
   date: string
   lastQuestionIndex: number
-}) => { unwrap: () => Promise<unknown> }
+}) => { unwrap: () => Promise<{ id: string }> }
 
 type SaveMorningAnswer = (payload: {
   date: string
@@ -65,6 +68,7 @@ type UseDailyCycleFlowActionsParams = {
   refetchDailyHistory: () => Promise<unknown> | unknown
   refetchMicroTasks: () => Promise<unknown> | unknown
   onComplete?: () => void
+  onEveningConfirmed?: () => void
   onOpenMicroTasks?: (dateKey?: string) => void
   navigate: NavigateFunction
   setValidationMessage: (value: string | null) => void
@@ -103,6 +107,7 @@ export function useDailyCycleFlowActions({
   refetchDailyHistory,
   refetchMicroTasks,
   onComplete,
+  onEveningConfirmed,
   onOpenMicroTasks,
   navigate,
   setValidationMessage,
@@ -112,6 +117,9 @@ export function useDailyCycleFlowActions({
   setSubmitted,
   setStep,
 }: UseDailyCycleFlowActionsParams) {
+  const finalizingEveningRef = useRef({ dateKey, active: false })
+  const nextInFlightRef = useRef(false)
+  const newEntryRef = useRef<{ key: string; id: string } | null>(null)
   const submitDate = `${dateKey}T12:00:00.000Z`
   const effectiveAnswers = Object.keys(answers).length > 0 ? answers : (sessionAnswersFromContent ?? {})
 
@@ -168,54 +176,73 @@ export function useDailyCycleFlowActions({
 
     setValidationMessage(null)
 
-    if (sessionEntryId) {
-      try {
-        await saveSessionAnswer({
-          entryId: sessionEntryId,
-          session,
-          questionId: currentQuestionId,
-          answer: currentQuestionAnswer.trim(),
-          date: submitDate,
-          lastQuestionIndex: Math.min(step + 1, questions.length - 1),
-        }).unwrap()
-      } catch (error) {
-        console.warn('[DailyCycle] step autosave failed', { session, dateKey, step, error })
-      }
-    }
-
-    const isLastStep = step === questions.length - 1
-    if (!isLastStep) {
-      setStep(current => current + 1)
-      return
-    }
-
-    setIsSubmitting(true)
+    if (nextInFlightRef.current) return
+    nextInFlightRef.current = true
     try {
-      const saved = await submitDailyCycle({
-        session,
-        answers: effectiveAnswers,
-        date: submitDate,
-        finalize: session === 'morning',
-      }).unwrap()
-      setSubmittedEntryId(saved.id)
-
-      clearDraft(userId, session, dateKey)
-      if (hasAccess && !recoveryMode) {
-        await refetchTodayEntry()
+      {
+        try {
+          const entryKey = `${userId}:${dateKey}`
+          if (!sessionEntryId && newEntryRef.current?.key !== entryKey) {
+            newEntryRef.current = { key: entryKey, id: crypto.randomUUID() }
+          }
+          const saved = await saveSessionAnswer({
+            entryId: sessionEntryId ?? newEntryRef.current!.id,
+            session,
+            questionId: currentQuestionId,
+            answer: currentQuestionAnswer.trim(),
+            date: submitDate,
+            lastQuestionIndex: Math.min(step + 1, questions.length - 1),
+          }).unwrap()
+          if (!sessionEntryId) newEntryRef.current = { key: entryKey, id: saved.id }
+        } catch (error) {
+          console.warn('[DailyCycle] step autosave failed', { session, dateKey, step, error })
+          setValidationMessage('Не вдалося зберегти відповіді. Спробуйте ще раз.')
+          return
+        }
       }
 
-      if (session === 'evening') {
-        setEveningAnalysisPending(true)
-        setSubmitted(true)
+      const isLastStep = step === questions.length - 1
+      if (!isLastStep) {
+        setStep(current => current + 1)
         return
       }
 
-      void refetchMicroTasks()
-      setSubmitted(true)
-    } catch (error) {
-      console.error('[DailyCycle] submit failed:', error)
+      setIsSubmitting(true)
+      try {
+        const saved = await submitDailyCycle({
+          session,
+          answers: effectiveAnswers,
+          date: submitDate,
+          finalize: session === 'morning',
+        }).unwrap()
+        setSubmittedEntryId(saved.id)
+
+        if (session === 'evening') {
+          setEveningAnalysisPending(true)
+          setSubmitted(true)
+          if (hasAccess && !recoveryMode) {
+            void Promise.resolve().then(() => refetchTodayEntry()).catch(error => {
+              console.warn('[DailyCycle] refresh after evening save failed', error)
+            })
+          }
+          return
+        }
+
+        clearDraft(userId, session, dateKey)
+        if (hasAccess && !recoveryMode) {
+          await refetchTodayEntry()
+        }
+
+        void refetchMicroTasks()
+        setSubmitted(true)
+      } catch (error) {
+        console.error('[DailyCycle] submit failed:', error)
+        setValidationMessage('Не вдалося зберегти відповіді. Спробуйте ще раз.')
+      } finally {
+        setIsSubmitting(false)
+      }
     } finally {
-      setIsSubmitting(false)
+      nextInFlightRef.current = false
     }
   }
 
@@ -258,30 +285,38 @@ export function useDailyCycleFlowActions({
   }
 
   const handleGoToTasks = () => {
-    if (embedded) {
-      onOpenMicroTasks?.(dateKey)
+    if (embedded && onOpenMicroTasks) {
+      onOpenMicroTasks(dateKey)
       return
     }
-    navigate(`/dashboard/tasks?date=${dateKey}`)
+    navigate(`${ROUTES.TASKS}?date=${dateKey}`)
   }
 
   const handleGoToAllTasks = () => {
-    if (embedded) {
-      onOpenMicroTasks?.()
+    if (embedded && onOpenMicroTasks) {
+      onOpenMicroTasks()
       return
     }
-    navigate('/dashboard/tasks')
+    navigate(ROUTES.TASKS)
   }
 
   const handleFinalizeEvening = async () => {
+    if (finalizingEveningRef.current.dateKey !== dateKey) finalizingEveningRef.current = { dateKey, active: false }
+    if (finalizingEveningRef.current.active) return
+    finalizingEveningRef.current.active = true
+    let finalized = false
     try {
-      await submitDailyCycle({
-      session: 'evening',
-      answers: effectiveAnswers,
-      date: submitDate,
-      finalize: true,
-    }).unwrap()
-      await Promise.all([refetchTodayEntry(), refetchDailyHistory()])
+      const saved = await submitDailyCycle({
+        session: 'evening',
+        answers: effectiveAnswers,
+        date: submitDate,
+        finalize: true,
+      }).unwrap()
+      if (saved.status === 'COMPLETED' || saved.status === 'COMPLETED_LATE') onEveningConfirmed?.()
+      finalized = true
+      await Promise.all([refetchTodayEntry(), refetchDailyHistory()]).catch(error => {
+        console.warn('[DailyCycle] refresh after evening finalization failed', error)
+      })
       setEveningAnalysisPending(false)
       if (embedded) {
         await Promise.resolve(onComplete?.())
@@ -295,6 +330,8 @@ export function useDailyCycleFlowActions({
     } catch (error) {
       console.error('[DailyCycle] finalize evening failed', { session, dateKey, error })
       toast.error('Не вдалося завершити вечір. Спробуйте ще раз.')
+    } finally {
+      if (!finalized) finalizingEveningRef.current.active = false
     }
   }
 

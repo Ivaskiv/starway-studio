@@ -1,5 +1,5 @@
 import type { Context } from 'telegraf'
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { prisma } from '../../../db/client.js'
 import {
   bot,
@@ -14,11 +14,13 @@ import {
   approveRequest,
   rejectRequest,
   getCommerceCheckoutUrl,
+  getExistingIndividualCheckoutUrl,
   resolveIndividualPaymentDeadline,
 } from './zoom.commerce-request.service.js'
 import { buildZoomCalendarUrl } from '../urls.js'
 import { telegramContentRegistry } from '../../telegram-mentor/content/contentRegistry.js'
 import { formatKyivTimeLabel } from '../shared/zoom.time.utils.js'
+import { isProductionRuntime, readCoachBotToken } from '../../telegram-mentor/runtime/botConfig.js'
 
 const dialogueType = 'ZOOM_COMMERCE_DIALOGUE'
 const EXPIRY_DELIVERY_LEASE_MS = 5 * 60 * 1000
@@ -34,7 +36,7 @@ export function commerceActions(requestId: string) {
 
 async function requestContext(requestId: string) {
   return prisma.zoomCommerceRequest.findUnique({ where: { id: requestId }, include: {
-    requester: { select: { firstName: true, lastName: true, telegramChatId: true,
+    requester: { select: { firstName: true, lastName: true, telegramUserName: true, telegramChatId: true,
       telegramLinks: { select: { chatId: true }, take: 1 } } },
     zoomSession: { select: { topic: true, requests: true } },
   } })
@@ -59,6 +61,8 @@ function formatPaymentDeadline(value: Date): string {
 export async function deliverIndividualPaymentReminder(input: {
   requestId: string
   expectedDeadline: string
+  readOnlyCheckout?: boolean
+  onDelivered?: (receipt: { messageId: string | null }) => Promise<void>
 }): Promise<'sent' | 'skipped'> {
   const request = await requestContext(input.requestId)
   if (
@@ -82,30 +86,100 @@ export async function deliverIndividualPaymentReminder(input: {
 
   const chatId = request.requester.telegramChatId ?? request.requester.telegramLinks[0]?.chatId
   const checkoutUrl = chatId
-    ? await getCommerceCheckoutUrl(request.id, request.requesterUserId)
+    ? await (input.readOnlyCheckout ? getExistingIndividualCheckoutUrl : getCommerceCheckoutUrl)(request.id, request.requesterUserId)
     : null
   if (!chatId || !checkoutUrl) return 'skipped'
 
-  const delivered = await sendUserTelegramMessage(
-    String(chatId),
-    [
+  const text = [
       telegramContentRegistry.zoomCommerce.paymentReminderHeading,
       '',
       telegramContentRegistry.zoomCommerce.paymentReminderBody,
       `Резервування діє до ${formatPaymentDeadline(checkout.expiresAt)}.`,
       telegramContentRegistry.zoomCommerce.paymentReminderKeepSlot,
-    ].join('\n'),
-    {
+    ].join('\n')
+  const options = {
       reply_markup: {
         inline_keyboard: [[{
           text: telegramContentRegistry.zoomCommerce.paymentReminderCta,
           url: checkoutUrl,
         }]],
       },
-    },
-  )
+    }
+  const delivered = input.onDelivered
+    ? await sendUserTelegramMessage(String(chatId), text, options, input.onDelivered)
+    : await sendUserTelegramMessage(String(chatId), text, options)
   if (!delivered) throw new Error('COMMERCE_PAYMENT_REMINDER_DELIVERY_FAILED')
   return 'sent'
+}
+
+/** A coach click is one audited business action per commerce request. */
+export async function sendCoachRequestedPaymentReminder(input: {
+  requestId: string
+  expertId: string
+}): Promise<'sent' | 'already_sent' | 'unavailable' | 'unknown'> {
+  const request = await requestContext(input.requestId)
+  if (!request || request.kind !== 'INDIVIDUAL' || request.expertId !== input.expertId
+    || request.status !== 'APPROVED_PENDING_PAYMENT' || !request.checkoutOrderReference
+    || request.scheduledAt <= new Date()) return 'unavailable'
+
+  const checkout = await prisma.checkoutSession.findFirst({
+    where: { orderReference: request.checkoutOrderReference }, orderBy: { createdAt: 'desc' },
+  })
+  if (!checkout || checkout.expiresAt <= new Date() || checkout.invalidatedAt
+    || !['CREATED', 'OPENED'].includes(checkout.status)
+    || !await getExistingIndividualCheckoutUrl(request.id, request.requesterUserId)) return 'unavailable'
+
+  const eventId = `zoom-commerce-coach-payment-reminder:${request.id}`
+  try {
+    await prisma.event.create({ data: {
+      id: eventId, userId: request.requesterUserId, type: 'ZOOM_COMMERCE_COACH_PAYMENT_REMINDER',
+      source: 'coach_callback', state: 'PENDING', payload: { requestId: request.id },
+      deliveries: { create: [{ recipient: 'USER' }] },
+    } })
+  } catch (error) {
+    if (!await prisma.event.findUnique({ where: { id: eventId } })) throw error
+  }
+
+  const leaseToken = randomUUID()
+  const claimed = await prisma.eventDelivery.updateMany({
+    where: { eventId, recipient: 'USER', state: 'PENDING' },
+    data: { state: 'SENDING', leaseToken, leaseExpiresAt: new Date(Date.now() + EXPIRY_DELIVERY_LEASE_MS),
+      attemptStartedAt: new Date(), attemptCount: { increment: 1 } },
+  })
+  if (!claimed.count) {
+    const delivery = (await prisma.eventDelivery.findMany({ where: { eventId } }))[0]
+    return delivery?.state === 'DELIVERED' ? 'already_sent' : 'unknown'
+  }
+
+  try {
+    const result = await deliverIndividualPaymentReminder({
+      requestId: request.id, expectedDeadline: checkout.expiresAt.toISOString(), readOnlyCheckout: true,
+      onDelivered: async ({ messageId }) => {
+        const persisted = await prisma.eventDelivery.updateMany({
+          where: { eventId, recipient: 'USER', state: 'SENDING', leaseToken },
+          data: { state: 'DELIVERED', leaseToken: null, leaseExpiresAt: null,
+            deliveredAt: new Date(), telegramMessageId: messageId, lastError: null },
+        })
+        if (persisted.count !== 1) throw new Error('payment_reminder_receipt_not_persisted')
+      },
+    })
+    if (result === 'skipped') {
+      await prisma.eventDelivery.updateMany({
+        where: { eventId, recipient: 'USER', state: 'SENDING', leaseToken },
+        data: { state: 'SKIPPED', leaseToken: null, leaseExpiresAt: null, lastError: 'checkout_no_longer_active' },
+      })
+    }
+    await reconcileExpiryEventState(eventId)
+    return result === 'sent' ? 'sent' : 'unavailable'
+  } catch (error) {
+    await prisma.eventDelivery.updateMany({
+      where: { eventId, recipient: 'USER', state: 'SENDING', leaseToken },
+      data: { state: 'UNKNOWN', leaseToken: null, leaseExpiresAt: null,
+        lastError: error instanceof Error ? error.message : 'delivery_outcome_unknown' },
+    })
+    await reconcileExpiryEventState(eventId)
+    return 'unknown'
+  }
 }
 
 function requesterName(
@@ -115,6 +189,18 @@ function requesterName(
     .filter(Boolean)
     .join(' ')
     .trim() || 'Користувач'
+}
+
+function coachExpiredSummary(
+  request: NonNullable<Awaited<ReturnType<typeof requestContext>>>,
+): string {
+  return [
+    'СЛОТ ЗВІЛЬНЕНО',
+    `📅 ${formatCommerceDate(request.scheduledAt)}`,
+    `👤 ${requesterName(request)}`,
+    'Причина: Час оплати вичерпано.',
+    'Знову доступний для запису.',
+  ].join('\n')
 }
 
 function commerceTypeLabel(
@@ -174,10 +260,120 @@ function userRejectedSummary(
   ].join('\n')
 }
 
+function individualTicketText(
+  request: NonNullable<Awaited<ReturnType<typeof requestContext>>>,
+  question: string | undefined,
+): string {
+  const client = requesterName(request)
+  const clientIdentity = request.requester.telegramUserName
+    ? `${client} · @${request.requester.telegramUserName}`
+    : client
+
+  return [
+    'НОВИЙ ЗАПИТ НА ІНДИВІДУАЛЬНУ СЕСІЮ',
+    '',
+    clientIdentity,
+    formatCommerceDate(request.scheduledAt),
+    'Час за Києвом',
+    '',
+    'Тема',
+    request.zoomSession?.topic?.trim() || 'Індивідуальна сесія',
+    '',
+    'Питання клієнта',
+    question || '—',
+    '',
+    'Статус',
+    'Очікує рішення',
+  ].join('\n')
+}
+
 export async function sendCommerceTicket(requestId: string) {
   const request = await requestContext(requestId)
   const opsChatId = resolveOpsChatId()
-  if (!request || request.status !== 'REQUESTED' || !opsChatId) return false
+  if (!request || request.status !== 'REQUESTED') return false
+  if (request.kind === 'INDIVIDUAL') {
+    const context = await prisma.event.findUnique({ where: { id: `zoom-context:${request.id}` } })
+    const question = (context?.payload as { questionText?: string } | undefined)?.questionText?.trim()
+    const text = individualTicketText(request, question)
+
+    if (isProductionRuntime()) {
+      if (!opsChatId) {
+        throw new Error(`OPS_CHAT_ID_MISSING requestId=${request.id}`)
+      }
+      const delivered = await sendUserTelegramMessage(
+        opsChatId,
+        text,
+        { reply_markup: commerceActions(request.id) },
+      )
+      if (!delivered) throw new Error(`OPS_TICKET_DELIVERY_REJECTED requestId=${request.id}`)
+      return true
+    }
+
+    const testCoachChatId = String(process.env.TEST_COACH_MENTOR_TELEGRAM_ID ?? '').trim()
+    if (!readCoachBotToken() || !testCoachChatId) {
+      throw new Error(`TEST_COACH_RUNTIME_MISSING requestId=${request.id}`)
+    }
+    const coach = await prisma.user.findFirst({
+      where: {
+        expertId: request.expertId,
+        deletedAt: null,
+        role: { in: ['EXPERT', 'SUPERADMIN'] },
+      },
+      orderBy: [{ role: 'desc' }, { createdAt: 'asc' }],
+      select: { id: true },
+    })
+    if (!coach) throw new Error(`TEST_COACH_ACCESS_MAPPING_MISSING requestId=${request.id}`)
+    const ticketEventId = `zoom-coach-ticket:${request.id}`
+    const existingTicket = await prisma.event.findUnique({ where: { id: ticketEventId } })
+    const ticket = existingTicket ?? await prisma.event.create({ data: {
+      id: ticketEventId,
+      userId: request.requesterUserId,
+      type: 'ZOOM_COACH_INDIVIDUAL_TICKET',
+      source: 'zoom.commerce',
+      state: 'PENDING',
+      payload: { requestId: request.id, coachUserId: coach.id, token: randomBytes(16).toString('base64url') },
+    } })
+    const token = (ticket.payload as { token?: string }).token
+    if (!token) throw new Error(`COACH_TICKET_TOKEN_MISSING requestId=${request.id} sessionId=${request.zoomSessionId ?? 'none'}`)
+    const client = requesterName(request);
+    const clientIdentity = request.requester.telegramUserName
+      ? `${client} · @${request.requester.telegramUserName}`
+      : client;
+
+    const mergedMessageText = [
+      "НОВИЙ ЗАПИТ НА ІНДИВІДУАЛЬНУ СЕСІЮ",
+      "",
+      clientIdentity,
+      formatCommerceDate(request.scheduledAt),
+      "Час за Києвом",
+      "",
+      "Тема",
+      request.zoomSession?.topic?.trim() || "Індивідуальна сесія",
+      "",
+      "Учасників: 1",
+      "Питання №1 у черзі",
+      "",
+      "Питання клієнта",
+      question || "—",
+      "",
+      "Статус",
+      "Очікує рішення",
+    ].join("\n");
+
+    const delivered = await sendDedupedTelegramMessage(
+      testCoachChatId,
+      mergedMessageText,
+      { reply_markup: { inline_keyboard: [
+        [{ text: "ПІДТВЕРДИТИ", callback_data: `czi:a:${token}` }],
+        [{ text: "ВІДХИЛИТИ", callback_data: `czi:r:${token}` }],
+        [{ text: "ВІДКРИТИ КАЛЕНДАР", callback_data: `czi:cal:${token}` }],
+      ] } }
+    );
+    if (!delivered) throw new Error(`COACH_TICKET_DELIVERY_REJECTED requestId=${request.id} sessionId=${request.zoomSessionId ?? "none"}`);
+    await prisma.event.update({ where: { id: ticketEventId }, data: { state: "DELIVERED" } });
+    return true
+  }
+  if (!opsChatId) return false
   // The ticket and its replies use the same USER bot callback/text owners.
   const context = await prisma.event.findUnique({ where: { id: `zoom-context:${request.id}` } })
   const question = (context?.payload as { questionText?: string } | undefined)?.questionText
@@ -195,6 +391,22 @@ export async function sendCommerceTicket(requestId: string) {
   )
 }
 
+export async function resolveCoachIndividualTicket(token: string): Promise<{
+  requestId: string
+  coachUserId: string
+} | null> {
+  const event = await prisma.event.findFirst({
+    where: {
+      type: 'ZOOM_COACH_INDIVIDUAL_TICKET',
+      payload: { path: ['token'], equals: token },
+    },
+  })
+  const payload = event?.payload as { requestId?: string; coachUserId?: string } | undefined
+  return payload?.requestId && payload.coachUserId
+    ? { requestId: payload.requestId, coachUserId: payload.coachUserId }
+    : null
+}
+
 export async function handleCommerceCallback(ctx: Context): Promise<boolean> {
   const action = ctx.callbackQuery && 'data' in ctx.callbackQuery ? ctx.callbackQuery.data : ''
   const match = action.match(/^ops:zoom:(approve|ask|reject):([\w-]+)$/)
@@ -207,6 +419,23 @@ export async function handleCommerceCallback(ctx: Context): Promise<boolean> {
   try {
   const request = await requestContext(match[2])
   if (!request) return true
+  if (isProductionRuntime() && request.kind === 'INDIVIDUAL') {
+    const authorizedActor = await prisma.user.findFirst({
+      where: {
+        OR: [
+          { telegramUserId: String(ctx.from.id) },
+          { telegramChatId: String(ctx.from.id) },
+        ],
+        role: { in: ['ADMIN', 'SUPERADMIN'] },
+        deletedAt: null,
+      },
+      select: { id: true },
+    })
+    if (!authorizedActor) {
+      await ctx.answerCbQuery('Недоступно')
+      return true
+    }
+  }
   const userChatId = request.requester.telegramChatId ?? request.requester.telegramLinks[0]?.chatId
   if (!userChatId) throw new Error('COMMERCE_USER_CHAT_MISSING')
   if (match[1] === 'ask') {
@@ -226,6 +455,7 @@ export async function handleCommerceCallback(ctx: Context): Promise<boolean> {
     } })
     return true
   }
+  if (request.status !== 'REQUESTED') return true
   if (match[1] === 'reject') {
     await rejectRequest(request.id, request.expertId)
     await ctx.editMessageReplyMarkup({ inline_keyboard: [] }).catch(() => undefined)
@@ -653,9 +883,7 @@ async function deliverExpiryRecipient(input: {
       if (!chatId) return markSkipped('coach_chat_unavailable')
       const delivered = await sendDedupedTelegramMessage(
         String(chatId),
-        ['❌ СЛОТ ЗВІЛЬНЕНО', '', commerceTypeLabel(request), `👤 ${requesterName(request)}`,
-          `📅 ${formatCommerceDate(request.scheduledAt)}`, `🆔 Запит ${shortRequestReference(request.id)}`,
-          `💬 ${topic}`, '', 'Статус: Час оплати вичерпано — слот звільнено.'].join('\n'),
+        coachExpiredSummary(request),
         undefined,
         coachBot,
         markDelivered,
@@ -851,17 +1079,7 @@ export async function notifyCommerceExpired(requestId: string) {
   if (coachTelegramId) {
     await sendDedupedTelegramMessage(
       String(coachTelegramId),
-      [
-        '❌ СЛОТ ЗВІЛЬНЕНО',
-        '',
-        commerceTypeLabel(request),
-        `👤 ${requesterName(request)}`,
-        `📅 ${formatCommerceDate(request.scheduledAt)}`,
-        `🆔 Запит ${shortRequestReference(request.id)}`,
-        `💬 ${topic}`,
-        '',
-        'Статус: Час оплати вичерпано — слот звільнено.',
-      ].join('\n'),
+      coachExpiredSummary(request),
       undefined,
       coachBot,
     )

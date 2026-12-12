@@ -1,5 +1,7 @@
 import { getCommerceCheckoutUrl, hasPaidIndividualParticipation, isLegacyIndividualSession } from '../../modules/zoom/commerce/zoom.commerce-request.service.js'
 import { deliverIndividualPaymentReminder } from '../../modules/zoom/commerce/zoom.commerce-telegram.js'
+import { resolveReminderCtaText, resolveReminderCtaUrl, resolveReminderMessageBody } from '../../modules/zoom/notifications/zoom.reminders.content.js'
+import { isGroupPracticeRequest } from '../../modules/zoom/shared/zoom.session-selection.js'
 import { NotificationChannel, type Prisma, type Notification, NotificationStatus, NotificationType, type NotificationJob, type User, } from '@starway/db/prisma-client'
 import { prisma } from '../../db/client.js'
 import { trackEvent } from '../../modules/events/service.js'
@@ -9,6 +11,7 @@ import { notificationDeliveryLayer } from './delivery/NotificationDeliveryLayer.
 import { buildNotificationData, getNotificationDuplicateWindowStart, isCriticalNotificationTemplate, resolveNotificationTemplateKey, resolveNotificationType, } from './domain/notificationPolicy.js'
 import { notificationPreferenceRepository } from './repositories/NotificationPreferenceRepository.js'
 import { notificationJobService } from './services/NotificationJobService.js'
+import { isNotificationRoleAllowed } from './domain/notificationRoleRules.js'
 import { isNotificationAllowedForUser } from '../../modules/flow-control/service.js'
 import { buildNotificationContent, type AbTestFollowupTimerId } from '../../lib/notifications/templates.js'
 import { canSendCrossChannelNotification, markCrossChannelNotificationSent, } from '../../modules/user-state/crossChannelState.service.js'
@@ -19,12 +22,86 @@ import type { EventPayload } from './NotificationService.foundation.js'
 import { isJsonObject, toJsonObject, asString, asNumber, DAILY_LIMIT, startOfDay, endOfDay, toPersistedJobPayload } from './NotificationService.foundation.js'
 import { loadDeliveryUser } from './NotificationService.telegram.js'
 import { NotificationServiceBase } from './NotificationService.base.js'
+import { deliverOwnerlessGroupReport, deliverUnfinishedGroupReport } from '../scheduler/zoom.js'
 import {
   deliverFocusPaymentOnboardingJob,
   isFocusPaymentOnboardingJobPayload,
+  resolveFirstConfirmedFocusPayment,
+  resolveFocusFirstLeadAt,
 } from '../../modules/subscriptions/payments/callback/focus-onboarding.js'
 
+const FOCUS_TO_AI_FIRST_LEAD_CONTEXT = 'focus_weekly_lifecycle'
+
+function hasValidTelegramRecipient(user: Awaited<ReturnType<typeof loadDeliveryUser>>): boolean {
+  if (!user) return false
+
+  const destination = user.telegramLinks[0]?.chatId ?? user.telegramChatId ?? user.telegramUserId
+  return /^[1-9]\d*$/.test(String(destination ?? '').trim())
+}
+
+function hasValidFocusToAiFirstLeadContext(payload: Prisma.JsonObject): boolean {
+  return payload.acquisition_context === FOCUS_TO_AI_FIRST_LEAD_CONTEXT
+    && typeof payload.first_focus_payment_id === 'string'
+    && typeof payload.focus_subscription_id === 'string'
+    && typeof payload.first_focus_activation_at === 'string'
+    && Number.isFinite(new Date(payload.first_focus_activation_at).getTime())
+    && !payload.flow_timer_id && !payload.flowTimerId
+    && !payload.zoomCommerceEvent && !payload.kind
+}
+
+async function isFocusToAiFirstLeadEligibleAtDelivery(input: {
+  userId: string
+  user: Awaited<ReturnType<typeof loadDeliveryUser>>
+  payload: Prisma.JsonObject
+}): Promise<boolean> {
+  if (!hasValidTelegramRecipient(input.user) || !hasValidFocusToAiFirstLeadContext(input.payload)) {
+    return false
+  }
+
+  const now = new Date()
+  const identity = await prisma.user.findUnique({
+    where: { id: input.userId },
+    select: { id: true, deletedAt: true, telegramEnabled: true, role: true, activeRole: true },
+  })
+  if (!identity || identity.deletedAt || !identity.telegramEnabled ||
+      !isNotificationRoleAllowed(NotificationEvent.FOCUS_TO_AI_FIRST_LEAD, identity.role, identity.activeRole)) return false
+  const first = await resolveFirstConfirmedFocusPayment(input.userId)
+  if (!first?.processedAt || first.id !== input.payload.first_focus_payment_id ||
+      first.processedAt.toISOString() !== input.payload.first_focus_activation_at) return false
+  const eligibleAt = resolveFocusFirstLeadAt(first.processedAt)
+  if (now < eligibleAt) return false
+  const activeFocus = await prisma.productSubscription.findFirst({
+    where: {
+      id: input.payload.focus_subscription_id as string,
+      userId: input.userId,
+      product: { code: { equals: 'focus', mode: 'insensitive' } },
+      status: { in: ['active', 'paid'] },
+      OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+    },
+    select: { id: true },
+  })
+  if (!activeFocus) return false
+
+  const activePaidAi = await prisma.productSubscription.findFirst({
+    where: {
+      userId: input.userId,
+      product: { code: { in: ['absystem_ai', 'absystem'], mode: 'insensitive' } },
+      status: { in: ['active', 'paid'] },
+      OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+    },
+    select: { id: true },
+  })
+
+  return !activePaidAi
+}
+
 export abstract class NotificationServiceQueue extends NotificationServiceBase {
+  async scheduleDailyCycleOnce(event: NotificationEvent.DAILY_MORNING_DUE | NotificationEvent.DAILY_EVENING_DUE, userId: string, runAt: Date, localDate: string, timezone: string): Promise<NotificationJob> {
+    const idempotencyKey = `daily-cycle:${userId}:${localDate}:${event}`
+    return notificationJobService.enqueueOnce(resolveNotificationType(event), {
+      event, userId, payload: { idempotencyKey, dailyDeliveryKey: `${event}:${localDate}`, dailyLocalDate: localDate, dailyTimezone: timezone },
+    }, runAt, idempotencyKey)
+  }
   async enqueueJob(event: NotificationEvent, userId: string, runAt: Date, payload?: EventPayload): Promise<NotificationJob> {
     const normalizedPayload = toJsonObject(payload)
     const flow = resolveFlowTimerContext({ trigger_event: event, payload: normalizedPayload })
@@ -115,8 +192,23 @@ export abstract class NotificationServiceQueue extends NotificationServiceBase {
   }
 
   async processJob(job: NotificationJob): Promise<void> {
+    const envelope = toJsonObject(job.payload)
+    if (envelope.event === 'OPS_OWNERLESS_GROUP_REPORT') {
+      const sessionId = asString(toJsonObject(envelope.payload).sessionId)
+      if (!sessionId) throw new Error('ownerless_group_report_payload_invalid')
+      await deliverOwnerlessGroupReport(sessionId)
+      return
+    }
     const persisted = toPersistedJobPayload(job.payload)
     const payload = toJsonObject(persisted.payload)
+    if (persisted.event === NotificationEvent.COACH_GROUP_REPORT_REMINDER) {
+      const sessionId = asString(payload.sessionId)
+      const expertId = asString(payload.expertId)
+      if (!sessionId || !expertId || !persisted.userId) throw new Error('coach_group_report_payload_invalid')
+      await deliverUnfinishedGroupReport({ sessionId, expertId, coachId: persisted.userId })
+      return
+    }
+    if (persisted.event === NotificationEvent.FOCUS_TO_AI_FIRST_LEAD && !hasValidFocusToAiFirstLeadContext(payload)) return
     if (isFocusPaymentOnboardingJobPayload(payload)) {
       await deliverFocusPaymentOnboardingJob(payload)
       return
@@ -156,6 +248,11 @@ export abstract class NotificationServiceQueue extends NotificationServiceBase {
           }, select: { id: true } }) : null
           if (!coach) return
         }
+      }
+      if (!payload.individual_payment_request_id) {
+        payload.message_body = resolveReminderMessageBody(zoomTimer, session, session.type === 'GROUP' && isGroupPracticeRequest(session.requests))
+        payload.cta_text = zoomTimer === 'ZOOM_REMINDER_2H' ? 'ДЕТАЛІ СЕСІЇ' : resolveReminderCtaText(zoomTimer, session)
+        payload.cta_url = resolveReminderCtaUrl(zoomTimer, session)
       }
     }
     // Individual checkout reminders are transactional, independent of the FOCUS funnel.
@@ -243,6 +340,19 @@ export abstract class NotificationServiceQueue extends NotificationServiceBase {
 
     if (!user) {
       throw new Error('notification_user_not_found')
+    }
+
+    if (persisted.event === NotificationEvent.FOCUS_TO_AI_FIRST_LEAD) {
+      if (!(await isFocusToAiFirstLeadEligibleAtDelivery({
+        userId: persisted.userId,
+        user,
+        payload,
+      }))) {
+        console.info('[notifications] skipped focus-to-ai first lead by delivery guard', {
+          userId: persisted.userId,
+        })
+        return
+      }
     }
 
     const currentState = await resolveUserState(persisted.userId).catch(() => null)

@@ -9,7 +9,7 @@ import {
   invalidateDayCache,
   setCachedEntryByDate,
 } from '../../lib/db/dailyCache.js'
-import { generateMicroTasksFromEntry } from '../microTask/service.js'
+import { generateMicroTasksFromEntry, completeMicroTask as completeCanonicalMicroTask } from '../microTask/service.js'
 import {
   getDayBounds,
   getSessionMeta,
@@ -29,12 +29,6 @@ export function queueMorningMicroTaskGeneration(userId: string, entryId: string)
 export async function regenerateMorningMicroTaskGeneration(userId: string, entryId: string) {
   const entry = await prisma.dailyEntry.findUnique({
     where: { id: entryId },
-    select: {
-      id: true,
-      userId: true,
-      content: true,
-      date: true,
-    },
   })
 
   if (!entry || entry.userId !== userId) {
@@ -99,26 +93,26 @@ export async function resolveEveningMicroTasks(userId: string, date: string) {
     const hasStarted = stepsCompleted.some(Boolean)
 
     if (hasStarted) {
-      await prisma.microTask.update({
-        where: { id: task.id },
+      const updated = await prisma.microTask.updateMany({
+        where: { id: task.id, userId, status: 'active', isCompleted: false },
         data: {
           dueAt: nextDayEnd,
           daysToComplete: Math.min(3, Math.max(1, task.daysToComplete ?? 1) + 1),
         },
       })
-      carriedOver.push(task.title)
+      if (updated.count) carriedOver.push(task.title)
       continue
     }
 
-    await prisma.microTask.update({
-      where: { id: task.id },
+    const updated = await prisma.microTask.updateMany({
+      where: { id: task.id, userId, status: 'active', isCompleted: false },
       data: {
         status: 'skipped',
         isCompleted: false,
         completedAt: null,
       },
     })
-    closed.push(task.title)
+    if (updated.count) closed.push(task.title)
   }
 
   console.log('[daily-cycle] resolve-evening-microtasks', {
@@ -158,21 +152,10 @@ export async function completeMicroTask(entryId: string, taskId: string) {
   const userId = await resolveEntryUserId(entryId)
   if (!userId) return null
 
-  const result = await prisma.microTask.updateMany({
-    where: {
-      id: taskId,
-      userId,
-    },
-    data: {
-      status: 'done',
-      isCompleted: true,
-      completedAt: new Date(),
-    },
-  })
-
-  if (!result.count) return null
+  const result = await completeCanonicalMicroTask(taskId, userId)
+  if (!result) return null
   await cacheDel(`microtasks:entry:${entryId}`)
   await invalidateDayCache(userId)
   await invalidateDailyHistoryCache(userId)
-  return prisma.microTask.findUnique({ where: { id: taskId } })
+  return result
 }

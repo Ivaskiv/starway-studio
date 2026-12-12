@@ -9,7 +9,6 @@ import { sendDedupedTelegramMessage } from '../../lib/telegram.js'
 import { resolveLegacyGiftFocus } from '../../modules/access/service.js'
 import { runWeeklyAnalysis } from '../../modules/ai-mentor/weekly-analysis/service.js'
 import { syncLifecycleForUser } from '../../modules/flow-control/service.js'
-import { buildEcosystemPaymentCheckoutUrl } from '../../modules/subscriptions/payments/business/service.js'
 import { processScheduledNudges } from '../../modules/telegram-mentor/services/engagement/nudge.js'
 import { resolveDisplayName } from '../../modules/users/runtime/resolveUserLifecycle.js'
 import { runMonthlyAnalysis } from '../../modules/web-map/web-map.service.js'
@@ -120,9 +119,8 @@ async function processAbsystemTrialLifecycleNotifications(now: Date, scheduledUs
       && now < day8End
       && await hasMentorNotificationAccess(user.id)
     ) {
-      const renewalUrl = legacyGift
-        ? null
-        : await buildEcosystemPaymentCheckoutUrl('absystem_ai', '1month_upgrade', user.id)
+      // Trial conversion terms and unused Focus promotion cannot be verified here.
+      const renewalUrl = null
 
       await notificationService.sendLifecycleTelegramNotification({
         event: NotificationEvent.POST_TRIAL_REPORTS,
@@ -155,7 +153,7 @@ async function processAbsystemTrialLifecycleNotifications(now: Date, scheduledUs
       && daysRemaining <= 5
       && daysRemaining > 0
     ) {
-      const renewalUrl = await buildEcosystemPaymentCheckoutUrl('absystem_ai', '1month_upgrade', user.id)
+      const renewalUrl = null
 
       await notificationService.sendLifecycleTelegramNotification({
         event: NotificationEvent.SUBSCRIPTION_EXPIRING,
@@ -236,7 +234,7 @@ async function processExpiredAbsystemTrials(now: Date) {
       now,
     })
     const focusExpiresAt = legacyGiftFocusExpiresAt?.toISOString() ?? null
-    const renewalUrl = await buildEcosystemPaymentCheckoutUrl('absystem_ai', '1month_upgrade', user.id)
+    const renewalUrl = null
 
     if (!preference?.telegramEnabled || !preference.subscriptionEnabled) continue
 

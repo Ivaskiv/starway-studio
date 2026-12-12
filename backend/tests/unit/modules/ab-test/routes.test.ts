@@ -7,8 +7,10 @@ const loadAbTestProgressMock = vi.fn()
 const saveAbTestProgressMock = vi.fn()
 const persistCanonicalCompletedAbTestProgressMock = vi.fn()
 const getServerUserMock = vi.fn()
+const loadUserUiSettingsMock = vi.fn()
+const getProgressFromSettingsMock = vi.fn()
 
-vi.mock('../../../db/client.ts', () => ({
+vi.mock('@/db/client.ts', () => ({
   prisma: {
     user: {
       update: userUpdateMock,
@@ -17,13 +19,13 @@ vi.mock('../../../db/client.ts', () => ({
   },
 }))
 
-vi.mock('../../../core/orchestrator/testOrchestrator.ts', () => ({
+vi.mock('@/core/orchestrator/testOrchestrator.ts', () => ({
   testOrchestrator: {
     onTestCompleted: onTestCompletedMock,
   },
 }))
 
-vi.mock('../../../products/ab-system/content/abTest.questions.ts', () => ({
+vi.mock('@/products/ab-system/content/abTest.questions.ts', () => ({
   AB_TEST_QUESTION_ORDER: ['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7', 'q8'],
   getAbTestQuestion: vi.fn((questionId: string) => ({
     question_id: questionId,
@@ -45,19 +47,19 @@ vi.mock('../../../products/ab-system/content/abTest.questions.ts', () => ({
   })),
 }))
 
-vi.mock('../../../products/ab-system/telegram/progress.ts', () => ({
-  getAbTestProgressFromUiSettings: vi.fn(),
+vi.mock('@/products/ab-system/telegram/progress.ts', () => ({
+  getAbTestProgressFromUiSettings: (...args: unknown[]) => getProgressFromSettingsMock(...args),
   loadAbTestProgress: (...args: unknown[]) => loadAbTestProgressMock(...args),
-  loadUserUiSettings: vi.fn(),
+  loadUserUiSettings: (...args: unknown[]) => loadUserUiSettingsMock(...args),
   saveAbTestProgress: (...args: unknown[]) => saveAbTestProgressMock(...args),
 }))
 
-vi.mock('../../../products/ab-system/telegram/handler.ts', () => ({
+vi.mock('@/products/ab-system/telegram/handler.ts', () => ({
   persistCanonicalCompletedAbTestProgress: (...args: unknown[]) =>
     persistCanonicalCompletedAbTestProgressMock(...args),
 }))
 
-vi.mock('../../../core/state-machine/testFoundation.ts', () => ({
+vi.mock('@/core/state-machine/testFoundation.ts', () => ({
   resolveCanonicalTestResult: vi.fn(() => ({
     type: 'ACTION',
     dominantScore: 12,
@@ -71,19 +73,19 @@ vi.mock('../../../core/state-machine/testFoundation.ts', () => ({
   })),
 }))
 
-vi.mock('../../../core/behavioral/buildBehavioralNarrative.ts', () => ({
+vi.mock('@/core/behavioral/buildBehavioralNarrative.ts', () => ({
   buildBehavioralNarrative: vi.fn(() => 'narrative'),
 }))
 
-vi.mock('../../../core/behavioral/behavioralSnapshot.ts', () => ({
+vi.mock('@/core/behavioral/behavioralSnapshot.ts', () => ({
   buildBehavioralSnapshot: vi.fn(() => ({ snapshot: true })),
 }))
 
-vi.mock('../../users/runtime/resolveUserLifecycle.ts', () => ({
+vi.mock('@/modules/users/runtime/resolveUserLifecycle.ts', () => ({
   resolveUserLifecycle: vi.fn(() => ({ value: 'TEST_DONE' })),
 }))
 
-vi.mock('../../auth/server-user.ts', () => ({
+vi.mock('@/modules/auth/server-user.ts', () => ({
   getServerUser: (...args: unknown[]) => getServerUserMock(...args),
 }))
 
@@ -121,7 +123,7 @@ describe('persistTestOutcome', () => {
   })
 
   it('persists canonical test completion before resetting the onboarding step', async () => {
-    const { persistTestOutcome } = await import('../routes.ts')
+    const { persistTestOutcome } = await import('@/modules/ab-test/routes.ts')
 
     await persistTestOutcome('user-1', {
       type: 'DECISION',
@@ -145,7 +147,7 @@ describe('persistTestOutcome', () => {
   })
 
   it('delegates completed submit persistence to the canonical AB owner', async () => {
-    const { default: router } = await import('../routes.ts')
+    const { default: router } = await import('@/modules/ab-test/routes.ts')
     const submitLayer = (router as any).stack.find(
       (layer: any) => layer.route?.path === '/submit'
     )
@@ -189,5 +191,113 @@ describe('persistTestOutcome', () => {
       }),
     )
     expect(saveAbTestProgressMock).not.toHaveBeenCalled()
+  })
+
+  it('returns only the authenticated owner’s persisted entry history without writes or entitlement checks', async () => {
+    const { default: router } = await import('@/modules/ab-test/routes.ts')
+    const handler = (router as any).stack.find((layer: any) => layer.route?.path === '/result').route.stack.at(-1).handle
+    userFindUniqueMock.mockResolvedValue({ testResultType: 'ACTION' })
+    loadUserUiSettingsMock.mockResolvedValue({})
+    getProgressFromSettingsMock.mockReturnValue({
+      answers: [{ question_id: 'q1', answer_id: 'action', answered_at: '2026-01-02T00:00:00.000Z' }],
+      focus_opened_at: '2026-01-03T00:00:00.000Z', payment_success_at: null,
+    })
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis() } as any
+    await handler({ user: { id: 'owner' }, query: { includeHistory: '1', userId: 'other' } }, res)
+    expect(userFindUniqueMock).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'owner' } }))
+    expect(loadUserUiSettingsMock).toHaveBeenCalledWith('owner')
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ type: 'ACTION', history: expect.objectContaining({
+      answers: [expect.objectContaining({ questionId: 'q1', answerId: 'action', question: 'Prompt q1', answer: 'Answer q1' })],
+      report: null, narrative: null, focusOpenedAt: '2026-01-03T00:00:00.000Z',
+    }) }))
+    expect(userUpdateMock).not.toHaveBeenCalled()
+    expect(saveAbTestProgressMock).not.toHaveBeenCalled()
+  })
+
+  it('rejects unauthenticated history requests without looking up user data', async () => {
+    const { default: router } = await import('@/modules/ab-test/routes.ts')
+    const handler = (router as any).stack.find((layer: any) => layer.route?.path === '/result').route.stack.at(-1).handle
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis() } as any
+    await handler({ query: { includeHistory: '1' } }, res)
+    expect(res.status).toHaveBeenCalledWith(401)
+    expect(userFindUniqueMock).not.toHaveBeenCalled()
+  })
+
+  it('keeps the existing result response unchanged when history is not requested', async () => {
+    const { default: router } = await import('@/modules/ab-test/routes.ts')
+    const handler = (router as any).stack.find((layer: any) => layer.route?.path === '/result').route.stack.at(-1).handle
+    userFindUniqueMock.mockResolvedValue({ testResultType: 'ACTION' })
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis() } as any
+    await handler({ user: { id: 'owner' }, query: {} }, res)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ type: 'ACTION', nextAction: expect.any(String) }))
+    expect(res.json.mock.calls[0][0]).not.toHaveProperty('history')
+    expect(loadUserUiSettingsMock).not.toHaveBeenCalled()
+  })
+
+  it.each(['state', 'goal', 'choice', 'decision', 'action'] as const)('returns current catalog introduction for %s without writes', async (key) => {
+    const { getAbTestResultDefinition, interpolateFirstName } = await import('@/products/ab-system/content/abTest.results.ts')
+    const { default: router } = await import('@/modules/ab-test/routes.ts')
+    const handler = (router as any).stack.find((layer: any) => layer.route?.path === '/result').route.stack.at(-1).handle
+    const definition = getAbTestResultDefinition(key)
+    userFindUniqueMock.mockResolvedValue({ testResultType: key })
+    loadUserUiSettingsMock.mockResolvedValue({})
+    getProgressFromSettingsMock.mockReturnValue({ status: 'active', answers: [] })
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis() } as any
+    await handler({ user: { id: 'owner' }, query: { includeHistory: '1', userId: 'other' } }, res)
+    expect(res.json.mock.calls[0][0].currentResultDescription).toBe(interpolateFirstName(definition.msg1).replace(/\*\*/g, ''))
+    expect(res.json.mock.calls[0][0].currentResultDescription).not.toContain(definition.msg1_audio)
+    expect(userFindUniqueMock).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'owner' } }))
+    expect(userUpdateMock).not.toHaveBeenCalled()
+    expect(saveAbTestProgressMock).not.toHaveBeenCalled()
+  })
+
+  it('returns saved incomplete answers even when the result type is not yet available', async () => {
+    const { default: router } = await import('@/modules/ab-test/routes.ts')
+    const handler = (router as any).stack.find((layer: any) => layer.route?.path === '/result').route.stack.at(-1).handle
+    userFindUniqueMock.mockResolvedValue({ testResultType: null })
+    loadUserUiSettingsMock.mockResolvedValue({})
+    getProgressFromSettingsMock.mockReturnValue({ status: 'active', answers: [{ question_id: 'q1', answer_id: 'action', answered_at: '2026-01-02' }] })
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis() } as any
+    await handler({ user: { id: 'owner' }, query: { includeHistory: '1' } }, res)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ history: expect.objectContaining({ status: 'active', answers: [expect.objectContaining({ questionId: 'q1' })] }) }))
+  })
+
+  it.each([
+    [null, false, false],
+    ['legacy-unknown', true, false],
+    ['action', true, true],
+    ['ACTION', true, true],
+  ])('reports result presence and validity without writes', async (value, present, valid) => {
+    const { default: router } = await import('@/modules/ab-test/routes.ts')
+    const handler = (router as any).stack.find((layer: any) => layer.route?.path === '/result').route.stack.at(-1).handle
+    userFindUniqueMock.mockResolvedValue({ testResultType: value, testCompletedAt: new Date('2026-01-01') })
+    loadUserUiSettingsMock.mockResolvedValue({})
+    getProgressFromSettingsMock.mockReturnValue({ status: 'active', answers: [] })
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis() } as any
+    await handler({ user: { id: 'owner' }, query: { includeHistory: '1', userId: 'other' } }, res)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ diagnostics: { resultTypePresent: present, resultTypeValid: valid, testCompletedAtPresent: true, savedAnswerCount: 0, completionState: 'active' } }))
+    expect(userFindUniqueMock).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'owner' } }))
+    expect(userUpdateMock).not.toHaveBeenCalled()
+    expect(saveAbTestProgressMock).not.toHaveBeenCalled()
+  })
+
+  it.each(['state', 'goal', 'choice', 'decision', 'action', 'STATE', 'GOAL', 'CHOICE', 'DECISION', 'ACTION'])('reads stored result %s as its canonical type without modifying it', async (value) => {
+    const { default: router } = await import('@/modules/ab-test/routes.ts')
+    const handler = (router as any).stack.find((layer: any) => layer.route?.path === '/result').route.stack.at(-1).handle
+    userFindUniqueMock.mockResolvedValue({ testResultType: value })
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis() } as any
+    await handler({ user: { id: 'owner' }, query: {} }, res)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ type: value.toUpperCase(), dominantBlock: value.toLowerCase() }))
+    expect(userUpdateMock).not.toHaveBeenCalled()
+  })
+
+  it('rejects unknown stored result values', async () => {
+    const { default: router } = await import('@/modules/ab-test/routes.ts')
+    const handler = (router as any).stack.find((layer: any) => layer.route?.path === '/result').route.stack.at(-1).handle
+    userFindUniqueMock.mockResolvedValue({ testResultType: 'not-a-result' })
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis() } as any
+    await handler({ user: { id: 'owner' }, query: {} }, res)
+    expect(res.status).toHaveBeenCalledWith(404)
+    expect(userUpdateMock).not.toHaveBeenCalled()
   })
 })
