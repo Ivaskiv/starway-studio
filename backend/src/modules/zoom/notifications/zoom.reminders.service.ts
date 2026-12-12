@@ -2,92 +2,10 @@ import { getCommerceCheckoutUrl, hasPaidIndividualParticipation, isLegacyIndivid
 import { NotificationType } from '@starway/db/prisma-client'
 import { prisma } from '../../../db/client.js'
 import { buildZoomCalendarUrl } from '../urls.js'
+import { asSessionRequests, resolveReminderCtaText, resolveReminderCtaUrl, resolveReminderMessageBody, type ZoomReminderSession, type ZoomReminderWindowId } from './zoom.reminders.content.js'
 import { NotificationEvent } from '../../../services/notifications/NotificationEvent.js'
 import { notificationService } from '../../../services/notifications/NotificationService.js'
 import { isGroupPracticeRequest } from '../shared/zoom.session-selection.js'
-
-type ZoomReminderWindowId = 'ZOOM_REMINDER_2H' | 'ZOOM_REMINDER_5M'
-type ZoomReminderSession = {
-  id: string
-  scheduledAt: Date
-  topic: string
-  requests: unknown
-}
-
-function asSessionRequests(requests: unknown): Record<string, unknown> {
-  if (!requests || Array.isArray(requests) || typeof requests !== 'object') {
-    return {}
-  }
-
-  return requests as Record<string, unknown>
-}
-
-function resolveReminderCtaUrl(windowId: ZoomReminderWindowId, session: ZoomReminderSession): string {
-  const calendarUrl = buildZoomCalendarUrl({
-    intent: 'booking',
-    sessionId: session.id,
-  })
-  const zoomLink = String(asSessionRequests(session.requests).zoomLink ?? '').trim()
-
-  if (windowId === 'ZOOM_REMINDER_5M' && zoomLink) {
-    return zoomLink
-  }
-
-  return calendarUrl
-}
-
-function resolveReminderMessageBody(
-  windowId: ZoomReminderWindowId,
-  session: ZoomReminderSession,
-  isGroupPractice: boolean,
-): string {
-  const requests = asSessionRequests(session.requests)
-  const zoomLink = String(requests.zoomLink ?? '').trim()
-  const topic = session.topic?.trim() || (isGroupPractice ? 'Групова Zoom-практика' : 'Індивідуальна Zoom-сесія')
-  const sessionLabel = isGroupPractice ? '🟣 ГРУПОВА ПРАКТИКА' : '🟣 Індивідуальна сесія'
-
-  if (windowId === 'ZOOM_REMINDER_2H') {
-    return [
-      '🔔 НАГАДУВАННЯ',
-      '',
-      'Твоя Zoom-сесія розпочнеться через 2 години.',
-      '',
-      sessionLabel,
-      `💬 ${topic}`,
-      '',
-      zoomLink
-        ? 'Zoom-посилання вже доступне в деталях сесії.'
-        : 'Zoom-посилання ще не додано. Відкрий деталі сесії.',
-    ].join('\n')
-  }
-
-  return [
-    '🔔 ZOOM ЧЕРЕЗ 5 ХВИЛИН',
-    '',
-    'Твоя Zoom-сесія починається зовсім скоро.',
-    '',
-    sessionLabel,
-    `💬 ${topic}`,
-    '',
-    zoomLink
-      ? 'Переходь у Zoom за кнопкою нижче.'
-      : 'Zoom-посилання ще не додано. Відкрий деталі сесії.',
-  ].join('\n')
-}
-
-function resolveReminderCtaText(
-  windowId: ZoomReminderWindowId,
-  session: ZoomReminderSession,
-): string {
-  const zoomLink =
-    String(asSessionRequests(session.requests).zoomLink ?? '').trim()
-
-  if (zoomLink) {
-    return 'ПРИЄДНАТИСЯ ДО ZOOM'
-  }
-
-  return 'ДЕТАЛІ СЕСІЇ'
-}
 
 function resolveCanonicalReminderCtaUrl(
   windowId: ZoomReminderWindowId,
@@ -180,15 +98,15 @@ async function enqueueReminderWindow(
         cta_text: 'ОПЛАТИТИ',
         payment_url: paymentUrl,
       } : {
-        message_body: resolveReminderMessageBody(windowId, session, storedSession.type === 'GROUP' && isGroupPracticeRequest(storedSession.requests)),
-        cta_text: resolveReminderCtaText(windowId, session),
+        message_body: resolveReminderMessageBody(windowId, storedSession, storedSession.type === 'GROUP' && isGroupPracticeRequest(storedSession.requests)),
+        cta_text: resolveReminderCtaText(windowId, storedSession),
       }),
       sessionId: session.id,
       topic: session.topic,
       scheduledAt: session.scheduledAt.toISOString(),
       cta_url: paymentRequestId
         ? resolveReminderCtaUrl(windowId, session)
-        : resolveCanonicalReminderCtaUrl(windowId, session),
+        : resolveCanonicalReminderCtaUrl(windowId, storedSession),
       request_fingerprint: `zoom-reminder:${windowId}:${session.id}:${userId}`,
     },
   )
@@ -292,11 +210,14 @@ export async function rescheduleGroupPracticeNotifications(input: {
   session: ZoomReminderSession
   attendeeUserIds: string[]
   oldScheduledAt: Date
+  occurrenceId: string
+  isIndividual?: boolean
 }): Promise<void> {
   const recipientIds = [...new Set(input.attendeeUserIds)]
   const newTime = formatKyivDateTime(input.session.scheduledAt)
   const oldTime = formatKyivDateTime(input.oldScheduledAt)
   const calendarUrl = buildZoomCalendarUrl({ zoomRole: 'user' })
+  const isIndividual = input.isIndividual === true
 
   for (const userId of recipientIds) {
     await rescheduleReminders(userId, input.session)
@@ -306,17 +227,26 @@ export async function rescheduleGroupPracticeNotifications(input: {
       new Date(),
       {
         flow_timer_id: 'ZOOM_GROUP_PRACTICE_RESCHEDULED',
-        message_title: 'ПРАКТИКУ ПЕРЕНЕСЕНО',
-        message_body: [
+        message_title: isIndividual ? 'СЕСІЮ ПЕРЕНЕСЕНО' : 'ПРАКТИКУ ПЕРЕНЕСЕНО',
+        message_body: (isIndividual ? [
+          'Індивідуальна сесія',
+          `Новий час: ${newTime}`,
+          `Було: ${oldTime}`,
+          'Час за Києвом',
+          '',
+          'Ваш запис, оплата і питання збережено.',
+        ] : [
           input.session.topic,
           `Новий час: ${newTime}`,
           `Було: ${oldTime}`,
           'Час за Києвом',
-        ].join('\n'),
+          '',
+          'Ваш запис і питання збережено.',
+        ]).join('\n'),
         cta_text: 'ВІДКРИТИ МОЇ СЕСІЇ',
         cta_url: calendarUrl,
         sessionId: input.session.id,
-        request_fingerprint: `zoom-group-practice-rescheduled:${input.session.id}:${input.oldScheduledAt.getTime()}:${input.session.scheduledAt.getTime()}:${userId}`,
+        request_fingerprint: `zoom-group-practice-rescheduled:${input.session.id}:${input.occurrenceId}:${userId}`,
       },
     )
   }

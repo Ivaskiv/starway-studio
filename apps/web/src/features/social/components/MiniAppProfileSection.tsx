@@ -1,4 +1,4 @@
-import { ArrowRight, BellRing, CreditCard, Settings, ShieldCheck, UserRound } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BellRing, CreditCard, GitBranch, Settings, ShieldCheck, UserRound } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 
 import { useAppSelector } from '@/app/hooks'
@@ -9,11 +9,20 @@ import { useGetConnectionsQuery } from '@/features/social/services/social.api'
 import MiniAppSubscriptionPanel from '@/features/social/components/MiniAppSubscriptionPanel'
 import { useGetTrialStatusQuery } from '@/features/trial/services/trial.api'
 import { TRIAL_TOTAL_DAYS } from '@/features/trial/utils/trialProgress'
+import { useGetUserJourneyQuery } from '@/features/progress/services/progress.api'
 import { useMemo } from 'react'
 
 interface MiniAppProfileSectionProps {
   displayName: string
-  panel?: 'subscription' | 'settings' | 'profile' | 'level_up' | null
+  panel?: 'subscription' | 'settings' | 'profile' | 'level_up' | 'journey' | null
+}
+
+function formatJourneyDate(value: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return new Intl.DateTimeFormat('uk-UA', {
+    day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  }).format(date)
 }
 
 export default function MiniAppProfileSection({
@@ -27,21 +36,7 @@ export default function MiniAppProfileSection({
   const { data: summary } = useGetSummaryQuery(undefined, { skip: !userId })
   const { data: trial } = useGetTrialStatusQuery(undefined, { skip: !userId })
   const { data: connections } = useGetConnectionsQuery(undefined, { skip: !userId })
-
-  if (panel === 'subscription' || panel === 'level_up') {
-    return (
-      <div className="pb-4">
-        <div className="sr-only">{displayName}</div>
-        <MiniAppSubscriptionPanel panel={panel} />
-      </div>
-    )
-  }
-
-  const initials = displayName.charAt(0).toUpperCase()
-  const hasTelegram = Boolean(connections?.connections?.some(connection => connection.provider === 'telegram'))
-  const hasEmail = Boolean(user?.email && !user.email.startsWith('telegram-guest-'))
-  const hasPaidAccess = Boolean(user?.access?.isPaid || subscription?.isActive || accessControl?.hasSubscription)
-  const isTrial = !hasPaidAccess && Boolean(trial?.isActive || user?.access?.isTrial)
+  const journey = useGetUserJourneyQuery(undefined, { skip: !userId || panel !== 'journey' })
   const trialDay = useMemo(() => {
     if (subscription?.isActive) {
       const start = subscription.currentPeriodStart ? new Date(subscription.currentPeriodStart) : null
@@ -52,6 +47,80 @@ export default function MiniAppProfileSection({
     const day = Math.floor(Number(trial?.currentDay ?? 0))
     return Number.isFinite(day) && day > 0 ? Math.min(TRIAL_TOTAL_DAYS, day) : 0
   }, [subscription?.currentPeriodStart, subscription?.isActive, trial?.currentDay])
+
+  if (panel === 'subscription' || panel === 'level_up') {
+    return (
+      <div className="pb-4">
+        <div className="sr-only">{displayName}</div>
+        <MiniAppSubscriptionPanel panel={panel} />
+      </div>
+    )
+  }
+
+  if (panel === 'journey') {
+    const data = journey.data
+    return (
+      <div className="space-y-4 px-4 pt-5 pb-5">
+        <button
+          type="button"
+          onClick={() => navigate('/miniapp/profile')}
+          className="flex min-h-11 items-center gap-2 text-sm text-[var(--text-secondary)]"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          Профіль
+        </button>
+        <header>
+          <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-[rgb(var(--accent-soft-rgb))]">STARWAY</p>
+          <h1 className="mt-2 text-2xl font-semibold text-[var(--text-primary)]">Мій шлях у STARWAY</h1>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">Твій поточний стан, історія та наступний крок.</p>
+        </header>
+        {journey.isLoading ? <p className="text-sm text-[var(--text-secondary)]">Завантажуємо твій шлях…</p> : null}
+        {journey.isError ? <p className="rounded-[18px] border border-red-400/25 bg-red-400/10 px-4 py-3 text-sm text-red-100">Не вдалося завантажити дані шляху. Спробуй ще раз.</p> : null}
+        {data ? <>
+          <section className="dashboard-liquid-card space-y-4 p-4">
+            <h2 className="text-lg font-semibold text-[var(--text-primary)]">Поточний стан</h2>
+            <div>
+              <p className="text-sm font-medium text-[var(--text-primary)]">{data.current.result?.title ?? data.current.lifecycle}</p>
+              {data.current.result ? <p className="mt-1 text-sm leading-5 text-[var(--text-secondary)]">{data.current.result.explanation}</p> : null}
+              <p className="mt-2 text-xs text-[var(--text-muted)]">{data.current.lifecycle}</p>
+            </div>
+            <div className="grid grid-cols-2 gap-2 border-t border-[var(--border)] pt-3 text-xs">
+              {Object.entries(data.access).map(([key, value]) => (
+                <div key={key} className="rounded-[14px] bg-[rgba(255,255,255,0.03)] px-3 py-2">
+                  <p className="font-medium text-[var(--text-primary)]">{{ focus: 'ФОКУС', absystem: 'ABSystem', zoom: 'Zoom', materials: 'Матеріали' }[key]}</p>
+                  <p className="mt-0.5 text-[var(--text-secondary)]">{value}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+          {data.nextAction ? <section className="rounded-[22px] border border-[rgba(var(--accent-rgb),0.35)] bg-[rgba(var(--accent-rgb),0.1)] p-4">
+            <h2 className="text-lg font-semibold text-[var(--text-primary)]">Наступний крок</h2>
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">Обери одну дію, яка доступна тобі зараз.</p>
+            <button type="button" onClick={() => navigate(data.nextAction!.href)} className="btn-liquid-dashboard--ice mt-4 w-full rounded-[18px] px-4 py-3 text-sm font-semibold">
+              {data.nextAction.label}
+            </button>
+          </section> : null}
+          <section className="dashboard-liquid-card p-4">
+            <h2 className="text-lg font-semibold text-[var(--text-primary)]">Моя історія</h2>
+            {data.missingInstagramFirstTouch ? <p className="mt-3 text-sm text-[var(--text-secondary)]">Дані про перший перехід з Instagram відсутні.</p> : null}
+            {data.history.length ? <ol className="mt-3 space-y-3 border-l border-[rgba(var(--accent-rgb),0.35)] pl-4">
+              {data.history.map((item) => <li key={`${item.type}-${item.at}`} className="relative text-sm">
+                <span className="absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full bg-[rgb(var(--accent-soft-rgb))]" aria-hidden="true" />
+                <p className="font-medium text-[var(--text-primary)]">{item.title}</p>
+                <p className="text-xs text-[var(--text-secondary)]">{formatJourneyDate(item.at)}</p>
+              </li>)}
+            </ol> : <p className="mt-3 text-sm text-[var(--text-secondary)]">Події шляху ще не зафіксовані.</p>}
+          </section>
+        </> : null}
+      </div>
+    )
+  }
+
+  const initials = displayName.charAt(0).toUpperCase()
+  const hasTelegram = Boolean(connections?.connections?.some(connection => connection.provider === 'telegram'))
+  const hasEmail = Boolean(user?.email && !user.email.startsWith('telegram-guest-'))
+  const hasPaidAccess = Boolean(user?.access?.isPaid || subscription?.isActive || accessControl?.hasSubscription)
+  const isTrial = !hasPaidAccess && Boolean(trial?.isActive || user?.access?.isTrial)
   const bitMind = summary?.rewards.bitMind ?? 0
   const neuroGems = summary?.rewards.neuroGems ?? 0
   const streak = summary?.streak.current ?? 0
@@ -211,6 +280,12 @@ export default function MiniAppProfileSection({
 
   const quickActions = [
     {
+      label: 'Мій шлях',
+      sub: 'Поточний стан, історія та доступи',
+      icon: GitBranch,
+      onClick: () => navigate('/miniapp/profile?panel=journey'),
+    },
+    {
       label: 'Плани і доступ',
       sub: hasPaidAccess ? 'Керувати активною підпискою' : isTrial ? 'Тріал ще активний' : 'Оновити доступ',
       icon: CreditCard,
@@ -240,7 +315,7 @@ export default function MiniAppProfileSection({
               {initials}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-[11px] uppercase tracking-[0.22em] text-[rgb(var(--accent-soft-rgb))]">Starway ID</p>
+              <p className="text-[11px] uppercase tracking-[0.22em] text-[rgb(var(--accent-soft-rgb))]">Профіль</p>
               <h2 className="mt-2 truncate text-xl font-medium text-[var(--text-primary)]">{displayName}</h2>
               <p className="mt-1 truncate text-sm text-[var(--text-secondary)]">
                 {hasEmail ? user?.email : 'Email можна додати пізніше'}

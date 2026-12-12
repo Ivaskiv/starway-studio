@@ -8,7 +8,7 @@
     "node": "22.x"
   },
   "scripts": {
-    "dev": "env -u NO_COLOR PRISMA_HIDE_UPDATE_MESSAGE=1 pnpm -s --dir ../packages/shared build && env -u NO_COLOR PRISMA_HIDE_UPDATE_MESSAGE=1 pnpm -s --dir ../packages/ai build && env -u NO_COLOR PRISMA_HIDE_UPDATE_MESSAGE=1 pnpm -s --dir ../packages/db build && env -u NO_COLOR PRISMA_HIDE_UPDATE_MESSAGE=1 tsx watch --clear-screen=false --ignore dist --ignore node_modules --ignore .turbo --ignore coverage --ignore .git --ignore ../packages/shared/dist --ignore ../packages/ai/dist --ignore ../packages/db/dist --ignore ../packages/db/generated --ignore ../packages/db/generated/client --ignore ../node_modules/.prisma --ignore ../node_modules/@prisma --ignore ../packages/db/node_modules/.prisma --ignore ../packages/db/node_modules/@prisma src/index.ts",
+    "dev": "env -u NO_COLOR PRISMA_HIDE_UPDATE_MESSAGE=1 pnpm -s --dir ../packages/shared build && env -u NO_COLOR PRISMA_HIDE_UPDATE_MESSAGE=1 pnpm -s --dir ../packages/ai build && env -u NO_COLOR PRISMA_HIDE_UPDATE_MESSAGE=1 pnpm -s --dir ../packages/db build && env -u NO_COLOR NODE_ENV=${NODE_ENV:-development} PRISMA_HIDE_UPDATE_MESSAGE=1 tsx watch --clear-screen=false --ignore dist --ignore node_modules --ignore .turbo --ignore coverage --ignore .git --ignore ../packages/shared/dist --ignore ../packages/ai/dist --ignore ../packages/db/dist --ignore ../packages/db/generated --ignore ../packages/db/generated/client --ignore ../node_modules/.prisma --ignore ../node_modules/@prisma --ignore ../packages/db/node_modules/.prisma --ignore ../packages/db/node_modules/@prisma src/index.ts",
     "dev:interactive": "pnpm run dev",
     "dev:background": "env -u NO_COLOR PRISMA_HIDE_UPDATE_MESSAGE=1 pnpm -s --dir ../packages/shared build && env -u NO_COLOR PRISMA_HIDE_UPDATE_MESSAGE=1 pnpm -s --dir ../packages/ai build && env -u NO_COLOR PRISMA_HIDE_UPDATE_MESSAGE=1 pnpm -s --dir ../packages/db build && env -u NO_COLOR PRISMA_HIDE_UPDATE_MESSAGE=1 tsx watch --clear-screen=false --ignore dist --ignore node_modules --ignore .turbo --ignore coverage --ignore .git --ignore ../packages/shared/dist --ignore ../packages/ai/dist --ignore ../packages/db/dist --ignore ../packages/db/generated --ignore ../packages/db/generated/client --ignore ../node_modules/.prisma --ignore ../node_modules/@prisma --ignore ../packages/db/node_modules/.prisma --ignore ../packages/db/node_modules/@prisma src/background/index.ts",
     "build": "pnpm --dir ../packages/shared build && pnpm --dir ../packages/ai build && pnpm --dir ../packages/db build && tsc && tsc-alias -p tsconfig.json",
@@ -20,6 +20,7 @@
     "user:consolidation:dry": "tsx src/scripts/user-consolidation-backfill.ts",
     "user:consolidation:apply": "tsx src/scripts/user-consolidation-backfill.ts --apply",
     "user:consolidation:apply:clear-name": "tsx src/scripts/user-consolidation-backfill.ts --apply --clear-legacy-name",
+    "coach:daily-briefing:resend": "tsx src/scripts/coach-daily-briefing-resend.ts",
     "vercel-build": "pnpm run build"
   },
   "dependencies": {

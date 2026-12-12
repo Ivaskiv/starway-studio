@@ -114,26 +114,27 @@ export async function sendTelegramContentChunk(
     return
   }
 
-  if (mediaBlock?.type === 'image') {
-    await sendTelegramPhoto(ctx, chatId, resolveTelegramDeliverableAssetKey(mediaBlock.assetKey), {
-      caption: renderedMediaCaption,
-      parse_mode: options?.parseMode ?? 'HTML',
-      reply_markup: options?.inlineKeyboard,
-    })
+  if (mediaBlock?.type === 'image' || mediaBlock?.type === 'video') {
+    try {
+      const send = mediaBlock.type === 'image' ? sendTelegramPhoto : sendTelegramVideo
+      await send(ctx, chatId, resolveTelegramDeliverableAssetKey(mediaBlock.assetKey), {
+        caption: renderedMediaCaption,
+        parse_mode: options?.parseMode ?? 'HTML',
+        reply_markup: options?.inlineKeyboard,
+      })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (!/telegram_media_invalid_response|telegram_media_download_failed|IMAGE_PROCESS_FAILED|wrong type of the web page content|failed to get HTTP URL content/i.test(message)) throw error
+      console.warn('[telegram:content-media-unavailable]', { type: mediaBlock.type, asset: mediaBlock.assetKey, reason: message })
+      if (renderedMessage || options?.inlineKeyboard) {
+        await sendTelegramMessage(ctx, chatId, { text: renderedMessage || 'Медіа тимчасово недоступне.', parseMode: 'HTML' }, { replyMarkup: options?.inlineKeyboard })
+      }
+    }
     return
   }
 
   if (mediaBlock?.type === 'audio') {
     await sendTelegramVoice(ctx, chatId, mediaBlock.assetKey, {
-      caption: renderedMediaCaption,
-      parse_mode: options?.parseMode ?? 'HTML',
-      reply_markup: options?.inlineKeyboard,
-    })
-    return
-  }
-
-  if (mediaBlock?.type === 'video') {
-    await sendTelegramVideo(ctx, chatId, resolveTelegramDeliverableAssetKey(mediaBlock.assetKey), {
       caption: renderedMediaCaption,
       parse_mode: options?.parseMode ?? 'HTML',
       reply_markup: options?.inlineKeyboard,

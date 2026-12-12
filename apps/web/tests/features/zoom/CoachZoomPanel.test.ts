@@ -1,5 +1,9 @@
+// @vitest-environment jsdom
 import { readFileSync } from 'node:fs'
-import { createElement } from 'react'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { getCoachSessionCardTone } from '../../../src/features/zoom/utils/coachCalendarPresentation'
@@ -9,6 +13,7 @@ vi.stubGlobal('localStorage', {
   setItem: () => undefined,
   removeItem: () => undefined,
 })
+const sourceTestUrl = pathToFileURL(resolve(process.cwd(), 'tests/features/zoom/CoachZoomPanel.test.ts'))
 
 type CalendarQueryArgs = {
   from: string
@@ -83,6 +88,9 @@ let attendeesBySessionId: Record<string, Array<{
 let coachProfile: { profile: { displayName: string } | null } = {
   profile: { displayName: 'Nadya' },
 }
+let rescheduleMutation = vi.fn(() => ({ unwrap: () => Promise.resolve() }))
+let loadCompletionDraft = vi.fn(() => ({ unwrap: () => Promise.resolve({ available: true, topic: 'Фактична тема', summary: null, keyPoints: [], recordingUrl: null }) }))
+let completeSession = vi.fn(() => ({ unwrap: () => Promise.resolve() }))
 
 vi.mock('../../../src/features/zoom/zoom.api', () => ({
   useGetCalendarSessionsQuery: (args: CalendarQueryArgs, options: CalendarQueryOptions) => {
@@ -91,6 +99,9 @@ vi.mock('../../../src/features/zoom/zoom.api', () => ({
   },
   useGetCoachProfileQuery: () => ({ data: coachProfile }),
   useGetAvailabilityWeekQuery: () => ({ data: availabilityWeek }),
+  useGetAvailabilityQuery: () => ({ data: [], refetch: vi.fn() }),
+  useSaveAvailabilityMutation: () => [vi.fn(), { isLoading: false }],
+  useSaveAvailabilityWeekMutation: () => [vi.fn(), { isLoading: false }],
   useGetCoachParticipantsQuery: () => ({ data: { summary: { activeFocusCount: 0, newThisWeekCount: 0 }, participants: [] }, isLoading: false, isError: false }),
   useFinalizeBattleMutation: () => [vi.fn()],
   useApproveZoomCommerceRequestMutation: () => [vi.fn(), { isLoading: false }],
@@ -98,13 +109,17 @@ vi.mock('../../../src/features/zoom/zoom.api', () => ({
   useDeleteFreeIndividualSlotMutation: () => [vi.fn(() => ({ unwrap: vi.fn() })), { isLoading: false }],
   useRejectZoomCommerceRequestMutation: () => [vi.fn(), { isLoading: false }],
   useCreateZoomSessionMutation: () => [vi.fn(() => ({ unwrap: vi.fn() })), { isLoading: false }],
-  useRescheduleCoachSessionMutation: () => [vi.fn(() => ({ unwrap: vi.fn() })), { isLoading: false }],
+  useRescheduleCoachSessionMutation: () => [rescheduleMutation, { isLoading: false }],
   useUpdateZoomSessionMutation: () => [vi.fn(() => ({ unwrap: vi.fn() })), { isLoading: false }],
   useBookSlotMutation: () => [vi.fn(), { isLoading: false }],
   useUnbookSlotMutation: () => [vi.fn(), { isLoading: false }],
   useBookPrivateSlotMutation: () => [vi.fn(), { isLoading: false }],
   useCancelPrivateBookingMutation: () => [vi.fn(), { isLoading: false }],
   useCreateSwapRequestMutation: () => [vi.fn(), { isLoading: false }],
+  useCancelZoomCommerceRequestMutation: () => [vi.fn(), { isLoading: false }],
+  useCompleteZoomSessionMutation: () => [completeSession, { isLoading: false }],
+  useLazyGetZoomCompletionDraftQuery: () => [loadCompletionDraft, { isFetching: false }],
+  useSaveSelfReportedAttendanceMutation: () => [vi.fn(), { isLoading: false }],
 }))
 
 vi.mock('../../../src/features/zoom/services/zoom.api', () => ({
@@ -137,6 +152,7 @@ let CoachZoomPanel: typeof import('../../../src/features/zoom/CoachZoomPanel').C
 let getCoachSessionInitialValues: typeof import('../../../src/features/zoom/CoachZoomPanel').getCoachSessionInitialValues
 let resolveCoachHeaderName: typeof import('../../../src/features/zoom/CoachZoomPanel').resolveCoachHeaderName
 let findPendingCoachRequestSession: typeof import('../../../src/features/zoom/CoachZoomPanel').findPendingCoachRequestSession
+let parseCoachTargetScheduledAt: typeof import('../../../src/features/zoom/CoachZoomPanel').parseCoachTargetScheduledAt
 
 describe('CoachZoomPanel', () => {
   beforeEach(async () => {
@@ -158,11 +174,15 @@ describe('CoachZoomPanel', () => {
     ]
     attendeesBySessionId = {}
     coachProfile = { profile: { displayName: 'Nadya' } }
+    rescheduleMutation = vi.fn(() => ({ unwrap: () => Promise.resolve() }))
+    loadCompletionDraft = vi.fn(() => ({ unwrap: () => Promise.resolve({ available: true, topic: 'Фактична тема', summary: null, keyPoints: [], recordingUrl: null }) }))
+    completeSession = vi.fn(() => ({ unwrap: () => Promise.resolve() }))
     const module = await loadPanel()
     CoachZoomPanel = module.CoachZoomPanel
     getCoachSessionInitialValues = module.getCoachSessionInitialValues
     resolveCoachHeaderName = module.resolveCoachHeaderName
     findPendingCoachRequestSession = module.findPendingCoachRequestSession
+    parseCoachTargetScheduledAt = module.parseCoachTargetScheduledAt
   })
 
   it('maps canonical coach session facts to the approved calendar card colours', () => {
@@ -199,6 +219,123 @@ describe('CoachZoomPanel', () => {
     expect(findPendingCoachRequestSession([pending, paid], 'request-42')).toEqual(pending)
     expect(findPendingCoachRequestSession([pending, paid], 'request-paid')).toBeNull()
     expect(findPendingCoachRequestSession([pending, paid], 'foreign-request')).toBeNull()
+  })
+
+  it.each(['manual', 'auto'] as const)('opens the exact completion form in %s mode without completing it', async (completionMode) => {
+    const previousActEnvironment = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    const target = { id: 'group-target', scheduledAt: '2026-09-07T17:00:00.000Z', topic: 'Групова практика', status: 'SCHEDULED' as const, type: 'group_practice', zoomLink: '', canEdit: true }
+    calendarSessions = [target]
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    try {
+      await act(async () => { root.render(createElement(CoachZoomPanel, { expertId: 'expert-1', targetSessionId: target.id, targetScheduledAt: target.scheduledAt, targetCompletionMode: completionMode })) })
+      expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain('Зберегти та завершити')
+      expect(loadCompletionDraft).toHaveBeenCalledTimes(completionMode === 'auto' ? 1 : 0)
+      if (completionMode === 'auto') {
+        expect(loadCompletionDraft).toHaveBeenCalledWith(target.id)
+        expect([...document.querySelectorAll('input')].some((input) => input.value === 'Фактична тема')).toBe(true)
+      }
+      expect(completeSession).not.toHaveBeenCalled()
+    } finally {
+      await act(async () => { root.unmount() })
+      container.remove()
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', previousActEnvironment)
+    }
+  })
+
+  it('opens only an exact attention target in its canonical week and ignores invalid or unavailable targets', async () => {
+    const previousActEnvironment = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    const target = {
+      id: 'attention-target', scheduledAt: '2026-10-19T17:00:00.000Z', topic: 'Цільова сесія',
+      status: 'SCHEDULED' as const, type: 'individual', zoomLink: '', canEdit: true,
+    }
+    calendarSessions = [target]
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    try {
+      await act(async () => { root.render(createElement(CoachZoomPanel, {
+        expertId: 'expert-1', targetSessionId: target.id, targetScheduledAt: target.scheduledAt,
+      })) })
+      expect(calendarQueryCalls[0]?.args.from).toContain('2026-10-18')
+      expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain('Цільова сесія')
+
+      await act(async () => { root.unmount() })
+      const invalidRoot = createRoot(container)
+      await act(async () => { invalidRoot.render(createElement(CoachZoomPanel, {
+        expertId: 'expert-1', targetSessionId: 'foreign-session', targetScheduledAt: target.scheduledAt,
+      })) })
+      expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+      await act(async () => { invalidRoot.unmount() })
+    } finally {
+      container.remove()
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', previousActEnvironment)
+    }
+
+    expect(parseCoachTargetScheduledAt('not-a-date')).toBeNull()
+    expect(parseCoachTargetScheduledAt(target.scheduledAt)?.toISOString()).toBe(target.scheduledAt)
+  })
+
+  it('scrolls and focuses the selected existing coach day without changing calendar data', async () => {
+    const previousActEnvironment = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    calendarSessions = [{
+      id: 'thursday-session', scheduledAt: '2026-09-10T11:00:00.000Z', topic: 'Цільова картка',
+      status: 'SCHEDULED' as const, type: 'individual', zoomLink: '', canEdit: true,
+    }, {
+      id: 'monday-attention', scheduledAt: '2026-09-07T12:00:00.000Z', topic: 'Потребує уваги',
+      status: 'SCHEDULED' as const, type: 'individual', zoomLink: '', canEdit: true, commerceStatus: 'EXPIRED' as const,
+    }]
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView })
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    try {
+      await act(async () => { root.render(createElement(CoachZoomPanel, { expertId: 'expert-1' })) })
+      const selector = container.querySelector<HTMLButtonElement>('[data-coach-day-selector-date="2026-09-10"]')
+      const section = container.querySelector<HTMLElement>('#coach-week-day-2026-09-10')
+      expect(selector).not.toBeNull()
+      expect(section).not.toBeNull()
+
+      await act(async () => { selector?.click() })
+
+      expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' })
+      expect(document.activeElement).toBe(section)
+      expect(selector?.getAttribute('aria-pressed')).toBe('true')
+      const dayHeader = container.querySelector<HTMLButtonElement>('[data-coach-day-header="2026-09-10"]')
+      expect(dayHeader?.getAttribute('aria-expanded')).toBe('true')
+      expect(dayHeader?.parentElement?.dataset.coachDaySelected).toBe('true')
+      expect(container.querySelector('[data-coach-session-id="thursday-session"] [data-coach-time-rail="true"]')?.textContent).toContain('14:00')
+
+      await act(async () => { dayHeader?.click() })
+      expect(dayHeader?.getAttribute('aria-expanded')).toBe('false')
+      expect(container.querySelector('[data-coach-session-id="thursday-session"]')).toBeNull()
+
+      await act(async () => { dayHeader?.click() })
+      expect(dayHeader?.getAttribute('aria-expanded')).toBe('true')
+      expect(container.querySelector('[data-coach-session-id="thursday-session"]')).not.toBeNull()
+
+      const dayMode = [...container.querySelectorAll<HTMLButtonElement>('[data-coach-calendar-modes] button')].find((button) => button.textContent === 'ДЕНЬ')
+      const listMode = [...container.querySelectorAll<HTMLButtonElement>('[data-coach-calendar-modes] button')].find((button) => button.textContent === 'СПИСОК')
+      await act(async () => { dayMode?.click() })
+      expect(dayMode?.getAttribute('aria-pressed')).toBe('true')
+      expect(container.querySelectorAll('[data-coach-week-date]')).toHaveLength(1)
+      expect(container.querySelector('[data-coach-session-id="monday-attention"]')).toBeNull()
+
+      await act(async () => { listMode?.click() })
+      expect(listMode?.getAttribute('aria-pressed')).toBe('true')
+      expect(container.querySelectorAll('[data-coach-list-session]')).toHaveLength(2)
+      expect(container.innerHTML.indexOf('monday-attention')).toBeLessThan(container.innerHTML.indexOf('thursday-session'))
+      expect(container.querySelector('[data-coach-day-selector-date="2026-09-07"] .bg-rose-400')).not.toBeNull()
+    } finally {
+      await act(async () => { root.unmount() })
+      container.remove()
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', previousActEnvironment)
+    }
   })
 
   it('renders the approved compact weekly diary shell without a duplicated Today card', () => {
@@ -259,7 +396,7 @@ describe('CoachZoomPanel', () => {
 
     const markup = renderPanel()
 
-    expect(markup).toContain('Панель коуча')
+    expect(markup).toContain('Календар коуча')
     expect(markup).toContain('Nadya · Starway Studio')
     expect(markup).not.toContain('Vira · Starway Studio')
     expect(markup).not.toContain('Starway System · Starway Studio')
@@ -364,7 +501,7 @@ describe('CoachZoomPanel', () => {
     expect(availableSlot).toContain('Індивідуальний слот')
     expect(availableSlot).toContain('ДОСТУПНИЙ')
     expect(availableSlot).toContain('РЕДАГУВАТИ СЛОТ')
-    expect(availableSlot).toContain('ПЕРЕНЕСТИ СЛОТ')
+    expect(availableSlot).toContain('ПЕРЕНЕСТИ СЕСІЮ')
     expect(availableSlot).toContain('ВИДАЛИТИ СЛОТ')
     expect(availableSlot).not.toContain('СКАСУВАТИ СЕСІЮ')
     const requested = renderActions({ commerceRequestId: 'request-1', commerceStatus: 'REQUESTED' })
@@ -391,7 +528,7 @@ describe('CoachZoomPanel', () => {
     expect(pastSlot).toContain('Індивідуальний слот')
     expect(pastSlot).toContain('МИНУВ')
     expect(pastSlot).not.toContain('ПЕРЕНЕСТИ СЕСІЮ')
-    expect(pastSlot).not.toContain('ПЕРЕНЕСТИ СЛОТ')
+    expect(pastSlot).not.toContain('ПЕРЕНЕСТИ СЕСІЮ')
     expect(pastSlot).not.toContain('ЗАВЕРШИТИ СЕСІЮ')
     expect(pastSlot).toContain('ВИДАЛИТИ СЛОТ')
 
@@ -418,13 +555,186 @@ describe('CoachZoomPanel', () => {
     expect(markup).toContain('Було:')
   })
 
+  it('labels an already approved Individual request as awaiting payment while retaining details without decision actions', async () => {
+    const previousActEnvironment = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    calendarSessions = [{
+      id: 'awaiting-payment', scheduledAt: '2026-09-09T12:00:00.000Z', topic: 'Індивідуальна сесія',
+      status: 'SCHEDULED', type: 'individual', zoomLink: '', canEdit: true,
+      commerceRequestId: 'approved-request', commerceStatus: 'APPROVED_PENDING_PAYMENT',
+    }]
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    try {
+      await act(async () => { root.render(createElement(CoachZoomPanel, { expertId: 'expert-1' })) })
+      const card = container.querySelector<HTMLButtonElement>('button[aria-label="Деталі сесії: Індивідуальна сесія"]')
+      expect(card).not.toBeNull()
+      await act(async () => { card?.click() })
+
+      const dialog = document.body.querySelector('[role="dialog"]')
+      expect(dialog?.querySelector('h3')?.textContent).toBe('Очікує оплату користувачем')
+      const actions = [...(dialog?.querySelectorAll('button') ?? [])].map((button) => button.textContent?.trim())
+      expect(actions).toContain('ВІДКРИТИ ДЕТАЛІ')
+      expect(actions).not.toContain('ПІДТВЕРДИТИ ЗАПИТ')
+      expect(actions).not.toContain('ВІДХИЛИТИ ЗАПИТ')
+      expect(actions).not.toContain('ПОВТОРИТИ ОПЛАТУ')
+    } finally {
+      await act(async () => { root.unmount() })
+      container.remove()
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', previousActEnvironment)
+    }
+  })
+
+  it('opens the free-slot deletion confirmation directly from the diary trash button', async () => {
+    const previousActEnvironment = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    calendarSessions = [{
+      id: 'free-slot', scheduledAt: '2026-09-09T10:00:00.000Z', topic: 'Вільний слот',
+      status: 'SCHEDULED', type: 'individual', zoomLink: '', canEdit: true,
+      isDisposableIndividualSlot: true, durationMinutes: 60,
+    }]
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    try {
+      await act(async () => { root.render(createElement(CoachZoomPanel, { expertId: 'expert-1' })) })
+      const trash = container.querySelector<HTMLButtonElement>('button[aria-label="Видалити слот: Вільний слот"]')
+      expect(trash).not.toBeNull()
+      await act(async () => { trash?.click() })
+
+      const dialog = document.body.querySelector('[role="dialog"]')
+      expect(dialog?.querySelector('h3')?.textContent).toBe('ВИДАЛИТИ СЛОТ?')
+      expect(dialog?.textContent).toContain('Слот буде видалено з календаря.')
+    } finally {
+      await act(async () => { root.unmount() })
+      container.remove()
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', previousActEnvironment)
+    }
+  })
+
   it('maps canonical reschedule failures to actionable rollback messages', async () => {
     const { getCoachRescheduleErrorMessage } = await loadPanel()
 
+    expect(getCoachRescheduleErrorMessage('RESCHEDULE_OUTSIDE_AVAILABILITY')).toContain('графік')
     expect(getCoachRescheduleErrorMessage('RESCHEDULE_TARGET_UNAVAILABLE')).toContain('недоступний')
     expect(getCoachRescheduleErrorMessage('RESCHEDULE_COMMERCE_LOCKED')).toContain('бронювання')
     expect(getCoachRescheduleErrorMessage('RESCHEDULE_FORBIDDEN')).toContain('прав')
     expect(getCoachRescheduleErrorMessage(null)).toContain('Не вдалося')
+  })
+
+  it('guides a Group Practice outside working hours to its target-week availability without rescheduling', async () => {
+    const previousActEnvironment = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    vi.setSystemTime(new Date('2026-10-29T12:00:00.000Z'))
+    calendarSessions = [{
+      id: 'november-group', scheduledAt: '2026-11-02T17:00:00.000Z', topic: 'ФОКУС',
+      status: 'SCHEDULED', type: 'group_practice', zoomLink: '', canEdit: true,
+      attendeesCount: 0, remainingSlots: 50, durationMinutes: 60,
+    }]
+    rescheduleMutation = vi.fn(() => ({ unwrap: () => Promise.reject({ data: { error: 'RESCHEDULE_OUTSIDE_AVAILABILITY' } }) }))
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    const click = async (name: string) => {
+      const button = [...document.body.querySelectorAll('button')].find((candidate) => (
+        candidate.getAttribute('aria-label') === name || candidate.textContent?.trim() === name
+      ))
+      expect(button, `button ${name}`).toBeTruthy()
+      await act(async () => { button?.click() })
+    }
+
+    try {
+      await act(async () => { root.render(createElement(CoachZoomPanel, { expertId: 'expert-1' })) })
+      await click('Наступний тиждень')
+      await click('Деталі сесії: ФОКУС')
+      await click('ПЕРЕНЕСТИ ПРАКТИКУ')
+      const dateInput = document.body.querySelector<HTMLInputElement>('input[type="date"]')
+      expect(dateInput).not.toBeNull()
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(dateInput, '2026-11-03')
+        dateInput?.dispatchEvent(new Event('input', { bubbles: true }))
+        dateInput?.dispatchEvent(new Event('change', { bubbles: true }))
+      })
+      await click('ПРОДОВЖИТИ')
+
+      const confirmation = document.body.querySelector('[role="dialog"]')
+      expect(confirmation?.querySelector('h3')?.textContent).toBe('Підтвердити перенесення')
+      expect(confirmation?.textContent).toContain('ФОКУС')
+      expect(confirmation?.textContent).toContain('ГРУПОВА ПРАКТИКА')
+      expect(confirmation?.textContent).toContain('Учасників')
+      expect(confirmation?.textContent).toContain('Telegram-повідомлень')
+      await click('ПІДТВЕРДИТИ ПЕРЕНЕСЕННЯ')
+
+      expect(rescheduleMutation).toHaveBeenCalledExactlyOnceWith({ id: 'november-group', scheduledAt: '2026-11-03T17:00:00.000Z' })
+      expect(document.body.textContent).toContain('у графіку коуча немає доступності')
+      expect(document.body.textContent).toContain('19:00–20:00')
+      await click('ВИПРАВИТИ ГРАФІК')
+      expect(container.querySelector('button[aria-pressed="true"]')?.textContent).toBe('МОЯ ДОСТУПНІСТЬ')
+      expect(rescheduleMutation).toHaveBeenCalledTimes(1)
+    } finally {
+      await act(async () => { root.unmount() })
+      container.remove()
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', previousActEnvironment)
+    }
+  })
+
+  it('keeps the reschedule result open with Kyiv times and the existing attendee count after a Group Practice move', async () => {
+    const previousActEnvironment = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    vi.setSystemTime(new Date('2026-10-29T12:00:00.000Z'))
+    calendarSessions = [{
+      id: 'rescheduled-group', scheduledAt: '2026-11-02T17:00:00.000Z', topic: 'ФОКУС',
+      status: 'SCHEDULED', type: 'group_practice', zoomLink: '', canEdit: true,
+      attendeesCount: 12, remainingSlots: 38, durationMinutes: 60,
+    }]
+    rescheduleMutation = vi.fn(() => ({
+      unwrap: () => Promise.resolve({
+        session: { ...calendarSessions[0], scheduledAt: '2026-11-03T17:00:00.000Z' },
+        idempotent: false,
+      }),
+    }))
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    const click = async (name: string) => {
+      const button = [...document.body.querySelectorAll('button')].find((candidate) => (
+        candidate.getAttribute('aria-label') === name || candidate.textContent?.trim() === name
+      ))
+      expect(button, `button ${name}`).toBeTruthy()
+      await act(async () => { button?.click() })
+    }
+
+    try {
+      await act(async () => { root.render(createElement(CoachZoomPanel, { expertId: 'expert-1' })) })
+      await click('Наступний тиждень')
+      await click('Деталі сесії: ФОКУС')
+      await click('ПЕРЕНЕСТИ ПРАКТИКУ')
+      const dateInput = document.body.querySelector<HTMLInputElement>('input[type="date"]')
+      expect(dateInput).not.toBeNull()
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(dateInput, '2026-11-03')
+        dateInput?.dispatchEvent(new Event('input', { bubbles: true }))
+        dateInput?.dispatchEvent(new Event('change', { bubbles: true }))
+      })
+      await click('ПРОДОВЖИТИ')
+      await click('ПІДТВЕРДИТИ ПЕРЕНЕСЕННЯ')
+
+      const dialog = document.body.querySelector('[role="dialog"]')
+      expect(dialog?.querySelector('h3')?.textContent).toBe('Практику перенесено')
+      expect(dialog?.textContent).toContain('Було:')
+      expect(dialog?.textContent).toContain('Буде:')
+      expect(dialog?.textContent).toContain('Учасники: 12')
+      expect(dialog?.textContent).toContain('час за Києвом')
+      expect(dialog?.textContent).toContain('ПЕРЕНЕСЕНО')
+      expect(dialog?.textContent).toContain('ФОКУС')
+      expect(dialog?.textContent).toContain('учасники, питання, місткість і Zoom-посилання збережені')
+      expect(rescheduleMutation).toHaveBeenCalledExactlyOnceWith({ id: 'rescheduled-group', scheduledAt: '2026-11-03T17:00:00.000Z' })
+    } finally {
+      await act(async () => { root.unmount() })
+      container.remove()
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', previousActEnvironment)
+    }
   })
 
   it('renders the coach week as compact effective-availability day cards without inline session actions', () => {
@@ -443,7 +753,7 @@ describe('CoachZoomPanel', () => {
     expect(markup).toContain('19:00–20:00')
     expect(markup).toContain('ON')
     expect(markup).toContain('OFF')
-    expect(markup).toContain('ВИХІДНИЙ')
+    expect(markup).toContain('class="sr-only">OFF')
     expect(markup).toContain('Аналіз · Катерина')
     expect(markup).toContain('ОЧІКУЄ ОПЛАТИ')
     expect(markup).not.toContain('На цей день немає запланованих зустрічей')
@@ -814,9 +1124,9 @@ describe('CoachZoomPanel', () => {
 
 
   it('keeps compact row selection and empty-day creation on the same owner', () => {
-    const source = readFileSync(new URL('../../../src/features/zoom/CoachZoomPanel.tsx', import.meta.url), 'utf8')
-    const headerSource = readFileSync(new URL('../../../src/features/zoom/components/coach/CoachPanelHeader.tsx', import.meta.url), 'utf8')
-    const diarySource = readFileSync(new URL('../../../src/features/zoom/components/calendar/CoachWeeklyDiary.tsx', import.meta.url), 'utf8')
+    const source = readFileSync(new URL('../../../src/features/zoom/CoachZoomPanel.tsx', sourceTestUrl), 'utf8')
+    const headerSource = readFileSync(new URL('../../../src/features/zoom/components/coach/CoachPanelHeader.tsx', sourceTestUrl), 'utf8')
+    const diarySource = readFileSync(new URL('../../../src/features/zoom/components/calendar/CoachWeeklyDiary.tsx', sourceTestUrl), 'utf8')
 
     expect(headerSource).toContain('onClick={() => onCreateSession(new Date())}')
     expect(source).toContain('onCreateSession={handleCreateForDate}')
@@ -827,22 +1137,41 @@ describe('CoachZoomPanel', () => {
     expect(diarySource).toContain('data-coach-week-date={day.key}')
     expect(diarySource).toContain('canDropOnDay')
     expect(diarySource).toContain('aria-label={`Видалити слот: ${session.topic}`}')
-    expect(source).toContain('onDeleteSlot={(session) => requestFreeSlotDeletion(session.id)}')
+    expect(source).toContain('onDeleteSlot={(session) => {\n          setSelectedSession(session)\n          requestFreeSlotDeletion(session.id)')
     expect(source).toContain('useRescheduleCoachSessionMutation()')
     expect(source).toContain('await rescheduleCoachSession({ id: rescheduleDraft.session.id, scheduledAt: rescheduleDraft.scheduledAt }).unwrap()')
     expect(source).toContain('ПІДТВЕРДИТИ ПЕРЕНЕСЕННЯ')
     expect(diarySource).toContain('data-coach-session-id={session.id}')
+    expect(diarySource).toContain('aria-label={`Деталі сесії: ${session.topic}`}')
+    expect(diarySource).toContain('ДЕТАЛІ<ChevronRight')
+    expect(diarySource).not.toContain('MoreHorizontal')
+    expect(diarySource).toContain('data-coach-day-selector="true"')
+    expect(diarySource).toContain('grid grid-cols-7 overflow-hidden')
+    expect(diarySource).toContain('data-coach-time-rail="true"')
+    expect(diarySource).toContain('grid-cols-[4rem_minmax(0,1fr)]')
+    expect(diarySource).toContain('before:left-[3.5rem]')
+    expect(diarySource).toContain('id={`coach-week-day-${day.key}`}')
+    expect(diarySource).toContain('section.scrollIntoView({ behavior: \'smooth\', block: \'start\' })')
+    expect(diarySource).toContain('section.focus({ preventScroll: true })')
+    expect(diarySource).toContain('data-coach-day-header={day.key}')
+    expect(diarySource).toContain('aria-expanded={day.sessions.length > 0 ? isExpanded : undefined}')
+    expect(diarySource).toContain('data-coach-day-selected={isSelected || undefined}')
+    expect(diarySource).toContain('data-coach-calendar-modes="true"')
+    expect(diarySource).toContain("type CoachCalendarViewMode = 'week' | 'day' | 'list'")
+    expect(diarySource).toContain('getDayIndicatorTone(day.sessions)')
+    expect(diarySource).toContain('UK_DAY_LONG[day.label]')
+    expect(diarySource).toContain("const showCompactStatus = compactStatus")
     expect(source).not.toContain('flex items-start justify-between gap-2">\n              <p className="min-w-0 text-[13px] font-semibold leading-snug text-white">')
   })
 
 
   it('hosts coach create/edit/details/completion actions in one centered modal owner instead of inline week-row actions', () => {
-    const source = readFileSync(new URL('../../../src/features/zoom/CoachZoomPanel.tsx', import.meta.url), 'utf8')
-    const modalSource = readFileSync(new URL('../../../src/features/zoom/components/coach/CoachActionModal.tsx', import.meta.url), 'utf8')
-    const baseModalSource = readFileSync(new URL('../../../src/features/modals/BaseModal.tsx', import.meta.url), 'utf8')
-    const actionsSource = readFileSync(new URL('../../../src/features/zoom/components/coach/CoachSessionActions.tsx', import.meta.url), 'utf8')
-    const sessionCardSource = readFileSync(new URL('../../../src/features/zoom/components/calendar/SessionCard.tsx', import.meta.url), 'utf8')
-    const zoomApiSource = readFileSync(new URL('../../../src/features/zoom/zoom.api.ts', import.meta.url), 'utf8')
+    const source = readFileSync(new URL('../../../src/features/zoom/CoachZoomPanel.tsx', sourceTestUrl), 'utf8')
+    const modalSource = readFileSync(new URL('../../../src/features/zoom/components/coach/CoachActionModal.tsx', sourceTestUrl), 'utf8')
+    const baseModalSource = readFileSync(new URL('../../../src/features/modals/BaseModal.tsx', sourceTestUrl), 'utf8')
+    const actionsSource = readFileSync(new URL('../../../src/features/zoom/components/coach/CoachSessionActions.tsx', sourceTestUrl), 'utf8')
+    const sessionCardSource = readFileSync(new URL('../../../src/features/zoom/components/calendar/SessionCard.tsx', sourceTestUrl), 'utf8')
+    const zoomApiSource = readFileSync(new URL('../../../src/features/zoom/zoom.api.ts', sourceTestUrl), 'utf8')
 
     expect(modalSource).toContain('<BaseModal')
     expect(modalSource).toContain('role="dialog"')
@@ -865,7 +1194,7 @@ describe('CoachZoomPanel', () => {
     expect(source).toContain("'ДЕТАЛІ СЛОТА'")
     expect(source).toContain("'ДЕТАЛІ СЕСІЇ'")
     expect(actionsSource).toContain("'РЕДАГУВАТИ СЛОТ'")
-    expect(actionsSource).toContain("'ПЕРЕНЕСТИ ПРАКТИКУ' : 'ПЕРЕНЕСТИ СЛОТ'")
+    expect(actionsSource).toContain("'ПЕРЕНЕСТИ ПРАКТИКУ' : 'ПЕРЕНЕСТИ СЕСІЮ'")
     expect(actionsSource).toContain('ВИДАЛИТИ СЛОТ</button>')
     expect(source).toContain("'ВИДАЛИТИ СЛОТ?'")
     expect(source).toContain('Слот буде видалено з календаря.')
@@ -929,8 +1258,8 @@ describe('CoachZoomPanel', () => {
   })
 
   it('keeps availability as an explicit secondary mode while calendar stays the default', () => {
-    const source = readFileSync(new URL('../../../src/features/zoom/CoachZoomPanel.tsx', import.meta.url), 'utf8')
-    const headerSource = readFileSync(new URL('../../../src/features/zoom/components/coach/CoachPanelHeader.tsx', import.meta.url), 'utf8')
+    const source = readFileSync(new URL('../../../src/features/zoom/CoachZoomPanel.tsx', sourceTestUrl), 'utf8')
+    const headerSource = readFileSync(new URL('../../../src/features/zoom/components/coach/CoachPanelHeader.tsx', sourceTestUrl), 'utf8')
 
     expect(source).toContain("useState<'calendar' | 'availability'>('calendar')")
     expect(headerSource).toContain("onChangeCalendarMode('availability')")

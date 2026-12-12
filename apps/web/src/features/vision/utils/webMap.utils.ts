@@ -1,4 +1,15 @@
 import type { MonthPlan, WebMap } from "@/features/web-map/services/web-map.api"
+import { isWheelSphereId, WHEEL_CATEGORY_MAP } from '@/features/wheel/types/wheel.types'
+
+// Only translate exact legacy fallback templates; never rewrite user-authored text.
+export function displayWebMapText(text: string, sphere: string): string {
+  if (!isWheelSphereId(sphere)) return text
+  const label = WHEEL_CATEGORY_MAP.get(sphere)?.nameUk
+  if (!label) return text
+  if (text === `Стабілізувати сферу ${sphere}`) return `Стабілізувати сферу «${label}»`
+  if (text === `Перехід від поточного стану до нової норми через короткий системний цикл у сфері "${sphere}".`) return `Перехід від поточного стану до нової норми через короткий системний цикл у сфері «${label}».`
+  return text
+}
 
 function compareMonthPlans(left: MonthPlan, right: MonthPlan) {
   if (left.year !== right.year) {

@@ -11,6 +11,7 @@ export type TrialStatus = {
 }
 
 export interface UserSystemState {
+  canUpgradeFocusToAi: boolean
   accessControl: {
     accessLevel: 'GUEST' | 'LEAD' | 'CLIENT'
     currentFlow: 'lead-magnet' | 'mentor' | null
@@ -24,7 +25,7 @@ export interface UserSystemState {
     telegramEnabled: boolean
   }
   zoomAccess: {
-    state: 'NO_ACCESS' | 'FOCUS_ACTIVE' | 'FREE_WEEK1' | 'PREMIUM'
+    state: 'NO_ACCESS' | 'FOCUS_ACTIVE' | 'TEST_FOCUS_ACTIVE' | 'FREE_WEEK1' | 'PREMIUM'
     isActive: boolean
     hasFocus: boolean
     expiresAt: string | null
@@ -77,6 +78,13 @@ export const accessApi = api.injectEndpoints({
       keepUnusedDataFor: 600,
       providesTags: ['Access', 'Products'],
     }),
+    getFocusSimulation: builder.query<{ available: boolean }, void>({
+      query: () => '/subscriptions/test/focus',
+    }),
+    activateFocusSimulation: builder.mutation<{ ok: boolean }, { sessionId: string }>({
+      query: (body) => ({ url: '/subscriptions/test/focus', method: 'POST', body }),
+      invalidatesTags: ['Access', 'ZoomSession'],
+    }),
     getTrialStatus: builder.query<TrialStatus, void>({
       query: () => '/trial/status',
       keepUnusedDataFor: 600,
@@ -85,4 +93,4 @@ export const accessApi = api.injectEndpoints({
   }),
 })
 
-export const { useGetMyAccessQuery, useGetMySystemStateQuery, useGetTrialStatusQuery } = accessApi
+export const { useGetMyAccessQuery, useGetMySystemStateQuery, useGetTrialStatusQuery, useGetFocusSimulationQuery, useActivateFocusSimulationMutation } = accessApi

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 
 import { InfoHint } from '@/ui'
 import { getMicroTaskSphereMeta } from '../utils/sphereMeta'
@@ -18,6 +18,7 @@ interface Props {
   isLoading?: boolean
   activeEmptyText?: string
   xpBadgeText?: string | null
+  compactFilters?: boolean
 }
 
 type TaskStatusFilter = 'active' | 'done' | 'missed' | 'all'
@@ -67,12 +68,15 @@ export function MicroTaskList({
   title,
   pageSize = 6,
   isLoading = false,
-  activeEmptyText = 'Задачі ще формуються AI після ранкової сесії',
+  activeEmptyText = 'Готуємо твої мікрозавдання…',
   xpBadgeText,
+  compactFilters = false,
 }: Props) {
   const [statusFilter, setStatusFilter] = useState<TaskStatusFilter>('active')
   const [sphereFilter, setSphereFilter] = useState<string>('all')
   const [page, setPage] = useState(1)
+  const [filtersExpanded, setFiltersExpanded] = useState(false)
+  const filterPanelId = useId()
 
   const sphereOptions = useMemo(() => {
     const seen = new Set<string>()
@@ -131,69 +135,103 @@ export function MicroTaskList({
         </div>
       ) : null}
 
-      <div className="rounded-[24px] border border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.03)] p-3">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap gap-2">
-            {STATUS_FILTERS.map(filter => (
+      <div className={compactFilters ? 'flex flex-col gap-4 max-md:flex-col-reverse max-md:gap-2' : 'space-y-4'}>
+        <div className={compactFilters ? 'space-y-2' : undefined}>
+          {compactFilters ? (
+            <div className="flex min-w-0 flex-wrap items-center gap-2 md:hidden">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" aria-live="polite">
+                <span className="rounded-full border border-[#378ADD] bg-[rgba(55,138,221,0.14)] px-3 py-1.5 text-xs font-semibold text-[#73B6FF]">
+                  {STATUS_FILTERS.find(filter => filter.value === statusFilter)?.label}
+                </span>
+                {sphereFilter !== 'all' ? (
+                  <span className="min-w-0 break-words rounded-full border border-white/10 px-2 py-1 text-xs text-[var(--text-secondary)]">
+                    {sphereOptions.find(option => option.value === sphereFilter)?.label ?? getMicroTaskSphereMeta(sphereFilter).label}
+                  </span>
+                ) : null}
+              </div>
               <button
-                key={filter.value}
                 type="button"
-                onClick={() => {
-                  setStatusFilter(filter.value)
-                  if (filter.value === 'all') {
-                    setSphereFilter('all')
-                  }
-                }}
-                className={[
-                  'rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors',
-                  statusFilter === filter.value
-                    ? 'border-[#378ADD] bg-[rgba(55,138,221,0.14)] text-[#73B6FF] shadow-[0_0_0_1px_rgba(55,138,221,0.14)]'
-                    : 'border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.04)] text-[var(--text-muted)] hover:text-[var(--text-primary)]',
-                ].join(' ')}
+                aria-expanded={filtersExpanded}
+                aria-controls={filterPanelId}
+                onClick={() => setFiltersExpanded(expanded => !expanded)}
+                className="min-h-11 shrink-0 rounded-full border border-white/10 bg-white/5 px-3 text-xs font-semibold text-[var(--text-primary)]"
               >
-                {filter.label}
+                Фільтри
               </button>
-            ))}
-          </div>
+            </div>
+          ) : null}
+          <div
+            id={filterPanelId}
+            className={[
+              'rounded-[24px] border border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.03)] p-3',
+              compactFilters && !filtersExpanded ? 'hidden md:block' : '',
+            ].join(' ')}
+          >
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex flex-wrap gap-2">
+                {STATUS_FILTERS.map(filter => (
+                  <button
+                    aria-pressed={statusFilter === filter.value}
+                    key={filter.value}
+                    type="button"
+                    onClick={() => {
+                      setStatusFilter(filter.value)
+                      if (filter.value === 'all') {
+                        setSphereFilter('all')
+                      }
+                    }}
+                    className={[
+                      'rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors',
+                      statusFilter === filter.value
+                        ? 'border-[#378ADD] bg-[rgba(55,138,221,0.14)] text-[#73B6FF] shadow-[0_0_0_1px_rgba(55,138,221,0.14)]'
+                        : 'border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.04)] text-[var(--text-muted)] hover:text-[var(--text-primary)]',
+                    ].join(' ')}
+                  >
+                    {filter.label}
+                  </button>
+                ))}
+              </div>
 
-          <div className="flex flex-wrap gap-2">
-            {sphereOptions.map(option => (
-              <button
-                key={option.value}
-                type="button"
-                onClick={() => setSphereFilter(option.value)}
-                className={[
-                  'rounded-full border px-3 py-1.5 text-xs transition-colors',
-                  sphereFilter === option.value
-                    ? 'border-[rgba(255,255,255,0.16)] bg-[rgba(255,255,255,0.08)] text-[var(--text-primary)]'
-                    : 'border-[rgba(255,255,255,0.06)] bg-[rgba(255,255,255,0.03)] text-[var(--text-muted)] hover:text-[var(--text-primary)]',
-                ].join(' ')}
-              >
-                {option.label}
-              </button>
-            ))}
+              <div className="flex flex-wrap gap-2">
+                {sphereOptions.map(option => (
+                  <button
+                    aria-pressed={sphereFilter === option.value}
+                    key={option.value}
+                    type="button"
+                    onClick={() => setSphereFilter(option.value)}
+                    className={[
+                      'rounded-full border px-3 py-1.5 text-xs transition-colors',
+                      sphereFilter === option.value
+                        ? 'border-[rgba(255,255,255,0.16)] bg-[rgba(255,255,255,0.08)] text-[var(--text-primary)]'
+                        : 'border-[rgba(255,255,255,0.06)] bg-[rgba(255,255,255,0.03)] text-[var(--text-muted)] hover:text-[var(--text-primary)]',
+                    ].join(' ')}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
 
-      </div>
-
-      {!isLoading ? (
-        <div className="count-row">
-          <span className="text-xs text-[var(--text-muted)]">
-            Показано {filteredTasks.length} з {tasks.length}
-          </span>
-          <div className="flex items-center gap-3">
-            {xpBadgeText ? (
-              <span className="rounded-full border border-[rgba(239,159,39,0.24)] bg-[rgba(239,159,39,0.12)] px-3 py-1 text-xs font-semibold text-[#F2B24B]">
-                {xpBadgeText}
-              </span>
-            ) : null}
+        {!isLoading ? (
+          <div className="count-row">
             <span className="text-xs text-[var(--text-muted)]">
-              Сторінка {page} з {totalPages}
+              Показано {filteredTasks.length} з {tasks.length}
             </span>
+            <div className="flex items-center gap-3">
+              {xpBadgeText ? (
+                <span className="rounded-full border border-[rgba(239,159,39,0.24)] bg-[rgba(239,159,39,0.12)] px-3 py-1 text-xs font-semibold text-[#F2B24B]">
+                  {xpBadgeText}
+                </span>
+              ) : null}
+              <span className="text-xs text-[var(--text-muted)]">
+                Сторінка {page} з {totalPages}
+              </span>
+            </div>
           </div>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
 
       {isLoading ? (
         <div className="grid gap-3">
@@ -221,10 +259,11 @@ export function MicroTaskList({
         </div>
       ) : pagedTasks.length > 0 ? (
         <div className="grid gap-3">
-          {pagedTasks.map(task => (
+          {pagedTasks.map((task, index) => (
             <MicroTaskCard
               key={task.id}
               task={task}
+              position={(page - 1) * pageSize + index + 1}
               onComplete={() => onComplete(task.id)}
               onSkip={onSkip ? () => onSkip(task.id) : undefined}
               onDelete={onDelete ? () => onDelete(task.id) : undefined}

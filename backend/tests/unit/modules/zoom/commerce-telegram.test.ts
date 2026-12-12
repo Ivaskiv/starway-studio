@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
   pending: [] as any[], expired: [] as any[],
   deliveries: [] as any[],
   deliveryUpdate: vi.fn(),
-  send: vi.fn(), deliver: vi.fn(), opsDeliver: vi.fn(), coachDeliver: vi.fn(), coach: null as any, approve: vi.fn(), reject: vi.fn(), checkout: vi.fn(), deadline: vi.fn(), checkoutSession: vi.fn(),
+  send: vi.fn(), deliver: vi.fn(), opsDeliver: vi.fn(), coachDeliver: vi.fn(), coach: null as any, actor: null as any, production: false, approve: vi.fn(), reject: vi.fn(), checkout: vi.fn(), existingCheckout: vi.fn(), deadline: vi.fn(), checkoutSession: vi.fn(),
 }))
 vi.mock('../../../../src/db/client.js', () => ({ prisma: {
   zoomCommerceRequest: {
@@ -17,7 +17,7 @@ vi.mock('../../../../src/db/client.js', () => ({ prisma: {
     findMany: vi.fn(async ({ where }: any) => where.status === 'EXPIRED' ? mocks.expired : mocks.pending),
   },
   checkoutSession: { findFirst: (...args: any[]) => mocks.checkoutSession(...args) },
-  user: { findFirst: vi.fn(async () => mocks.coach) },
+  user: { findFirst: vi.fn(async ({ where }: any) => where.role?.in?.includes('ADMIN') ? mocks.actor : mocks.coach) },
   event: {
     findUnique: vi.fn(async ({ where }: any) => mocks.rows.find(r => r.id === where.id)),
     create: vi.fn(async ({ data }: any) => {
@@ -55,7 +55,12 @@ vi.mock('../../../../src/lib/telegram.js', () => ({
 vi.mock('../../../../src/lib/telegram/send.js', () => ({ sendTelegramMessage: mocks.send }))
 vi.mock('../../../../src/modules/zoom/commerce/zoom.commerce-request.service.js', () => ({
   approveRequest: mocks.approve, rejectRequest: mocks.reject, getCommerceCheckoutUrl: mocks.checkout,
+  getExistingIndividualCheckoutUrl: mocks.existingCheckout,
   resolveIndividualPaymentDeadline: mocks.deadline,
+}))
+vi.mock('../../../../src/modules/telegram-mentor/runtime/botConfig.js', () => ({
+  isProductionRuntime: () => mocks.production,
+  readCoachBotToken: () => 'test-coach-token',
 }))
 import {
   commerceActions,
@@ -64,12 +69,13 @@ import {
   notifyCommerceExpired,
   notifyCommercePaid,
   deliverIndividualPaymentReminder,
+  sendCoachRequestedPaymentReminder,
   processZoomPaymentLifecycleNotifications,
   sendCommerceTicket,
 } from '../../../../src/modules/zoom/commerce/zoom.commerce-telegram.js'
 
-function callback(id: string, operator: number, verb = 'ask') {
-  return { chat: { id: -100 }, from: { id: operator }, callbackQuery: { id: `${id}-${operator}-${verb}`,
+function callback(id: string, operator: number, verb = 'ask', chatId = -100) {
+  return { chat: { id: chatId }, from: { id: operator }, callbackQuery: { id: `${id}-${operator}-${verb}`,
     data: `ops:zoom:${verb}:${id}` }, answerCbQuery: vi.fn(), editMessageReplyMarkup: vi.fn().mockResolvedValue(undefined) } as any
 }
 function reply(chatId: number, operator: number, promptId: number, text = 'Уточнення') {
@@ -82,8 +88,10 @@ beforeEach(() => {
   mocks.deliver.mockImplementation(async (_chat, _text, _options, onDelivered) => { await onDelivered?.({ messageId: String(mocks.next++) }); return true })
   mocks.opsDeliver.mockImplementation(async (_text, _options, _routeMeta, onDelivered) => { await onDelivered?.({ messageId: String(mocks.next++) }); return true })
   mocks.coachDeliver.mockImplementation(async (_chat, _text, _options, _bot, onDelivered) => { await onDelivered?.({ messageId: String(mocks.next++) }); return true })
-  mocks.coach = null
+  mocks.coach = null; mocks.actor = null; mocks.production = false
+  delete process.env.TEST_COACH_MENTOR_TELEGRAM_ID
   mocks.checkoutSession.mockReset()
+  mocks.existingCheckout.mockResolvedValue('https://checkout.example/existing')
   mocks.deliveryUpdate.mockImplementation(async ({ where, data }: any) => {
     const rows = mocks.deliveries.filter((delivery) => (
       (!where.id || delivery.id === where.id)
@@ -120,6 +128,93 @@ beforeEach(() => {
   }
 })
 describe('request-scoped commerce dialogue', () => {
+  it('delivers one complete individual ticket through the configured test coach bot only', async () => {
+    const question = 'Як побудувати структуру воронки перед запуском?'
+    mocks.rows.push({ id: 'zoom-context:individual', payload: { questionText: question } })
+    process.env.TEST_COACH_MENTOR_TELEGRAM_ID = '33'
+    mocks.coach = { id: 'coach-1' }
+    mocks.requests.get('individual').requester.telegramUserName = 'vira_333'
+    mocks.requests.get('individual').scheduledAt = new Date('2026-10-31T14:45:00.000Z')
+
+    await expect(sendCommerceTicket('individual')).resolves.toBe(true)
+
+    expect(mocks.coachDeliver).toHaveBeenCalledTimes(1)
+    expect(mocks.coachDeliver).toHaveBeenCalledWith('33', expect.stringContaining(question), expect.objectContaining({
+      reply_markup: { inline_keyboard: expect.arrayContaining([
+        [expect.objectContaining({ text: 'ПІДТВЕРДИТИ', callback_data: expect.stringMatching(/^czi:a:[A-Za-z0-9_-]{22}$/) })],
+        [expect.objectContaining({ text: 'ВІДХИЛИТИ', callback_data: expect.stringMatching(/^czi:r:[A-Za-z0-9_-]{22}$/) })],
+        [expect.objectContaining({ text: 'ВІДКРИТИ КАЛЕНДАР', web_app: { url: expect.stringContaining('zoomRole=coach') } })],
+      ]) },
+    }), {})
+    const coachText = mocks.coachDeliver.mock.calls[0][1]
+    expect(coachText).toContain('Учасниця · @vira_333')
+    expect(coachText).toContain('Час за Києвом')
+    expect(coachText).toContain('Тема\nСесія')
+    expect(mocks.deliver).not.toHaveBeenCalled()
+    expect(mocks.opsDeliver).not.toHaveBeenCalled()
+  })
+
+  it('fails closed when test coach recipient scope is missing', async () => {
+    delete process.env.TEST_COACH_MENTOR_TELEGRAM_ID
+
+    await expect(sendCommerceTicket('individual')).rejects.toThrow('TEST_COACH_RUNTIME_MISSING requestId=individual')
+
+    expect(mocks.coachDeliver).not.toHaveBeenCalled()
+    expect(mocks.opsDeliver).not.toHaveBeenCalled()
+  })
+
+  it('delivers one complete individual ticket to OPS in production without coach or audit delivery', async () => {
+    const question = 'Повний точний текст питання'
+    mocks.production = true
+    mocks.rows.push({ id: 'zoom-context:individual', payload: { questionText: question } })
+    mocks.requests.get('individual').requester.telegramUserName = 'vira_333'
+
+    await expect(sendCommerceTicket('individual')).resolves.toBe(true)
+
+    expect(mocks.deliver).toHaveBeenCalledTimes(1)
+    expect(mocks.deliver).toHaveBeenCalledWith('-100', expect.stringContaining(question), {
+      reply_markup: commerceActions('individual'),
+    })
+    const text = mocks.deliver.mock.calls[0][1]
+    expect(text).toContain('Учасниця · @vira_333')
+    expect(text).toContain('Час за Києвом')
+    expect(text).toContain('Тема\nСесія')
+    expect(text).toContain('Статус\nОчікує рішення')
+    expect(mocks.coachDeliver).not.toHaveBeenCalled()
+    expect(mocks.opsDeliver).not.toHaveBeenCalled()
+  })
+
+  it('allows only an authorized OPS admin to transition a production individual request once', async () => {
+    mocks.production = true
+    mocks.actor = { id: 'ops-admin' }
+    mocks.approve.mockImplementation(async () => {
+      mocks.requests.get('individual').status = 'APPROVED_PENDING_PAYMENT'
+      return { request: {
+        status: 'APPROVED_PENDING_PAYMENT', kind: 'INDIVIDUAL',
+        approvedAt: new Date('2026-09-26T12:27:00.000Z'),
+        scheduledAt: new Date('2026-09-26T16:00:00.000Z'),
+      } }
+    })
+    mocks.checkout.mockResolvedValue(null)
+
+    await handleCommerceCallback(callback('individual', 1, 'approve', -101))
+    expect(mocks.approve).not.toHaveBeenCalled()
+    await handleCommerceCallback(callback('individual', 1, 'approve'))
+    await handleCommerceCallback(callback('individual', 1, 'approve'))
+
+    expect(mocks.approve).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects a production individual callback from an unauthorized OPS actor', async () => {
+    mocks.production = true
+
+    const ctx = callback('individual', 2, 'reject')
+    await handleCommerceCallback(ctx)
+
+    expect(mocks.reject).not.toHaveBeenCalled()
+    expect(ctx.answerCbQuery).toHaveBeenLastCalledWith('Недоступно')
+  })
+
   it('keeps two requests from the same operator and another operator isolated', async () => {
     await handleCommerceCallback(callback('individual', 1))
     await handleCommerceCallback(callback('battle', 1))
@@ -214,6 +309,70 @@ describe('request-scoped commerce dialogue', () => {
 })
 
 describe('Individual payment lifecycle notifications', () => {
+  it('delivers one coach-requested reminder per request with an existing checkout and durable receipt', async () => {
+    const deadline = new Date(Date.now() + 30 * 60 * 1000)
+    mocks.requests.set('individual', {
+      ...mocks.requests.get('individual'), status: 'APPROVED_PENDING_PAYMENT',
+      checkoutOrderReference: 'order-individual',
+    })
+    mocks.checkoutSession.mockResolvedValue({ expiresAt: deadline, status: 'CREATED', invalidatedAt: null })
+
+    expect(await sendCoachRequestedPaymentReminder({ requestId: 'individual', expertId: 'expert' })).toBe('sent')
+    expect(await sendCoachRequestedPaymentReminder({ requestId: 'individual', expertId: 'expert' })).toBe('already_sent')
+    expect(mocks.deliver).toHaveBeenCalledTimes(1)
+    expect(mocks.checkout).not.toHaveBeenCalled()
+    expect(mocks.existingCheckout).toHaveBeenCalledWith('individual', 'user-11')
+    expect(mocks.deliveries.find((delivery) => delivery.eventId === 'zoom-commerce-coach-payment-reminder:individual'))
+      .toMatchObject({ state: 'DELIVERED', attemptCount: 1, telegramMessageId: expect.any(String) })
+  })
+
+  it('rejects a foreign coach and an expired checkout without sending a reminder', async () => {
+    mocks.requests.set('individual', {
+      ...mocks.requests.get('individual'), status: 'APPROVED_PENDING_PAYMENT',
+      checkoutOrderReference: 'order-individual',
+    })
+    mocks.checkoutSession.mockResolvedValue({ expiresAt: new Date(Date.now() - 1), status: 'CREATED', invalidatedAt: null })
+    expect(await sendCoachRequestedPaymentReminder({ requestId: 'individual', expertId: 'foreign' })).toBe('unavailable')
+    expect(await sendCoachRequestedPaymentReminder({ requestId: 'individual', expertId: 'expert' })).toBe('unavailable')
+    expect(mocks.deliver).not.toHaveBeenCalled()
+    expect(mocks.rows.filter((row) => row.id.startsWith('zoom-commerce-coach-payment-reminder:'))).toHaveLength(0)
+  })
+
+  it('does not resend a manual reminder after an ambiguous Telegram failure', async () => {
+    const deadline = new Date(Date.now() + 30 * 60 * 1000)
+    mocks.requests.set('individual', {
+      ...mocks.requests.get('individual'), status: 'APPROVED_PENDING_PAYMENT',
+      checkoutOrderReference: 'order-individual',
+    })
+    mocks.checkoutSession.mockResolvedValue({ expiresAt: deadline, status: 'CREATED', invalidatedAt: null })
+    mocks.deliver.mockRejectedValueOnce(new Error('telegram timeout'))
+
+    expect(await sendCoachRequestedPaymentReminder({ requestId: 'individual', expertId: 'expert' })).toBe('unknown')
+    expect(await sendCoachRequestedPaymentReminder({ requestId: 'individual', expertId: 'expert' })).toBe('unknown')
+    expect(mocks.deliver).toHaveBeenCalledTimes(1)
+    expect(mocks.deliveries.find((delivery) => delivery.eventId === 'zoom-commerce-coach-payment-reminder:individual'))
+      .toMatchObject({ state: 'UNKNOWN', attemptCount: 1 })
+  })
+
+  it('does not claim delivery when the manual reminder receipt cannot be persisted', async () => {
+    const deadline = new Date(Date.now() + 30 * 60 * 1000)
+    mocks.requests.set('individual', {
+      ...mocks.requests.get('individual'), status: 'APPROVED_PENDING_PAYMENT',
+      checkoutOrderReference: 'order-individual',
+    })
+    mocks.checkoutSession.mockResolvedValue({ expiresAt: deadline, status: 'CREATED', invalidatedAt: null })
+    const update = mocks.deliveryUpdate.getMockImplementation()
+    mocks.deliveryUpdate.mockImplementation(async (input: any) => {
+      if (input.data?.state === 'DELIVERED') throw new Error('receipt write failed')
+      return update?.(input)
+    })
+
+    expect(await sendCoachRequestedPaymentReminder({ requestId: 'individual', expertId: 'expert' })).toBe('unknown')
+    expect(await sendCoachRequestedPaymentReminder({ requestId: 'individual', expertId: 'expert' })).toBe('unknown')
+    expect(mocks.deliver).toHaveBeenCalledTimes(1)
+    expect(mocks.deliveries.find((delivery) => delivery.eventId === 'zoom-commerce-coach-payment-reminder:individual'))
+      .toMatchObject({ state: 'UNKNOWN', attemptCount: 1 })
+  })
   it('rechecks the persisted request and deadline before sending the durable reminder', async () => {
     const deadline = new Date(Date.now() + 30 * 60 * 1000)
     const request = {
@@ -285,8 +444,46 @@ describe('Individual payment lifecycle notifications', () => {
     await notifyCommerceExpired('individual')
 
     expect(mocks.deliver).toHaveBeenCalledWith('11', expect.not.stringContaining('🧾 Запит individual'), expect.anything())
-    expect(mocks.coachDeliver).toHaveBeenCalledWith('33', expect.stringContaining('🆔 Запит DIVIDUAL'), undefined, expect.anything())
+    const coachText = mocks.coachDeliver.mock.calls[0]?.[1] as string
+    expect(mocks.coachDeliver).toHaveBeenCalledTimes(1)
+    expect(coachText).toContain('СЛОТ ЗВІЛЬНЕНО')
+    expect(coachText).toContain('👤 Учасниця')
+    expect(coachText).toContain('час за Києвом')
+    expect(coachText).toContain('Причина: Час оплати вичерпано.')
+    expect(coachText).toContain('Знову доступний для запису.')
+    expect(coachText).not.toContain('Запит')
+    expect(coachText).not.toContain('EUR')
+    expect(coachText).not.toContain('Статус:')
     expect(mocks.opsDeliver).toHaveBeenCalledWith(expect.stringContaining('🧾 Запит individual'), undefined, expect.anything())
+    expect(mocks.opsDeliver).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps scheduler expiry coach copy short while OPS receives one audited detailed report', async () => {
+    const request = {
+      ...mocks.requests.get('individual'), id: 'request-coach-copy', status: 'EXPIRED', approvedAt: new Date(),
+      scheduledAt: new Date('2026-10-31T14:45:00.000Z'),
+    }
+    mocks.requests.set(request.id, request)
+    mocks.expired.push(request)
+    mocks.coach = { telegramChatId: '33', telegramLinks: [] }
+
+    await processZoomPaymentLifecycleNotifications(new Date('2026-10-31T15:00:00.000Z'))
+
+    const coachText = mocks.coachDeliver.mock.calls[0]?.[1] as string
+    expect(mocks.coachDeliver).toHaveBeenCalledTimes(1)
+    expect(coachText).toContain('СЛОТ ЗВІЛЬНЕНО')
+    expect(coachText).toContain('31.10.2026 · 16:45')
+    expect(coachText).toContain('час за Києвом')
+    expect(coachText).toContain('👤 Учасниця')
+    expect(coachText).toContain('Причина: Час оплати вичерпано.')
+    expect(coachText).toContain('Знову доступний для запису.')
+    expect(coachText).not.toContain('Запит')
+    expect(coachText).not.toContain('EUR')
+    expect(coachText).not.toContain('Статус:')
+    expect(mocks.opsDeliver).toHaveBeenCalledTimes(1)
+    expect(mocks.opsDeliver.mock.calls[0]?.[0]).toContain('🧾 Запит request-coach-copy')
+    expect(mocks.opsDeliver.mock.calls[0]?.[0]).toContain('Статус: Не оплачено · слот звільнено')
+    expect(mocks.deliveries.filter((delivery) => delivery.eventId === 'zoom-commerce-expired:request-coach-copy' && delivery.state === 'DELIVERED')).toHaveLength(3)
   })
 
   it('delivers distinct expiry context for two requests with the same event type and scan time', async () => {
@@ -366,7 +563,7 @@ describe('Individual payment lifecycle notifications', () => {
     const originalUpdate = mocks.deliveryUpdate.getMockImplementation()
     mocks.deliveryUpdate.mockImplementation(async (input: any) => {
       if (input.data?.state === 'DELIVERED') throw new Error('receipt_write_crash')
-      return originalUpdate(input)
+      return originalUpdate ? originalUpdate(input) : { count: 1 }
     })
     const now = new Date('2026-10-22T10:00:00.000Z')
 
@@ -401,26 +598,26 @@ it.each(['individual', 'battle'])('uses canonical request actions for %s', reque
   ]] })
 })
 
-it('renders one compact individual OPS ticket with the meaningful user context', async () => {
+it('keeps GROUP/Battle ticket behavior unchanged when individual routing is isolated', async () => {
   const request = mocks.requests.get('individual')
   request.zoomSession.topic = 'Індивідуальна сесія'
+  process.env.TEST_COACH_MENTOR_TELEGRAM_ID = '33'
+  mocks.coach = { id: 'coach-1' }
   mocks.rows.push({
     id: 'zoom-context:individual',
     payload: { questionText: 'Потрібен розбір стратегії' },
   })
 
   await sendCommerceTicket('individual')
-  const message = String(mocks.deliver.mock.calls.at(-1)?.[1] ?? '')
-  expect(message).toContain('🟣 НОВИЙ ЗАПИТ НА СЕСІЮ')
-  expect(message).toContain('💬 Потрібен розбір стратегії')
-  expect(message).toContain('Очікує рішення')
-  expect(message).not.toContain('ІНДИВІДУАЛЬНА СЕСІЯ')
+  const message = String(mocks.coachDeliver.mock.calls.at(-1)?.[1] ?? '')
+  expect(message).toContain('НОВИЙ ЗАПИТ НА ІНДИВІДУАЛЬНУ СЕСІЮ')
+  expect(message).toContain('Потрібен розбір стратегії')
+  expect(message).not.toContain('individual')
   expect(message).not.toContain('Запит користувача:')
   expect(message).not.toContain('REQUESTED')
   expect(message).not.toContain('APPROVED_PENDING_PAYMENT')
-  expect(mocks.deliver.mock.calls.at(-1)?.[2]).toEqual({
-    reply_markup: commerceActions('individual'),
-  })
+  expect(mocks.opsDeliver).not.toHaveBeenCalled()
+  expect(mocks.deliver).not.toHaveBeenCalled()
 })
 
 it('delivers each canonical paid confirmation once across callback retries', async () => {

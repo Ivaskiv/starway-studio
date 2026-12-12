@@ -55,12 +55,14 @@ export function resolveNotificationType(event: NotificationEvent): NotificationT
     case NotificationEvent.WEEKLY_SUMMARY:
       return NotificationType.WEEKLY_SUMMARY
     case NotificationEvent.AI_INACTIVE:
+    case NotificationEvent.COACH_GROUP_REPORT_REMINDER:
       return NotificationType.AI_REMINDER
     case NotificationEvent.SUBSCRIPTION_EXPIRING:
     case NotificationEvent.SUBSCRIPTION_EXPIRED:
       return NotificationType.SUBSCRIPTION
     case NotificationEvent.POST_TRIAL_REPORTS:
     case NotificationEvent.AB_TEST_FOLLOWUP:
+    case NotificationEvent.FOCUS_TO_AI_FIRST_LEAD:
     case NotificationEvent.ABSYSTEM_COMEBACK:
       return NotificationType.AI_REMINDER
     case NotificationEvent.BATTLE_CREATED_BY_USER:
@@ -87,6 +89,8 @@ export function resolveNotificationTemplateKey(event: NotificationEvent, payload
       return 'streak_risk'
     case NotificationEvent.WEEKLY_SUMMARY:
       return 'weekly_summary'
+    case NotificationEvent.COACH_GROUP_REPORT_REMINDER:
+      return 'coach_group_report_reminder'
     case NotificationEvent.SUBSCRIPTION_EXPIRED:
       return `subscription_expired_${Number(payload?.daysSinceExpired ?? 0)}`
     case NotificationEvent.SUBSCRIPTION_EXPIRING:
@@ -95,6 +99,8 @@ export function resolveNotificationTemplateKey(event: NotificationEvent, payload
       return `post_trial_reports_${Number(payload?.daysSinceExpired ?? 0)}`
     case NotificationEvent.AB_TEST_FOLLOWUP:
       return String(payload?.flow_timer_id ?? payload?.flowTimerId ?? 'ab_test_followup')
+    case NotificationEvent.FOCUS_TO_AI_FIRST_LEAD:
+      return 'focus_to_ai_first_lead'
     case NotificationEvent.ABSYSTEM_COMEBACK:
       return `absystem_comeback_${String(payload?.comeback_key ?? payload?.comebackKey ?? 'unknown')}`
     case NotificationEvent.BATTLE_CREATED_BY_USER:
@@ -189,6 +195,10 @@ function resolveFeedKey(notification: Notification) {
 
   if (event === NotificationEvent.AB_TEST_FOLLOWUP) {
     return `ab_test:${String(payload?.flow_timer_id ?? payload?.flowTimerId ?? 'unknown')}`
+  }
+
+  if (event === NotificationEvent.FOCUS_TO_AI_FIRST_LEAD) {
+    return 'focus_to_ai_first_lead'
   }
 
   if (event === NotificationEvent.ABSYSTEM_COMEBACK) {

@@ -4,6 +4,7 @@ import { uk } from 'date-fns/locale'
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useSelector } from 'react-redux'
 import toast from 'react-hot-toast'
+import { ROUTES } from '@/config/routes'
 import { useSessionOrchestrator } from '@/features/auth/context/SessionOrchestratorContext'
 import { useGetTelegramLinkUrlQuery, useGetTelegramStatusQuery } from '@/features/auth/services/auth.api'
 import { useSystemState } from '@/features/auth/hooks/useSystemState'
@@ -61,6 +62,7 @@ export function DailyCycleFlow({
   onOpenProgress,
 }: DailyCycleFlowProps) {
   const navigate = useNavigate()
+  const location = useLocation()
   const [searchParams] = useSearchParams()
   const userId = useSelector((state: RootState) => state.auth.user?.id ?? '')
   const { appState: sessionStatus } = useSessionOrchestrator()
@@ -70,8 +72,9 @@ export function DailyCycleFlow({
   const { data: latestWheel } = useGetLatestWheelAssessmentQuery(userId, {
     skip: shouldSkipProtectedQueries || !userId,
   })
-  const { accessControl, subscription, getModuleAccess } = useSystemState()
-  const hardPaywallReached = coreProgress.cycleDays >= 3 && !subscription?.isActive
+  const { accessControl, permissions, subscription, getModuleAccess } = useSystemState()
+  const isServerAdmin = permissions?.role === 'ADMIN' || permissions?.role === 'SUPERADMIN'
+  const hardPaywallReached = coreProgress.cycleDays >= 3 && !subscription?.isActive && !isServerAdmin
   const hasAccess = !hardPaywallReached && Boolean(
     trial?.isActive
     || trial?.isPaid
@@ -90,8 +93,8 @@ export function DailyCycleFlow({
   const hour = now.getHours()
   const todayDateKey = getDateKey()
   const yesterdayDateKey = useMemo(() => getDateKey(-1), [])
-  const sessionFromUrl = new URLSearchParams(window.location.search).get('session')
-  const dateFromUrl = new URLSearchParams(window.location.search).get('date')
+  const sessionFromUrl = searchParams.get('session')
+  const dateFromUrl = searchParams.get('date')
   const resumeFromUrl = searchParams.get('resume') === 'true'
   const urlDateKey = dateFromUrl && /^\d{4}-\d{2}-\d{2}$/.test(dateFromUrl) ? dateFromUrl : null
   const requestedDateKey = initialDateKey ?? recoveryDateKey ?? urlDateKey
@@ -119,7 +122,7 @@ export function DailyCycleFlow({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [validationMessage, setValidationMessage] = useState<string | null>(null)
   const [questionSnapshot, setQuestionSnapshot] = useState<DailyQuestion[]>([])
-  const [microtaskGenerationState, setMicrotaskGenerationState] = useState<'idle' | 'waiting' | 'timeout'>('idle')
+  const [, setMicrotaskGenerationState] = useState<'idle' | 'waiting' | 'timeout'>('idle')
   const lastSyncedSessionRef = useRef<string | null>(null)
   const { data: telegramStatus } = useGetTelegramStatusQuery(undefined, {
     skip: embedded,
@@ -129,6 +132,7 @@ export function DailyCycleFlow({
   })
   const {
     data: todayEntry,
+    isSuccess: todayEntrySuccess,
     refetch: refetchTodayEntry,
   } = useGetTodayEntryQuery(undefined, {
     skip: (!hasAccess && !isSessionRoute) || recoveryMode,
@@ -137,7 +141,8 @@ export function DailyCycleFlow({
     refetchOnReconnect: true,
   })
   const {
-    data: requestedEntry,
+    currentData: requestedEntry,
+    isSuccess: requestedEntrySuccess,
     refetch: refetchRequestedEntry,
   } = useGetDailyEntryByDateQuery(dateKey, {
     skip: !isRecoverableDate,
@@ -159,15 +164,21 @@ export function DailyCycleFlow({
   const cycleState = useDailyCycle(userId)
   const {
     tasks: microTasks,
+    isError: microTasksError,
     createManualTask,
     refresh: refetchMicroTasks,
   } = useMicroTasks()
   const sessionSyncKeyRef = useRef<string | null>(null)
   const recoveryEntry = useMemo(() => {
     if (!recoveryMode) return null
-    return dailyHistory?.find((entry) => toDateKey(entry.date) === dateKey) ?? requestedEntry ?? null
+    return requestedEntry !== undefined
+      ? requestedEntry
+      : dailyHistory?.find((entry) => toDateKey(entry.date) === dateKey) ?? null
   }, [dailyHistory, dateKey, recoveryMode, requestedEntry])
-  const sessionEntry = recoveryMode ? recoveryEntry : (requestedEntry ?? todayEntry)
+  const sessionEntry = recoveryMode ? recoveryEntry : todayEntry
+  const sessionQueryReady = recoveryMode
+    ? requestedEntrySuccess !== false || requestedEntry !== undefined
+    : todayEntrySuccess !== false || todayEntry !== undefined
   const normalizedContent = useMemo(() => {
     const rawContent = sessionEntry?.content
     return rawContent && typeof rawContent === 'object' && !Array.isArray(rawContent)
@@ -210,16 +221,23 @@ export function DailyCycleFlow({
     && typeof normalizedContent.evening === 'object'
     && !Array.isArray(normalizedContent.evening),
   )
-  const sessionAlreadyCompleted = Boolean(sessionCompletedAt)
+  const confirmedEveningKeyRef = useRef<string | null>(null)
+  const eveningKey = `${userId}:${dateKey}`
+  if (session === 'evening' && (sessionEntry?.status === 'COMPLETED' || sessionEntry?.status === 'COMPLETED_LATE')) {
+    confirmedEveningKeyRef.current = eveningKey
+  }
+  const sessionAlreadyCompleted = session === 'evening'
+    ? confirmedEveningKeyRef.current === eveningKey
+    : Boolean(sessionCompletedAt)
   const todayGeneratedTasks = useMemo(() => (
     microTasks.filter(task => (
       submittedEntryId
         ? task.generatedFromEntryId === submittedEntryId
         : sessionEntry?.id
           ? task.generatedFromEntryId === sessionEntry.id
-          : task.createdAt?.slice(0, 10) === dateKey
+          : false
     ))
-  ), [dateKey, microTasks, sessionEntry?.id, submittedEntryId])
+  ), [microTasks, sessionEntry?.id, submittedEntryId])
   const morningAnswersCount = session === 'morning' ? Object.keys(sessionAnswersFromContent ?? {}).length : 0
   const morningHasGeneratedTasks = session === 'morning' && todayGeneratedTasks.length > 0
   const shouldRedirectCompletedRecoveryMorning = Boolean(
@@ -274,6 +292,7 @@ export function DailyCycleFlow({
     setQuestionSnapshot,
     morningQuestionSeed,
     sessionAnswersFromContent,
+    sessionQueryReady,
     userId,
     resumeFromUrl,
     sessionResumeIndex,
@@ -311,8 +330,6 @@ export function DailyCycleFlow({
     handleAnswerBlur,
     handleFinishDay,
     handleFinalizeEvening,
-    handleGoToAllTasks,
-    handleGoToTasks,
     handleNext,
     handleOpenTelegram,
   } = useDailyCycleFlowActions({
@@ -343,6 +360,7 @@ export function DailyCycleFlow({
     refetchDailyHistory,
     refetchMicroTasks,
     onComplete,
+    onEveningConfirmed: () => { confirmedEveningKeyRef.current = eveningKey },
     onOpenMicroTasks,
     navigate,
     setValidationMessage,
@@ -437,17 +455,16 @@ export function DailyCycleFlow({
     if (!parsed) return format(new Date(), 'd MMMM yyyy', { locale: uk })
     return format(parsed, 'd MMMM yyyy', { locale: uk })
   })()
-  const analysis = normalizeDailyAnalysis(
+  const analysis = hasAccess ? normalizeDailyAnalysis(
     sessionEntry?.aiAnalysis ?? normalizedContent?.analysis ?? null,
     session === 'evening'
       ? (sessionAnswersFromContent ?? answers)
       : null,
-  )
+  ) : null
 
   const moveRecoveryMorningToEvening = async () => {
     try {
       await Promise.all([
-        refetchTodayEntry(),
         refetchRequestedEntry(),
         refetchDailyHistory(),
         refetchMicroTasks(),
@@ -505,10 +522,11 @@ export function DailyCycleFlow({
       <DailyCycleCompletionState
         session={session}
         embedded={embedded}
-        loadingTasks={todayGeneratedTasks.length === 0 && microtaskGenerationState === 'waiting'}
-        tasksReady={todayGeneratedTasks.length > 0}
+        tasks={todayGeneratedTasks}
+        entryId={submittedEntryId ?? sessionEntry?.id}
+        tasksError={microTasksError}
+        refetchTasks={() => refetchMicroTasks().unwrap()}
         analysis={analysis}
-        onGoToTasks={session === 'evening' ? handleGoToAllTasks : handleGoToTasks}
         onFinishDay={handleFinishDay}
         onFinalizeEvening={handleFinalizeEvening}
         eveningAnalysisPending={eveningAnalysisPending}
@@ -530,11 +548,22 @@ export function DailyCycleFlow({
           setQuestionSnapshot(nextSession === 'morning' ? morningQuestionSeed : EVENING_QUESTIONS)
         }}
         onOpenMicroTasks={() => {
-          if (embedded) {
-            onOpenMicroTasks?.()
+          if (embedded && onOpenMicroTasks) {
+            onOpenMicroTasks(dateKey)
             return
           }
-          navigate('/dashboard/ai-mentor?section=microtasks')
+          navigate(`${ROUTES.TASKS}?date=${dateKey}`, {
+            state: location.pathname === `${ROUTES.MINIAPP}/daily-cycle`
+              ? {
+                  dailyCycleTaskOrigin: {
+                    dateKey,
+                    state: location.state,
+                    canReturnToEvening: sessionFromUrl === 'evening'
+                      && (dateFromUrl ?? todayDateKey) === dateKey,
+                  },
+                }
+              : undefined,
+          })
         }}
         onBackToDashboard={() => navigate('/dashboard')}
         onOpenTelegram={() => { void handleOpenTelegram() }}
@@ -556,7 +585,7 @@ export function DailyCycleFlow({
         question={currentQ}
         answer={answers[currentQ.id] ?? ''}
         isLast={isLastStep}
-        isSubmitting={isSubmitting}
+        isSubmitting={isSubmitting || !sessionQueryReady}
         embedded={embedded}
         errorMessage={validationMessage}
         loadingMessage={null}
@@ -564,10 +593,10 @@ export function DailyCycleFlow({
           setValidationMessage(null)
           setAnswers(a => ({ ...a, [currentQ.id]: value }))
         }}
-        onAnswerBlur={handleAnswerBlur}
+        onAnswerBlur={() => { if (sessionQueryReady && lastSyncedSessionRef.current === `${session}:${dateKey}`) handleAnswerBlur() }}
         onBack={() => setStep(s => Math.max(0, s - 1))}
         onNext={() => {
-          void handleNext()
+          if (sessionQueryReady && lastSyncedSessionRef.current === `${session}:${dateKey}`) void handleNext()
         }}
       />
     </div>
@@ -578,6 +607,10 @@ export default function DailyCyclePage() {
   const location = useLocation()
   const params = new URLSearchParams(location.search)
   params.set('section', 'cycle')
+
+  if (location.pathname === '/miniapp/daily-cycle') {
+    return <DailyCycleFlow embedded />
+  }
 
   return <Navigate to={`/dashboard/ai-mentor?${params.toString()}`} replace />
 }

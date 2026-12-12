@@ -80,6 +80,24 @@ const findFocus = (scores: WheelAssessment['scores'], weakest: WheelAssessment['
   return candidates.sort((a, b) => b.score - a.score)[0] ?? weakest;
 };
 
+// Latest history must contain actual persisted scores; zero is a valid score.
+function hasCompletePersistedScores(wheel: unknown): boolean {
+  if (!wheel || typeof wheel !== 'object') return false
+  const scores = Reflect.get(wheel, 'scores')
+  if (!scores || typeof scores !== 'object') return false
+  const validScore = (value: unknown) => {
+    const number = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : NaN
+    return Number.isFinite(number) && number >= 0 && number <= 10
+  }
+  return WHEEL_CATEGORIES.every(({ id }) => {
+    if (Array.isArray(scores)) {
+      const entries = scores.filter(item => item && typeof item === 'object' && Reflect.get(item, 'categoryId') === id)
+      return entries.length === 1 && validScore(Reflect.get(entries[0], 'score'))
+    }
+    return Object.prototype.hasOwnProperty.call(scores, id) && validScore(Reflect.get(scores, id))
+  })
+}
+
 const normalizeWheel = (raw: unknown): WheelAssessment => {
   const scoreMap = buildScoreMap(
     typeof raw === 'object' && raw !== null ? Reflect.get(raw, 'scores') : undefined
@@ -116,11 +134,52 @@ const normalizeWheel = (raw: unknown): WheelAssessment => {
 
 export const wheelApi = api.injectEndpoints({
   endpoints: builder => ({
+    sendWheelPdfToTelegram: builder.mutation<{ success: boolean; botUsername?: string }, string>({
+      query: wheelId => ({
+        url: `/wheel/${encodeURIComponent(wheelId)}/pdf/telegram`,
+        method: 'POST',
+        headers: { 'x-telegram-init-data': (window as typeof window & { Telegram?: { WebApp?: { initData?: string } } }).Telegram?.WebApp?.initData ?? '' },
+      }),
+    }),
+    downloadWheelPdf: builder.mutation<void | { url: string }, { wheelId: string; createdAt: string; preview?: boolean }>({
+      queryFn: async ({ wheelId, createdAt, preview }, _api, _extraOptions, fetchWithBQ) => {
+        const date = new Date(createdAt)
+        if (!wheelId || Number.isNaN(date.getTime())) return { error: { status: 'CUSTOM_ERROR', error: 'INVALID_WHEEL_PDF' } }
+        const result = await fetchWithBQ({
+          url: `/wheel/${encodeURIComponent(wheelId)}/pdf`,
+          responseHandler: async response => {
+            if (!response.ok) return response.text()
+            if (response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/pdf') return null
+            return response.blob()
+          },
+        })
+        if (result.error) return { error: result.error }
+        if (!(result.data instanceof Blob)) return { error: { status: 'CUSTOM_ERROR', error: 'INVALID_WHEEL_PDF' } }
+        try {
+          const url = URL.createObjectURL(result.data)
+          if (preview) return { data: { url } }
+          const anchor = document.createElement('a')
+          anchor.href = url
+          anchor.download = `wheel-report-${date.toISOString().slice(0, 10)}.pdf`
+          document.body.appendChild(anchor)
+          anchor.click()
+          anchor.remove()
+          setTimeout(() => URL.revokeObjectURL(url), 5000)
+          return { data: undefined }
+        } catch {
+          return { error: { status: 'CUSTOM_ERROR', error: 'WHEEL_PDF_DOWNLOAD_FAILED' } }
+        }
+      },
+    }),
+    getWheelEligibility: builder.query<{ eligibility: 'first_free_available' | 'paid_access' | 'subscription_required' }, void>({
+      query: () => ({ url: '/wheel/cooldown', params: { eligibility: '1' } }),
+      keepUnusedDataFor: 0,
+      providesTags: ['WheelCooldown'],
+    }),
     /* =========================
        Latest assessment
     ========================== */
     getLatestWheelAssessment: builder.query<WheelAssessment | null, string>({
-      // fix code_x: convert backend 404 (no wheel yet) into successful null state.
       queryFn: async (_userId, _api, _extraOptions, fetchWithBQ) => {
         const result = await fetchWithBQ({ url: '/wheel/latest' });
         if ('error' in result) {
@@ -131,7 +190,6 @@ export const wheelApi = api.injectEndpoints({
               error: result.error,
             })
           }
-          if (status === 404) return { data: null };
         const error: FetchBaseQueryError =
           result.error ?? ({ status: 'FETCH_ERROR', error: 'Fetch failed' });
         return { error };
@@ -141,8 +199,11 @@ export const wheelApi = api.injectEndpoints({
           result.data && typeof result.data === 'object'
             ? result.data
             : null;
-        const wheel = payload ? Reflect.get(payload, 'wheel') : null
-        if (!wheel) return { data: null };
+        const wheel = payload ? Reflect.get(payload, 'wheel') : undefined
+        if (wheel === null) return { data: null };
+        if (!hasCompletePersistedScores(wheel)) {
+          return { error: { status: 'CUSTOM_ERROR', error: 'INVALID_WHEEL_ASSESSMENT' } };
+        }
         return { data: normalizeWheel(wheel) };
       },
       keepUnusedDataFor: 300,
@@ -159,7 +220,13 @@ export const wheelApi = api.injectEndpoints({
         body,
       }),
       // fix code_x: backend create endpoint returns { success, wheel }.
-      transformResponse: (response: { wheel: unknown }) => normalizeWheel(response.wheel),
+      transformResponse: (response: { wheel: unknown }) => {
+        const wheel = response?.wheel
+        if (!wheel || typeof wheel !== 'object' || typeof Reflect.get(wheel, 'id') !== 'string' || !Reflect.get(wheel, 'id') || !hasCompletePersistedScores(wheel)) {
+          throw new Error('INVALID_WHEEL_RESPONSE')
+        }
+        return normalizeWheel(wheel)
+      },
       invalidatesTags: ['Wheel', 'WheelCooldown'],
     }),
 
@@ -221,6 +288,9 @@ export const wheelApi = api.injectEndpoints({
 });
 
 export const {
+  useSendWheelPdfToTelegramMutation,
+  useDownloadWheelPdfMutation,
+  useGetWheelEligibilityQuery,
   useGetLatestWheelAssessmentQuery,
   useCreateWheelAssessmentMutation,
   useGetWheelHistoryQuery,

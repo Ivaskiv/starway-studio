@@ -1,4 +1,5 @@
 import toast from 'react-hot-toast'
+import { useEffect, useRef } from 'react'
 
 import type { MicroTask as MicroTaskItem } from '@/features/microTask/types/types'
 import type { MicrotaskPromptIntent } from '@/features/daily-cycle/utils/dashboard.types'
@@ -19,6 +20,7 @@ export function useMicrotasks(
   derived: DashboardDerived,
   recovery: DashboardRecovery,
 ) {
+  const generationPollRef = useRef<number | null>(null)
   const {
     dashboardUser,
     refetchTodayEntry,
@@ -64,6 +66,17 @@ export function useMicrotasks(
     openDashboardTab,
   } = recovery
 
+  useEffect(() => () => {
+    if (generationPollRef.current !== null) window.clearInterval(generationPollRef.current)
+  }, [])
+
+  useEffect(() => {
+    if (visibleMicroTasks.length > 0 && generationPollRef.current !== null) {
+      window.clearInterval(generationPollRef.current)
+      generationPollRef.current = null
+    }
+  }, [visibleMicroTasks.length])
+
   const microtaskPromptActive = Boolean(microtaskPromptIntent)
   const microtaskPromptTitle = isRecoveryMicrotaskDate
     ? `Мікродія за ${activeMicrotaskDateLabel}`
@@ -104,20 +117,31 @@ export function useMicrotasks(
 
   const handleGenerateMicroTasks = async () => {
     if (!hasMorningAnswers || !morningAnswers) {
-      openDashboardTab('cycle', {
-        session: 'morning',
-        dateKey: activeMicrotaskDateKey !== todayDateKey ? activeMicrotaskDateKey : null,
-      })
+      toast.error('Спершу закрий ранок')
       return
     }
 
     closeMicrotaskPrompt()
 
-    await submitDailyCycle({
-      session: 'morning',
-      answers: morningAnswers,
-      date: `${activeMicrotaskDateKey}T12:00:00.000Z`,
-    }).unwrap()
+    try {
+      await submitDailyCycle({
+        session: 'morning',
+        answers: morningAnswers,
+        date: `${activeMicrotaskDateKey}T12:00:00.000Z`,
+      }).unwrap()
+      if (generationPollRef.current !== null) window.clearInterval(generationPollRef.current)
+      let attempts = 0
+      generationPollRef.current = window.setInterval(() => {
+        void refetchMicroTasks()
+        if (++attempts >= 15 && generationPollRef.current !== null) {
+          window.clearInterval(generationPollRef.current)
+          generationPollRef.current = null
+        }
+      }, 4000)
+    } catch (error) {
+      console.error('[DailyCycle] microtask generation request failed', error)
+      toast.error('Не вдалося отримати мікрозавдання.')
+    }
   }
 
   const handleRegenerateMicroTasks = async () => {

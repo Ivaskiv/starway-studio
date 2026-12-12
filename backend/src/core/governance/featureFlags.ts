@@ -9,6 +9,7 @@ export const FEATURE_FLAG_NAMES = [
   'conversion_intelligence',
   'human_ops_tooling',
   'performance_intelligence',
+  'month_plan_ai_external_processing',
 ] as const
 
 export type FeatureFlagName = typeof FEATURE_FLAG_NAMES[number]
@@ -17,6 +18,7 @@ type FeatureFlagRegistryEntry = {
   defaultEnabled: boolean
   rolloutPercent: number
   description: string
+  releaseApproval?: { status: 'pending' | 'verified'; evidenceRef: string | null }
 }
 
 export const FEATURE_FLAG_REGISTRY: Record<FeatureFlagName, FeatureFlagRegistryEntry> = {
@@ -60,6 +62,14 @@ export const FEATURE_FLAG_REGISTRY: Record<FeatureFlagName, FeatureFlagRegistryE
     rolloutPercent: 100,
     description: 'Slow lifecycle and retry amplification detection',
   },
+  month_plan_ai_external_processing: {
+    defaultEnabled: false,
+    rolloutPercent: 0,
+    description: 'Optional monthly AI draft external processing',
+    // This source-controlled decision may only change after human verification
+    // of the evidence in the monthly AI release approval record.
+    releaseApproval: { status: 'pending', evidenceRef: null },
+  },
 }
 
 export type FeatureGateDecision = {
@@ -70,7 +80,7 @@ export type FeatureGateDecision = {
   environment: string
   tenant_id: string | null
   user_id: string | null
-  reason: 'default_enabled' | 'default_disabled' | 'env_disabled' | 'env_enabled' | 'rollout_bucket' | 'invalid_flag'
+  reason: 'default_enabled' | 'default_disabled' | 'env_disabled' | 'env_enabled' | 'rollout_bucket' | 'invalid_flag' | 'release_approval_pending'
 }
 
 function asString(value: unknown): string | null {
@@ -127,6 +137,20 @@ export function resolveFeatureGate(input: {
     ? Math.max(0, Math.min(100, rolloutPercentRaw))
     : registry.rolloutPercent
   const bucket = computeBucket(flagName, asString(input.tenantId), asString(input.userId), environment)
+
+  if (flagName === 'month_plan_ai_external_processing' &&
+      (registry.releaseApproval?.status !== 'verified' || !asString(registry.releaseApproval.evidenceRef))) {
+    return {
+      enabled: false,
+      flag_name: flagName,
+      rollout_percent: rolloutPercent,
+      bucket,
+      environment,
+      tenant_id: asString(input.tenantId),
+      user_id: asString(input.userId),
+      reason: 'release_approval_pending',
+    }
+  }
 
   if (envEnabled === false) {
     return {

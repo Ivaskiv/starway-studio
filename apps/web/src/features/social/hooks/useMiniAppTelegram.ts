@@ -35,11 +35,7 @@ interface UseMiniAppTelegramOptions {
   page: MiniAppPageId
 }
 
-export function useMiniAppTelegram({
-  onOpenMentor,
-  onOpenStarway,
-  page,
-}: UseMiniAppTelegramOptions) {
+export function useMiniAppTelegram(_options: UseMiniAppTelegramOptions) {
   const { isAuthenticated, loginWithSocial, loginWithTelegramMiniApp } = useAuth()
   const authRestoreStatus = useAuthRestoreStatus()
   const autoLoginAttemptedRef = useRef(false)
@@ -48,29 +44,6 @@ export function useMiniAppTelegram({
   useEffect(() => {
     signalTelegramWebAppReady()
   }, [])
-
-  useEffect(() => {
-    if (typeof Telegram === 'undefined') return
-
-    const handleMainButtonClick = () => {
-      if (page === 'mentor') {
-        onOpenMentor()
-        return
-      }
-
-      onOpenStarway()
-    }
-
-    // Telegram.WebApp.MainButton.setText(page === 'mentor' ? 'Відкрити асистента' : 'Відкрити Starway')
-    // Telegram.WebApp.MainButton.offClick?.(handleMainButtonClick)
-    Telegram.WebApp.MainButton.onClick(handleMainButtonClick)
-    Telegram.WebApp.MainButton.show()
-
-    return () => {
-      Telegram.WebApp.MainButton.offClick?.(handleMainButtonClick)
-      Telegram.WebApp.MainButton.hide()
-    }
-  }, [onOpenMentor, onOpenStarway, page])
 
   const telegramInitData = typeof Telegram === 'undefined' ? '' : Telegram.WebApp.initData
   const telegramUser = typeof Telegram === 'undefined' ? null : Telegram.WebApp.initDataUnsafe.user

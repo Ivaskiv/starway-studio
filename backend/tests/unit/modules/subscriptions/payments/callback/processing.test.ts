@@ -286,6 +286,20 @@ describe('processPaymentWebhook', () => {
     )
   })
 
+  it('keeps captured payment pending reconciliation when entitlement processing fails', async () => {
+    const db = createDb()
+    processEcosystemPaymentMock.mockResolvedValueOnce({ status: 'failed', userId, reason: 'ENTITLEMENT_FAILED' })
+    await processPaymentWebhook({ order_reference: payRef, amount: 1, currency: 'UAH', clientAccountId: userId, transaction_status: 'Approved' }, db)
+    expect(db.paymentLog.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'PENDING', metadata: expect.objectContaining({ fulfillmentStatus: 'NEEDS_RECONCILIATION' }) }) }))
+  })
+
+  it('does not classify captured money as failed when entitlement processing throws', async () => {
+    const db = createDb()
+    processEcosystemPaymentMock.mockRejectedValueOnce(new Error('entitlement failed'))
+    await expect(processPaymentWebhook({ order_reference: payRef, amount: 1, currency: 'UAH', clientAccountId: userId, transaction_status: 'Approved' }, db)).rejects.toThrow('entitlement failed')
+    expect(db.paymentLog.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'PENDING', processedAt: null, metadata: expect.objectContaining({ fulfillmentStatus: 'NEEDS_RECONCILIATION' }) }) }))
+  })
+
   it('rejects an approved callback with the wrong amount before PAID is written', async () => {
     const db = createDb()
 

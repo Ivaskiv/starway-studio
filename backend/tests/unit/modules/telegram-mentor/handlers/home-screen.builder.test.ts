@@ -14,6 +14,9 @@ const mockGetCommerceCheckoutUrl = vi.fn()
 
 vi.mock('@/db/client.js', () => ({
   prisma: {
+    productSubscription: { findFirst: vi.fn().mockResolvedValue(null) },
+    paymentLog: { findFirst: vi.fn().mockResolvedValue(null) },
+    checkoutSession: { findFirst: vi.fn().mockResolvedValue(null) },
     zoomSessionAttendee: {
       findUnique: (...args: unknown[]) => mockZoomSessionAttendeeFindUnique(...args),
     },
@@ -63,7 +66,7 @@ vi.mock('@/modules/subscriptions/payments/business/checkout.js', () => ({
   })),
 }))
 
-import { buildHomeScreen, buildUserSessionsMessage } from '@/modules/telegram-mentor/handlers/homeScreen.builder.js'
+import { buildHomeScreen, buildUserSessionsMessage, buildVerifiedStartEntryMessages } from '@/modules/telegram-mentor/handlers/homeScreen.builder.js'
 import type { StartUserSnapshot } from '@/modules/telegram-mentor/handlers/start.js'
 import type { StartContext } from '@/modules/telegram-mentor/handlers/start.shared.js'
 
@@ -140,6 +143,36 @@ beforeEach(() => {
 })
 
 describe('buildHomeScreen — /start funnel regression', () => {
+  it('adds exactly two verified photo cards for an existing Focus user', () => {
+    const messages = buildVerifiedStartEntryMessages(
+      makeSnapshot({ lifecycleState: 'FOCUS_PAID' }),
+    )
+
+    expect(messages).toEqual([
+      {
+        photo: expect.stringMatching(/\/images\/telegram-start\/starway-zoom-calendar\.png$/),
+        text: expect.stringContaining('ТВІЙ ZOOM-КАЛЕНДАР'),
+        buttons: [[{
+          text: 'ВІДКРИТИ ZOOM-КАЛЕНДАР',
+          web_app: { url: expect.stringMatching(/\/miniapp\/zoom-calendar\?zoomRole=user$/) },
+        }]],
+      },
+      {
+        photo: expect.stringMatching(/\/images\/telegram-start\/starway-ai-coach\.png$/),
+        text: expect.stringContaining('AI-КОУЧ STARWAY'),
+        buttons: [[{
+          text: 'ПРОДОВЖИТИ В TELEGRAM',
+          callback_data: 'continue_ai_mentor',
+        }]],
+      },
+    ])
+    expect(JSON.stringify(messages)).not.toMatch(/В МІНІАП|НА САЙТІ/)
+  })
+
+  it('does not add entry cards that could bypass a new user onboarding state', () => {
+    expect(buildVerifiedStartEntryMessages(makeSnapshot({ lifecycleState: 'NEW_USER' }))).toEqual([])
+  })
+
   it('uses persisted Individual payment terms with the existing checkout URL in My Sessions', async () => {
     mockGetUserCalendarRequestsForWindow.mockResolvedValue([{
       id: 'commerce-1',
@@ -175,31 +208,37 @@ describe('buildHomeScreen — /start funnel regression', () => {
     expect(JSON.stringify(screen.reply_markup)).toMatch(/тест/i)
   })
 
-  it('TEST_DONE with NO_ACCESS renders the approved Zoom calendar entry without legacy actions', async () => {
+  it('TEST_DONE without Focus preserves the saved result and offers one non-Zoom next step', async () => {
     mockLoadAbTestProgress.mockResolvedValue({
       status: 'completed',
-      result_key: 'goal',
+      result_key: 'state',
     })
     const snapshot = makeSnapshot({ lifecycleState: 'TEST_DONE', testResultType: 'action' })
     const screen = await buildHomeScreen(snapshot, fakeCtx)
+    const repeatedScreen = await buildHomeScreen(snapshot, fakeCtx)
 
-    expect(screen.text).toContain('<b>ТВІЙ ZOOM-КАЛЕНДАР</b>')
-    expect(screen.text).toContain('Тут ти можеш переглядати розклад групових та індивідуальних Zoom-сесій.')
-    expect(screen.text).toContain('Щоб записатися на Zoom-сесію, активуй доступ.')
+    expect(screen.text).toContain('<b>STARWAY — ТВІЙ РОБОЧИЙ ПРОСТІР</b>')
+    expect(screen.text).toContain('Минулого разу твій тест показав <b>СТАН</b>:')
+    expect(screen.text).toContain('Зараз ти живеш більше на автоматі.')
+    expect(screen.text).toContain('Зараз активного доступу до Zoom-практик немає.')
+    expect(screen.text).toContain('Твій результат тесту збережено. Щоб розпочати програму «ФОКУС», обери формат участі.')
+    expect(screen.text).not.toContain('Після активації ФОКУСУ відкриються практики та запис через календар Zoom.')
+    expect(screen.text).not.toContain('Найближча групова Zoom-практика')
     expect(screen.reply_markup.inline_keyboard).toEqual([
-      [{ text: 'ZOOM КАЛЕНДАР', web_app: { url: expect.stringMatching(/\/miniapp\/zoom-calendar\?zoomRole=user$/) } }],
-      [
-        { text: 'ОБРАТИ ФОРМАТ У ФОКУСІ', callback_data: 'open_focus_payment' },
-        { text: 'ПРО ПРОГРАМУ', callback_data: 'show_inside_GOAL' },
-      ],
+      [{ text: 'МІЙ ШЛЯХ', web_app: { url: 'http://localhost:5173/miniapp/profile?panel=journey&v=dev' } }],
+      [{ text: 'ОБРАТИ ФОРМАТ У ФОКУСІ', callback_data: 'open_focus_payment' }],
+      [{ text: 'ПРО ПРОГРАМУ', callback_data: 'show_inside_STATE' }],
       [{ text: 'ПРОБНИЙ ZOOM — 1 ГРН', callback_data: 'trial_zoom' }],
     ])
     const buttonLabels = screen.reply_markup.inline_keyboard.flat().map((button) => button.text)
+    expect(buttonLabels).not.toContain('ZOOM КАЛЕНДАР')
     expect(buttonLabels).not.toContain('ЗАПИСАТИСЯ')
     expect(buttonLabels).not.toContain('ПЕРЕГЛЯНУТИ РЕЗУЛЬТАТ')
     expect(buttonLabels).not.toContain('ПРОЙТИ ТЕСТ ЩЕ РАЗ')
     expect(buttonLabels).not.toContain('КАНАЛ ФОКУСУ')
     expect(buttonLabels.join('')).not.toMatch(/[\p{Extended_Pictographic}]/u)
+    expect(repeatedScreen.reply_markup.inline_keyboard).toEqual(screen.reply_markup.inline_keyboard)
+    expect(mockGetUpcomingZoomBookingView).not.toHaveBeenCalled()
   })
 
   it('keeps the NO_ACCESS Zoom entry compact even when an upcoming Group practice exists', async () => {
@@ -218,7 +257,7 @@ describe('buildHomeScreen — /start funnel regression', () => {
       fakeCtx,
     )
 
-    expect(screen.text).toContain('<b>ТВІЙ ZOOM-КАЛЕНДАР</b>')
+    expect(screen.text).toContain('<b>STARWAY — ТВІЙ РОБОЧИЙ ПРОСТІР</b>')
     expect(screen.text).not.toContain('&lt;Віра&gt;')
     expect(screen.text).not.toContain('28 вересня о 19:00 за Києвом')
   })
@@ -254,7 +293,7 @@ describe('buildHomeScreen — /start funnel regression', () => {
     expect(flat).toMatch(/ab_test:show_result/)
   })
 
-  it('FOCUS_PAID: renders canonical Focus home with 3 CTA', async () => {
+  it('FOCUS_PAID: uses the canonical active Focus action without a purchase CTA', async () => {
     mockLoadAbTestProgress.mockResolvedValue({
       status: 'completed',
       result_key: 'goal',
@@ -280,12 +319,12 @@ describe('buildHomeScreen — /start funnel regression', () => {
     expect(screen.text).toContain('Зараз у тебе активна підписка ФОКУС до')
     expect(screen.text).toContain('Ти ще не записувалась на неї.')
     expect(screen.reply_markup.inline_keyboard).toEqual([
-      [{ text: 'ZOOM КАЛЕНДАР', web_app: { url: expect.stringMatching(/\/miniapp\/zoom-calendar\?zoomRole=user$/) } }],
-      [
-        { text: 'ОБРАТИ ФОРМАТ У ФОКУСІ', callback_data: 'open_focus_payment' },
-        { text: 'ПРО ПРОГРАМУ', callback_data: 'show_inside_GOAL' },
-      ],
+      [{ text: 'ВІДКРИТИ РОЗКЛАД ZOOM', web_app: { url: expect.stringMatching(/\/miniapp\/zoom-calendar\?zoomRole=user$/) } }],
+      [{ text: 'ПРО ПРОГРАМУ', callback_data: 'show_inside_GOAL' }],
+      [{ text: 'МІЙ ШЛЯХ', web_app: { url: expect.stringContaining('/miniapp/profile?panel=journey') } }],
+      [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
     ])
+    expect(JSON.stringify(screen.reply_markup)).not.toContain('open_focus_payment')
   })
 
   it('FOCUS_PAID with PREMIUM trial access keeps trial semantics instead of active Focus copy', async () => {
@@ -318,7 +357,6 @@ describe('buildHomeScreen — /start funnel regression', () => {
     expect(screen.text).toContain('Найближча групова Zoom-практика — 27 серпня о 19:00 за Києвом.')
     expect(screen.text).toContain('Ти ще не записувалась на неї.')
     expect(screen.reply_markup.inline_keyboard).toEqual([
-      [{ text: 'ZOOM КАЛЕНДАР', web_app: { url: expect.stringMatching(/\/miniapp\/zoom-calendar\?zoomRole=user$/) } }],
       [
         { text: 'ОБРАТИ ФОРМАТ У ФОКУСІ', callback_data: 'open_focus_payment' },
         { text: 'ПРО ПРОГРАМУ', callback_data: 'show_inside_STATE' },

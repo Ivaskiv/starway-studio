@@ -8,6 +8,8 @@ import type { UserLifecycleSnapshot } from './types.js'
 import { mapLifecycleToFunnelStage } from '../../lib/funnel/stage.js'
 import { stopLeadMagnet } from '../integrations/sendpulse/sendpulse.service.js'
 import { getUserAccessState, type UserAccessState } from '../subscriptions/payments/focus-access.js'
+import { canSimulateFocus } from '../subscriptions/payments/focus-access.js'
+import { getAccessControlState } from '../access/control.service.js'
 
 type FlowDbClient = typeof prisma | Prisma.TransactionClient
 const LEAD_MAGNET_TTL_MS = 48 * 60 * 60 * 1000
@@ -402,19 +404,24 @@ export async function isNotificationAllowedForUser(event: NotificationEvent, use
   const snapshot = await resolveUserLifecycle(userId, db)
   const user = await db.user.findUnique({
     where: { id: userId },
-    select: { role: true, activeRole: true },
+    select: { role: true, activeRole: true, deletedAt: true },
   })
 
-  if (!isNotificationRoleAllowed(event, user?.role, user?.activeRole)) {
+  const isDailyReminder = event === NotificationEvent.DAILY_MORNING_DUE || event === NotificationEvent.DAILY_EVENING_DUE
+  const isAllowedDeveloper = isDailyReminder && canSimulateFocus(user)
+  if (!isNotificationRoleAllowed(event, user?.role, user?.activeRole, isAllowedDeveloper)) {
     return false
+  }
+  if (isAllowedDeveloper) return true
+
+  if (isDailyReminder) {
+    return (await getAccessControlState(userId)).hasSubscription || snapshot.state === 'trial' || snapshot.state === 'paid'
   }
 
   const isActiveMentorState = snapshot.state === 'trial' || snapshot.state === 'paid'
   const isMentorKnownState = isActiveMentorState || snapshot.state === 'expired'
 
   switch (event) {
-    case NotificationEvent.DAILY_MORNING_DUE:
-    case NotificationEvent.DAILY_EVENING_DUE:
     case NotificationEvent.AI_INACTIVE:
     case NotificationEvent.STREAK_RISK:
     case NotificationEvent.STREAK_MILESTONE:

@@ -3,6 +3,7 @@ import {
   useMemo,
 } from 'react'
 import toast from 'react-hot-toast'
+import { ROUTES } from '@/config/routes'
 
 import { useTodayGuard } from '@/features/daily-cycle/hooks/useDailyCycle'
 import type { DailyCycleEntry } from '@/features/daily-cycle/types/daily.types'
@@ -32,6 +33,7 @@ export function useRecovery(
 ) {
   const {
     navigate,
+    location,
     userId,
     todayEntry,
     dailyHistory,
@@ -56,6 +58,7 @@ export function useRecovery(
 
   const {
     todayDateKey,
+    activeMicrotaskDateKey,
     todayMicroTasks,
     hasActiveMicroTasks,
     hasTasksToday,
@@ -322,6 +325,20 @@ export function useRecovery(
   }, [handleTodayGuardCatchup])
 
   const openEveningSession = () => {
+    const origin = location.state?.dailyCycleTaskOrigin
+    if (location.pathname === ROUTES.TASKS && origin?.dateKey === activeMicrotaskDateKey) {
+      if (origin.canReturnToEvening) {
+        navigate(-1)
+        return
+      }
+
+      navigate(`${ROUTES.MINIAPP}/daily-cycle?session=evening&date=${activeMicrotaskDateKey}`, {
+        replace: true,
+        state: origin.state,
+      })
+      return
+    }
+
     console.info('[AiMentorDashboard] openEveningSession', {
       recoveryTargetDateKey: recoveryTarget?.dateKey ?? null,
       recoveryTargetSession: recoveryTarget?.session ?? null,

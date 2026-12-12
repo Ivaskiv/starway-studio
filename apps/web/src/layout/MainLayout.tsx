@@ -215,6 +215,7 @@ export default function MainLayout({
     isMiniAppContext &&
     !location.pathname.startsWith('/miniapp') &&
     !isPrivilegedStaffRole
+  const reserveTasksNavSpace = shouldShowMiniAppNav && normalizedPathname === '/dashboard/tasks'
   const isHomePage = normalizedPathname === '/'
 
   const activeMiniAppTab = (() => {
@@ -273,7 +274,10 @@ export default function MainLayout({
   if (shouldUseDashboardShell) {
     return (
       <LayoutContext.Provider value={{ collapsed, setCollapsed }}>
-        <div className="flex h-screen overflow-hidden">
+        <div className={reserveTasksNavSpace
+          ? 'flex h-dvh max-h-[var(--tg-viewport-stable-height,100dvh)] overflow-hidden'
+          : 'flex h-screen overflow-hidden'}
+        >
 
         {shouldShowSidebar && (
           <Sidebar
@@ -284,7 +288,10 @@ export default function MainLayout({
           />
         )}
 
-        <div className="flex flex-col flex-1 min-w-0">
+        <div className={reserveTasksNavSpace
+          ? 'flex min-w-0 flex-1 flex-col [&>.miniapp-bottomnav-shell]:relative [&>.miniapp-bottomnav-shell]:shrink-0 [&>.miniapp-bottomnav-shell]:pb-[max(env(safe-area-inset-bottom),var(--tg-safe-area-inset-bottom,0px),var(--tg-content-safe-area-inset-bottom,0px))]'
+          : 'flex flex-col flex-1 min-w-0'}
+        >
           {!isEmbeddedFrame ? (
             <Header
               {...layoutControls}
@@ -294,7 +301,7 @@ export default function MainLayout({
             />
           ) : null}
 
-          <div className={`flex-1 ${isEmbeddedFrame ? 'overflow-hidden' : 'overflow-y-auto'}`}>
+          <div className={`flex-1 ${isEmbeddedFrame ? 'overflow-hidden' : reserveTasksNavSpace ? 'min-h-0 overflow-y-auto' : 'overflow-y-auto'}`}>
             {isHomePage ? (
               <>
                 <main className={isEmbeddedFrame ? 'h-full' : 'min-h-screen'}>
@@ -311,7 +318,14 @@ export default function MainLayout({
                     onBack={() => navigateTo('/dashboard', { requiresAuth: true })}
                   />
                 ) : null}
-                <main className={isEmbeddedFrame ? 'h-full flex-1' : `min-h-[60vh] flex-1 px-3 ${shouldShowMiniAppNav ? 'pb-32' : 'pb-6'}`}><Outlet /></main>
+                <main className={isEmbeddedFrame
+                  ? 'h-full flex-1'
+                  : reserveTasksNavSpace
+                    ? 'min-w-0 flex-1 px-3 pb-4'
+                    : `min-h-[60vh] flex-1 px-3 ${shouldShowMiniAppNav ? 'pb-32' : 'pb-6'}`}
+                >
+                  <Outlet />
+                </main>
                 {!isMiniAppContext && !isEmbeddedFrame ? <Footer /> : null}
               </div>
             )}

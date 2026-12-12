@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 
 process.env.JWT_ACCESS_SECRET = 'test-access-secret'
 process.env.JWT_REFRESH_SECRET = 'test-refresh-secret'
 
-vi.mock('../../../../../src/db/client.ts', () => ({
+vi.mock('../../../../../src/db/client.js', () => ({
   prisma: {
     user: {
       findFirst: vi.fn(),
@@ -16,6 +16,9 @@ vi.mock('../../../../../src/db/client.ts', () => ({
       findUnique: vi.fn(),
       findFirst: vi.fn(),
     },
+    wayForPayCapture: {
+      findUnique: vi.fn(),
+    },
     paymentLog: {
       findUnique: vi.fn(),
     },
@@ -25,15 +28,24 @@ vi.mock('../../../../../src/db/client.ts', () => ({
   },
 }))
 
-vi.mock('../../../../../src/modules/subscriptions/payments/activation.ts', () => ({
+vi.mock('../../../../../src/modules/subscriptions/payments/activation.js', () => ({
   activateProductSubscription: vi.fn(),
 }))
 
-vi.mock('../../../../../src/modules/subscriptions/payments/business/processing.ts', () => ({
+vi.mock('../../../../../src/modules/subscriptions/payments/business/processing.js', () => ({
   processEcosystemPayment: vi.fn(),
 }))
 
-vi.mock('../../../../../src/modules/subscriptions/payments/callback/notifications.ts', () => ({
+const mockEnqueueRuntimeOutboxItem = vi.fn()
+vi.mock('../../../../../src/core/runtime/outbox.js', () => ({
+  enqueueRuntimeOutboxItem: (...args: unknown[]) => mockEnqueueRuntimeOutboxItem(...args),
+}))
+const mockWithRuntimeAdvisoryLock = vi.fn()
+vi.mock('../../../../../src/core/runtime/idempotency.js', () => ({
+  withRuntimeAdvisoryLock: (...args: unknown[]) => mockWithRuntimeAdvisoryLock(...args),
+}))
+
+vi.mock('../../../../../src/modules/subscriptions/payments/callback/notifications.js', () => ({
   sendAbTestBlock12Welcome: vi.fn(),
   sendFocusPaymentSuccessTelegramMessageByOrder: vi.fn(),
   notifyUserFocusPaymentIssueDenied: vi.fn(),
@@ -49,11 +61,11 @@ vi.mock('../../../../../src/bot/handlers/coach-content/index.js', () => ({
   validateCoachContentCatalog: vi.fn(),
 }))
 
-vi.mock('../../../../../src/bot/handlers/coach/analytics.ts', () => ({
+vi.mock('../../../../../src/bot/handlers/coach/analytics.js', () => ({
   analyticsHandler: vi.fn(),
 }))
 
-vi.mock('../../../../../src/bot/handlers/coach/schedule.ts', () => ({
+vi.mock('../../../../../src/bot/handlers/coach/schedule.js', () => ({
   hoursMenuHandler: vi.fn(),
   nextWeekDoneHandler: vi.fn(),
   nextWeekMenuHandler: vi.fn(),
@@ -64,12 +76,12 @@ vi.mock('../../../../../src/bot/handlers/coach/schedule.ts', () => ({
   toggleHourHandler: vi.fn(),
 }))
 
-vi.mock('../../../../../src/config/webapp.ts', () => ({
+vi.mock('../../../../../src/config/webapp.js', () => ({
   resolveTelegramWebappBaseUrl: vi.fn(() => 'https://miniapp.example'),
   resolveCoachWebAppBaseUrl: vi.fn(() => 'https://miniapp.example'),
 }))
 
-vi.mock('../../../../../src/modules/deeplinks/service.ts', () => ({
+vi.mock('../../../../../src/modules/deeplinks/service.js', () => ({
   generateCoachZoomWebDeepLink: vi.fn(async () => 'https://miniapp.example/miniapp/zoom-calendar?dl=coach-zoom-token'),
   generateCoachAgentsWebDeepLink: vi.fn(async () => 'https://miniapp.example/app/dashboard/admin/studio?tab=agents&item=agents.overview&dl=coach-agents-token'),
   COACH_AGENTS_RETURN_TARGET: '/app/dashboard/admin/studio?tab=agents&item=agents.overview',
@@ -84,15 +96,20 @@ vi.mock('../../../../../src/modules/deeplinks/service.ts', () => ({
   }),
 }))
 
-vi.mock('../../../../../src/modules/zoom/commerce/zoom.commerce-request.service.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../../../../src/modules/zoom/commerce/zoom.commerce-request.service.ts')>()
+vi.mock('../../../../../src/modules/zoom/commerce/zoom.commerce-request.service.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../../../src/modules/zoom/commerce/zoom.commerce-request.service.js')>()
   return {
     ...actual,
     getCalendarRequests: vi.fn(async () => []),
   }
 })
 
-vi.mock('../../../../../src/modules/zoom/calendar/zoom.calendar.service.ts', () => ({
+vi.mock('../../../../../src/modules/zoom/commerce/zoom.commerce-telegram.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../../../src/modules/zoom/commerce/zoom.commerce-telegram.js')>()
+  return { ...actual, sendCoachRequestedPaymentReminder: vi.fn(async () => 'sent') }
+})
+
+vi.mock('../../../../../src/modules/zoom/calendar/zoom.calendar.service.js', () => ({
   getCoachWeeklyDiary: vi.fn(async () => ({
     week: {
       from: '2026-09-07T00:00:00.000Z',
@@ -103,8 +120,8 @@ vi.mock('../../../../../src/modules/zoom/calendar/zoom.calendar.service.ts', () 
   })),
 }))
 
-vi.mock('../../../../../src/modules/zoom/booking/zoom.availability.service.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../../../../src/modules/zoom/booking/zoom.availability.service.ts')>()
+vi.mock('../../../../../src/modules/zoom/booking/zoom.availability.service.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../../../src/modules/zoom/booking/zoom.availability.service.js')>()
   return {
     ...actual,
     getIndividualAvailabilityForScheduledAt: vi.fn(async () => ({
@@ -113,7 +130,7 @@ vi.mock('../../../../../src/modules/zoom/booking/zoom.availability.service.ts', 
   }
 })
 
-vi.mock('../../../../../src/modules/ai-operator/operator.service.ts', () => ({
+vi.mock('../../../../../src/modules/ai-operator/operator.service.js', () => ({
   AI_OPERATOR_ACTIONS: {},
   isCoachDialogueAwaiting: vi.fn(async () => false),
   isCoachPostEditingActive: vi.fn(async () => false),
@@ -123,13 +140,13 @@ vi.mock('../../../../../src/modules/ai-operator/operator.service.ts', () => ({
   submitCoachEditedPost: vi.fn(),
 }))
 
-vi.mock('../../../../../src/modules/telegram-mentor/handlers/start.ts', () => ({
-  handleStart: vi.fn(async (ctx: { reply: (...args: any[]) => Promise<unknown> }) => {
+vi.mock('../../../../../src/modules/telegram-mentor/handlers/start.js', () => ({
+  handleStart: vi.fn(async (ctx: { reply: (text: string, payload?: unknown) => Promise<unknown> }) => {
     await ctx.reply('user-flow')
   }),
 }))
 
-vi.mock('../../../../../src/scripts/user-sync-test-state.ts', () => ({
+vi.mock('../../../../../src/scripts/user-sync-test-state.js', () => ({
   switchLocalTestPersona: vi.fn(async ({ telegramId, testRole }: { telegramId: string; testRole: string }) => ({
     telegramId,
     userId: 'coach-user-id',
@@ -138,48 +155,100 @@ vi.mock('../../../../../src/scripts/user-sync-test-state.ts', () => ({
   })),
 }))
 
-import { prisma } from '../../../../../src/db/client.ts'
-import { handleStart } from '../../../../../src/modules/telegram-mentor/handlers/start.ts'
-import { processEcosystemPayment } from '../../../../../src/modules/subscriptions/payments/business/processing.ts'
-import { activateProductSubscription } from '../../../../../src/modules/subscriptions/payments/activation.ts'
+import { prisma } from '../../../../../src/db/client.js'
+import { handleStart } from '../../../../../src/modules/telegram-mentor/handlers/start.js'
+import { processEcosystemPayment } from '../../../../../src/modules/subscriptions/payments/business/processing.js'
+import { activateProductSubscription } from '../../../../../src/modules/subscriptions/payments/activation.js'
 import {
   notifyUserFocusPaymentIssueDenied,
   sendAbTestBlock12Welcome,
   sendFocusPaymentSuccessTelegramMessageByOrder,
   sendTrialZoomPaymentSuccessTelegramMessage,
-} from '../../../../../src/modules/subscriptions/payments/callback/notifications.ts'
+} from '../../../../../src/modules/subscriptions/payments/callback/notifications.js'
 import {
   generateCoachAgentsWebDeepLink,
   generateCoachZoomWebDeepLink,
-} from '../../../../../src/modules/deeplinks/service.ts'
-import { getCoachWeeklyDiary } from '../../../../../src/modules/zoom/calendar/zoom.calendar.service.ts'
-import { getCalendarRequests } from '../../../../../src/modules/zoom/commerce/zoom.commerce-request.service.ts'
-import { switchLocalTestPersona } from '../../../../../src/scripts/user-sync-test-state.ts'
+} from '../../../../../src/modules/deeplinks/service.js'
+import { getCoachWeeklyDiary } from '../../../../../src/modules/zoom/calendar/zoom.calendar.service.js'
+import { getCalendarRequests } from '../../../../../src/modules/zoom/commerce/zoom.commerce-request.service.js'
+import { sendCoachRequestedPaymentReminder } from '../../../../../src/modules/zoom/commerce/zoom.commerce-telegram.js'
+import { switchLocalTestPersona } from '../../../../../src/scripts/user-sync-test-state.js'
 
-type RegisteredHandler = (ctx: any) => Promise<unknown> | unknown
-let coachBotContent: typeof import('../../../../../src/bot/content/coachBot.content.ts').coachBotContent
-let registerCoachBotHandlers: typeof import('../../../../../src/bot/handlers/coach/register.ts').registerCoachBotHandlers
-let formatCoachWeeklyDiaryMessage: typeof import('../../../../../src/bot/handlers/coach/menu.ts').formatCoachWeeklyDiaryMessage
-let resetCoachWeeklyDigestDedupeForTests: typeof import('../../../../../src/bot/handlers/coach/menu.ts').resetCoachWeeklyDigestDedupeForTests
+type InlineKeyboardButton = {
+  text: string
+  callback_data?: string
+  web_app?: { url: string }
+}
 
-function createTelegramBotMock() {
-  return {
-    use: vi.fn(),
-    start: vi.fn(),
-    command: vi.fn(),
-    hears: vi.fn(),
-    action: vi.fn(),
+type CoachReplyPayload = {
+  parse_mode?: 'HTML'
+  reply_markup?: {
+    remove_keyboard?: boolean
+    inline_keyboard?: InlineKeyboardButton[][]
   }
 }
 
-function createCoachCtx() {
+type CoachTestContext = {
+  chat: { id: number; type: 'private' }
+  from: { id: number; first_name: string }
+  reply: Mock<(text: string, payload?: CoachReplyPayload) => Promise<void>>
+  telegram: { deleteMessage: Mock<(chatId: number, messageId: number) => Promise<void>> }
+  answerCbQuery: Mock<(message?: string) => Promise<void>>
+  editMessageText: Mock<(text: string, payload?: CoachReplyPayload) => Promise<void>>
+  editMessageReplyMarkup: Mock<(payload: { inline_keyboard: [] }) => Promise<void>>
+  callbackQuery?: { data: string }
+  match?: readonly string[]
+}
+
+type RegisteredHandler = (ctx: CoachTestContext) => Promise<unknown> | unknown
+type BotMatcher = string | RegExp
+type CoachBotMock = {
+  use: Mock<(handler: RegisteredHandler) => void>
+  start: Mock<(handler: RegisteredHandler) => void>
+  command: Mock<(command: BotMatcher, handler: RegisteredHandler) => void>
+  hears: Mock<(matcher: BotMatcher, handler: RegisteredHandler) => void>
+  action: Mock<(matcher: BotMatcher, handler: RegisteredHandler) => void>
+}
+
+let coachBotContent: typeof import('../../../../../src/bot/content/coachBot.content.js').coachBotContent
+let registerCoachBotHandlers: typeof import('../../../../../src/bot/handlers/coach/register.js').registerCoachBotHandlers
+let formatCoachWeeklyDiaryMessage: typeof import('../../../../../src/bot/handlers/coach/menu.js').formatCoachWeeklyDiaryMessage
+let resetCoachWeeklyDigestDedupeForTests: typeof import('../../../../../src/bot/handlers/coach/menu.js').resetCoachWeeklyDigestDedupeForTests
+
+function createTelegramBotMock(): CoachBotMock {
+  return {
+    use: vi.fn<(handler: RegisteredHandler) => void>(),
+    start: vi.fn<(handler: RegisteredHandler) => void>(),
+    command: vi.fn<(command: BotMatcher, handler: RegisteredHandler) => void>(),
+    hears: vi.fn<(matcher: BotMatcher, handler: RegisteredHandler) => void>(),
+    action: vi.fn<(matcher: BotMatcher, handler: RegisteredHandler) => void>(),
+  }
+}
+
+function createCoachCtx(): CoachTestContext {
   return {
     chat: { id: 42, type: 'private' },
     from: { id: 99, first_name: 'Vira' },
-    reply: vi.fn(async () => undefined),
-    telegram: { deleteMessage: vi.fn(async () => undefined) },
-    answerCbQuery: vi.fn(async () => undefined),
+    reply: vi.fn<(text: string, payload?: CoachReplyPayload) => Promise<void>>(async () => undefined),
+    telegram: { deleteMessage: vi.fn<(chatId: number, messageId: number) => Promise<void>>(async () => undefined) },
+    answerCbQuery: vi.fn<(message?: string) => Promise<void>>(async () => undefined),
+    editMessageText: vi.fn<(text: string, payload?: CoachReplyPayload) => Promise<void>>(async () => undefined),
+    editMessageReplyMarkup: vi.fn<(payload: { inline_keyboard: [] }) => Promise<void>>(async () => undefined),
   }
+}
+
+function getReplyCall(ctx: CoachTestContext, index: number): { text: string; payload: CoachReplyPayload } {
+  const call = ctx.reply.mock.calls[index]
+  if (!call) throw new Error(`Missing reply call at index ${index}`)
+  const [text, payload] = call
+  if (!payload) throw new Error(`Missing reply payload at index ${index}`)
+  return { text, payload }
+}
+
+function getInlineKeyboard(payload: CoachReplyPayload): InlineKeyboardButton[][] {
+  const keyboard = payload.reply_markup?.inline_keyboard
+  if (!keyboard) throw new Error('Missing inline keyboard')
+  return keyboard
 }
 
 describe('registerCoachBotHandlers', () => {
@@ -197,6 +266,7 @@ describe('registerCoachBotHandlers', () => {
     vi.mocked(prisma.zoomSession.findFirst).mockResolvedValue(null as never)
     vi.mocked(prisma.checkoutSession.findUnique).mockResolvedValue(null as never)
     vi.mocked(prisma.checkoutSession.findFirst).mockResolvedValue(null as never)
+    vi.mocked(prisma.wayForPayCapture.findUnique).mockResolvedValue(null as never)
     vi.mocked(prisma.paymentLog.findUnique).mockResolvedValue(null as never)
     vi.mocked(prisma.productSubscription.findFirst).mockResolvedValue(null as never)
     vi.mocked(activateProductSubscription).mockResolvedValue({ success: true } as never)
@@ -205,6 +275,11 @@ describe('registerCoachBotHandlers', () => {
     vi.mocked(sendFocusPaymentSuccessTelegramMessageByOrder).mockResolvedValue(true as never)
     vi.mocked(notifyUserFocusPaymentIssueDenied).mockResolvedValue(true as never)
     vi.mocked(sendTrialZoomPaymentSuccessTelegramMessage).mockResolvedValue(true as never)
+    mockEnqueueRuntimeOutboxItem.mockResolvedValue({ duplicate: false, dedupeKey: 'payment-issue-test' })
+    mockWithRuntimeAdvisoryLock.mockImplementation(async (_input: unknown, task: () => Promise<unknown>) => ({
+      acquired: true,
+      value: await task(),
+    }))
     vi.mocked(getCoachWeeklyDiary).mockResolvedValue({
       week: {
         from: '2026-09-07T00:00:00.000Z',
@@ -216,13 +291,19 @@ describe('registerCoachBotHandlers', () => {
   })
 
   beforeEach(async () => {
-    ;({ coachBotContent } = await import('../../../../../src/bot/content/coachBot.content.ts'))
-    ;({ registerCoachBotHandlers } = await import('../../../../../src/bot/handlers/coach/register.ts'))
+    ;({ coachBotContent } = await import('../../../../../src/bot/content/coachBot.content.js'))
+    ;({ registerCoachBotHandlers } = await import('../../../../../src/bot/handlers/coach/register.js'))
     ;({
       formatCoachWeeklyDiaryMessage,
       resetCoachWeeklyDigestDedupeForTests,
-    } = await import('../../../../../src/bot/handlers/coach/menu.ts'))
+    } = await import('../../../../../src/bot/handlers/coach/menu.js'))
     resetCoachWeeklyDigestDedupeForTests()
+  })
+
+  it('does not register the WEB map reply callback on the coach bot', () => {
+    const telegramBot = createTelegramBotMock()
+    registerCoachBotHandlers(telegramBot as never)
+    expect(telegramBot.action.mock.calls.some(([pattern]) => pattern instanceof RegExp && pattern.test('wmr:abcdefghijklmnopqrstuv'))).toBe(false)
   })
 
   it('renders a compact weekly summary without exposing the full schedule', () => {
@@ -271,7 +352,7 @@ describe('registerCoachBotHandlers', () => {
 
     expect(text).toContain('7 сесій · 1 оплачені · 3 очікують оплати · 3 вільні для запису')
     expect(text).toMatch(/<b>СЬОГОДНІ<\/b>\s+13:00 · Вільний слот\s+14:00 · Вільний слот/)
-    expect(text).toMatch(/<b>ПОТРЕБУЄ УВАГИ<\/b>\s+08.09 · 15:00 · Vira · Очікує оплати\s+09.09 · 14:00 · Oksana · Очікує оплати/)
+    expect(text).not.toContain('<b>ПОТРЕБУЄ УВАГИ')
     expect(text).not.toContain('Marta')
     expect(text).not.toContain('free-future')
     expect(text).not.toContain('Оплату не підтверджено')
@@ -444,7 +525,8 @@ describe('registerCoachBotHandlers', () => {
       parse_mode: 'HTML',
       reply_markup: { remove_keyboard: true },
     })
-    const [text, payload] = ctx.reply.mock.calls[1]
+    const { text, payload } = getReplyCall(ctx, 1)
+    const keyboard = getInlineKeyboard(payload)
     expect(text).toContain('Вітаю, Vira! 👋')
     expect(text).toContain('<b>ТВІЙ РОЗКЛАД НА ЦЕЙ ТИЖДЕНЬ</b>')
     expect(text).toContain('07.09–13.09')
@@ -457,7 +539,7 @@ describe('registerCoachBotHandlers', () => {
     expect(text).not.toContain(coachBotContent.start.subtitle)
 
     expect(text).not.toContain('Статус: ')
-    expect(payload.reply_markup.inline_keyboard).toEqual([
+    expect(keyboard).toEqual([
       [
         expect.objectContaining({ text: 'ZOOM КАЛЕНДАР' }),
       ],
@@ -471,14 +553,14 @@ describe('registerCoachBotHandlers', () => {
       ],
     ])
     expect(payload.reply_markup).not.toHaveProperty('keyboard')
-    expect(payload.reply_markup.inline_keyboard.flat().map((button: { text: string }) => button.text)).toEqual([
+    expect(keyboard.flat().map((button) => button.text)).toEqual([
       'ZOOM КАЛЕНДАР',
       'УЧАСНИКИ',
       'BATTLE',
       'АНАЛІТИКА',
       'ЩЕ',
     ])
-    expect(payload.reply_markup.inline_keyboard.flat().map((button: { web_app: { url: string } }) => button.web_app.url)).toEqual([
+    expect(keyboard.flat().map((button) => button.web_app?.url)).toEqual([
       'https://miniapp.example/miniapp/zoom-calendar?dl=coach-zoom-token&zoomRole=coach',
       'https://miniapp.example/miniapp/zoom-calendar?dl=coach-zoom-token&zoomRole=coach#participants',
       'https://miniapp.example/miniapp/zoom-calendar?dl=coach-zoom-token&zoomRole=coach#battle',
@@ -492,7 +574,7 @@ describe('registerCoachBotHandlers', () => {
       expertId: 'coach-user-id',
     })
 
-    const flat = JSON.stringify(payload.reply_markup.inline_keyboard)
+    const flat = JSON.stringify(keyboard)
     expect(flat).not.toContain('Продовжити')
     expect(flat).not.toContain('План дня')
     expect(flat).not.toContain('ФОКУС')
@@ -511,80 +593,110 @@ describe('registerCoachBotHandlers', () => {
 
     await startHandler(ctx)
 
-    const [text] = ctx.reply.mock.calls[1]
+    const { text } = getReplyCall(ctx, 1)
     expect(text).toContain('Вітаю, Vira! 👋')
     expect(text).toContain('<b>ТВІЙ РОЗКЛАД НА ЦЕЙ ТИЖДЕНЬ</b>')
     expect(text).toContain('07.09–13.09')
     expect(text).toContain('0 сесій · 0 оплачені · 0 очікують оплати · 0 вільні')
     expect(text).toMatch(/<b>СЬОГОДНІ<\/b>\s+Сьогодні сесій немає\./)
     expect(text).not.toContain('<b>Разом:')
-    expect(JSON.stringify(ctx.reply.mock.calls[1]?.[1]?.reply_markup.inline_keyboard)).not.toContain('РОЗГЛЯНУТИ ЗАЯВКУ')
+    expect(JSON.stringify(getInlineKeyboard(getReplyCall(ctx, 1).payload))).not.toContain('РОЗГЛЯНУТИ ЗАЯВКУ')
     expect(getCoachWeeklyDiary).toHaveBeenCalledTimes(1)
     vi.useRealTimers()
   })
 
-  it('keeps pending requests visible without adding per-request Telegram actions', async () => {
+  it.each([0, 1, 2, 3, 4])('separates %i attention item(s) from the main coach digest', async (count) => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-09-08T12:00:00.000Z'))
-    const individual = (id: string, scheduledAt: string, status: 'SCHEDULED' | 'CANCELLED' = 'SCHEDULED') => ({
-      id,
-      scheduledAt,
-      topic: 'Індивідуальна сесія',
-      status,
-      type: 'individual',
-      attendeesCount: 0,
-      remainingSlots: 1,
-      participantNames: [],
-      challengerName: null,
-      opponentName: null,
-      challengerId: null,
-      opponentId: null,
-      winnerId: null,
-      goalA: null,
-      goalB: null,
-      progressA: 0,
-      progressB: 0,
-      battleStatus: null,
-      questionPreviews: [],
-    })
-    vi.mocked(getCoachWeeklyDiary).mockResolvedValue({
-      week: {
-        from: '2026-09-07T00:00:00.000Z',
-        to: '2026-09-13T20:59:59.999Z',
-        timezone: 'Europe/Kyiv',
-      },
-      sessions: [
-        individual('request-one-session', '2026-09-08T14:00:00.000Z'),
-        individual('request-two-session', '2026-09-08T15:00:00.000Z'),
-        individual('paid-session', '2026-09-08T16:00:00.000Z'),
-        individual('cancelled-session', '2026-09-08T17:00:00.000Z', 'CANCELLED'),
-      ],
-    })
-    vi.mocked(getCalendarRequests).mockResolvedValue([
-      { id: 'request-one', zoomSessionId: 'request-one-session', requesterUserId: 'user-one', status: 'REQUESTED' },
-      { id: 'request-two', zoomSessionId: 'request-two-session', requesterUserId: 'user-two', status: 'REQUESTED' },
-      { id: 'paid-request', zoomSessionId: 'paid-session', requesterUserId: 'user-paid', status: 'PAID' },
-      { id: 'cancelled-request', zoomSessionId: 'cancelled-session', requesterUserId: 'user-cancelled', status: 'CANCELLED' },
-    ] as never)
-    vi.mocked(prisma.user.findMany).mockResolvedValue([
-      { id: 'user-one', firstName: 'V3', lastName: null, email: null },
-      { id: 'user-two', firstName: 'Vira', lastName: null, email: null },
-    ] as never)
+    try {
+      const statuses = ['REQUESTED', 'APPROVED_PENDING_PAYMENT', 'EXPIRED', 'REQUESTED'] as const
+      vi.mocked(getCoachWeeklyDiary).mockResolvedValue({
+        week: { from: '2026-09-07T00:00:00.000Z', to: '2026-09-13T20:59:59.999Z', timezone: 'Europe/Kyiv' },
+        sessions: statuses.slice(0, count).map((_, index) => ({
+          id: `attention-session-${index}`, scheduledAt: `2026-09-09T${String(14 + index).padStart(2, '0')}:00:00.000Z`, topic: 'Індивідуальна сесія',
+          status: 'SCHEDULED', type: 'individual', attendeesCount: 0, remainingSlots: 1,
+          participantNames: [], challengerName: null, opponentName: null, challengerId: null, opponentId: null,
+          winnerId: null, goalA: null, goalB: null, progressA: 0, progressB: 0, battleStatus: null, questionPreviews: [],
+        })),
+      } as never)
+      vi.mocked(getCalendarRequests).mockResolvedValue(statuses.slice(0, count).map((status, index) => ({
+        id: `attention-request-${index}`, zoomSessionId: `attention-session-${index}`, requesterUserId: `attention-user-${index}`, status,
+      })) as never)
+      vi.mocked(prisma.user.findMany).mockResolvedValue(statuses.slice(0, count).map((_, index) => ({
+        id: `attention-user-${index}`, firstName: `Учасниця ${index + 1}`, lastName: null, email: null,
+      })) as never)
+      const telegramBot = createTelegramBotMock()
+      registerCoachBotHandlers(telegramBot as never)
+      const ctx = createCoachCtx()
+      await (telegramBot.start.mock.calls[0]?.[0] as RegisteredHandler)(ctx)
+
+      expect(ctx.reply).toHaveBeenCalledTimes(count === 0 ? 2 : 3)
+      const main = getReplyCall(ctx, 1)
+      expect(main.text).not.toContain('<b>ПОТРЕБУЄ УВАГИ')
+      expect(getInlineKeyboard(main.payload).flat().map((button) => button.text)).toEqual([
+        'ZOOM КАЛЕНДАР', 'УЧАСНИКИ', 'BATTLE', 'АНАЛІТИКА', 'ЩЕ',
+      ])
+      if (count === 0) return
+
+      const attention = getReplyCall(ctx, 2)
+      const visibleCount = Math.min(count, 3)
+      const statusLabels = ['Очікує рішення коуча', 'Очікує оплати', 'Час оплати вичерпано', 'Очікує рішення коуча']
+      expect(attention.text).toContain(`<b>ПОТРЕБУЄ УВАГИ · ${count}</b>`)
+      for (let index = 0; index < visibleCount; index += 1) {
+        expect(attention.text).toContain(`${index + 1}. 09.09 ${String(17 + index).padStart(2, '0')}:00 · Учасниця ${index + 1}`)
+        expect(attention.text).toContain(statusLabels[index])
+      }
+      expect(attention.text).not.toContain(`4. 09.09 20:00 · Учасниця 4`)
+      const attentionButtons = getInlineKeyboard(attention.payload).flat()
+      expect(attentionButtons.filter((button) => button.text.startsWith('ВІДКРИТИ ') && button.text !== 'ВІДКРИТИ КАЛЕНДАР').map((button) => button.text)).toEqual(
+        Array.from({ length: visibleCount }, (_, index) => `ВІДКРИТИ ${index + 1} · 09.09 ${String(17 + index).padStart(2, '0')}:00`),
+      )
+      expect(attentionButtons.some((button) => button.text === 'ВІДКРИТИ КАЛЕНДАР')).toBe(count === 4)
+      expect(attentionButtons.every((button) => !button.callback_data)).toBe(true)
+      const attentionUrls = attentionButtons.map((button) => new URL(button.web_app?.url ?? ''))
+      attentionUrls.slice(0, visibleCount).forEach((url, index) => {
+        expect(url.pathname).toBe('/miniapp/zoom-calendar')
+        expect(url.searchParams.get('sessionId')).toBe(`attention-session-${index}`)
+        expect(url.searchParams.get('scheduledAt')).toBe(`2026-09-09T${String(14 + index).padStart(2, '0')}:00:00.000Z`)
+      })
+      if (count === 4) {
+        const genericCalendar = attentionUrls.at(-1)
+        expect(genericCalendar?.searchParams.get('sessionId')).toBeNull()
+        expect(genericCalendar?.searchParams.get('scheduledAt')).toBeNull()
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps the existing payment-reminder callback protected and stale-safe', async () => {
     const telegramBot = createTelegramBotMock()
     registerCoachBotHandlers(telegramBot as never)
-    const startHandler = telegramBot.start.mock.calls[0]?.[0] as RegisteredHandler
-    const ctx = createCoachCtx()
+    const callback = telegramBot.action.mock.calls.find(([pattern]) =>
+      pattern instanceof RegExp && pattern.test('coach:payrem:request-pay-1'))?.[1] as RegisteredHandler
 
-    await startHandler(ctx)
+    expect(callback).toBeTypeOf('function')
+    vi.mocked(prisma.user.findFirst).mockResolvedValue({
+      role: 'EXPERT', activeRole: 'EXPERT', id: 'coach-user-id', expertId: 'expert-1',
+    } as never)
+    vi.mocked(sendCoachRequestedPaymentReminder).mockResolvedValueOnce('unavailable')
+    const staleCtx = { ...createCoachCtx(), match: ['coach:payrem:request-pay-1', 'request-pay-1'] }
 
-    const [text, payload] = ctx.reply.mock.calls[1]
-    expect(text).toContain('V3 · Очікує підтвердження')
-    expect(text).toContain('Vira · Очікує підтвердження')
-    expect(JSON.stringify(payload.reply_markup.inline_keyboard)).not.toContain('РОЗГЛЯНУТИ ЗАЯВКУ')
-    expect(payload.reply_markup.inline_keyboard[0]).toEqual([
-      expect.objectContaining({ text: 'ZOOM КАЛЕНДАР' }),
-    ])
-    vi.useRealTimers()
+    await callback(staleCtx)
+
+    expect(sendCoachRequestedPaymentReminder).toHaveBeenCalledWith({ requestId: 'request-pay-1', expertId: 'expert-1' })
+    expect(staleCtx.answerCbQuery).toHaveBeenCalledWith('Оплата або слот уже неактивні')
+
+    vi.mocked(sendCoachRequestedPaymentReminder).mockClear()
+    vi.mocked(prisma.user.findFirst).mockResolvedValue({
+      role: 'USER', activeRole: 'USER', id: 'other-user', expertId: null,
+    } as never)
+    const unauthorizedCtx = { ...createCoachCtx(), match: ['coach:payrem:request-pay-1', 'request-pay-1'] }
+
+    await callback(unauthorizedCtx)
+
+    expect(sendCoachRequestedPaymentReminder).not.toHaveBeenCalled()
+    expect(unauthorizedCtx.answerCbQuery).toHaveBeenCalledWith('Немає доступу')
   })
 
   it('opens agents menu with authenticated deeplink to admin studio agents tab', async () => {
@@ -652,7 +764,7 @@ describe('registerCoachBotHandlers', () => {
     await startHandler(ctx)
 
     expect(ctx.reply).toHaveBeenCalledTimes(2)
-    expect(ctx.reply.mock.calls[1]?.[0]).toContain('ТВІЙ РОЗКЛАД НА ЦЕЙ ТИЖДЕНЬ')
+    expect(getReplyCall(ctx, 1).text).toContain('ТВІЙ РОЗКЛАД НА ЦЕЙ ТИЖДЕНЬ')
   })
 
   it('shows the compact more entry for SUPERADMIN', async () => {
@@ -684,11 +796,11 @@ describe('registerCoachBotHandlers', () => {
 
     await startHandler(ctx)
 
-    const [, payload] = ctx.reply.mock.calls[1]
-    expect(JSON.stringify(payload.reply_markup.inline_keyboard)).toContain(
+    const { payload } = getReplyCall(ctx, 1)
+    expect(JSON.stringify(getInlineKeyboard(payload))).toContain(
       'ЩЕ'
     )
-    expect(JSON.stringify(payload.reply_markup.inline_keyboard)).not.toContain(
+    expect(JSON.stringify(getInlineKeyboard(payload))).not.toContain(
       coachBotContent.menu.settings
     )
   })
@@ -793,10 +905,10 @@ describe('registerCoachBotHandlers', () => {
 
     await startHandler(ctx)
 
-    const [, payload] = ctx.reply.mock.calls[1]
-    const keyboard = JSON.stringify(payload.reply_markup.inline_keyboard)
+    const { payload } = getReplyCall(ctx, 1)
+    const keyboard = JSON.stringify(getInlineKeyboard(payload))
     expect(keyboard).not.toContain(coachBotContent.menu.settings)
-    expect(ctx.reply.mock.calls[1]?.[0]).toContain('ТВІЙ РОЗКЛАД НА ЦЕЙ ТИЖДЕНЬ')
+    expect(getReplyCall(ctx, 1).text).toContain('ТВІЙ РОЗКЛАД НА ЦЕЙ ТИЖДЕНЬ')
   })
 
   it('shows test-role menu in dev and switches the active persona', async () => {
@@ -907,7 +1019,7 @@ describe('registerCoachBotHandlers', () => {
     process.env.NODE_ENV = 'production'
     vi.resetModules()
 
-    const { registerCoachBotHandlers: registerCoachBotHandlersProd } = await import('../../../../../src/bot/handlers/coach/register.ts')
+    const { registerCoachBotHandlers: registerCoachBotHandlersProd } = await import('../../../../../src/bot/handlers/coach/register.js')
     const telegramBot = createTelegramBotMock()
 
     registerCoachBotHandlersProd(telegramBot as never)
@@ -1032,9 +1144,30 @@ describe('registerCoachBotHandlers', () => {
     }))
   })
 
-  it('denies focus from the legacy userId-only OPS callback', async () => {
+  it('resolves a confirmed Focus payment without changing access or notifying the user', async () => {
     const telegramBot = createTelegramBotMock()
     registerCoachBotHandlers(telegramBot as never)
+
+    vi.mocked(prisma.checkoutSession.findUnique).mockResolvedValue({
+      userId: 'user-paid',
+      orderReference: 'focus_paid_order',
+      productCode: 'focus',
+      amount: 1500,
+      currency: 'UAH',
+    } as never)
+    vi.mocked(prisma.checkoutSession.findFirst).mockResolvedValue({
+      id: 'checkout-paid',
+      userId: 'user-paid',
+      orderReference: 'focus_paid_order',
+      productCode: 'focus',
+      amount: 1500,
+      currency: 'UAH',
+    } as never)
+    vi.mocked(prisma.paymentLog.findUnique).mockResolvedValue({
+      userId: 'user-paid',
+      status: 'SUCCESS',
+      processedAt: new Date(),
+    } as never)
 
     const [, denyHandler] = telegramBot.action.mock.calls.find(
       ([matcher]) => String(matcher) === '/^admin:deny_focus:/'
@@ -1042,16 +1175,160 @@ describe('registerCoachBotHandlers', () => {
 
     const ctx = {
       ...createCoachCtx(),
-      callbackQuery: { data: 'admin:deny_focus:legacy-user:focus_legacy_order' },
+      callbackQuery: { data: 'admin:deny_focus:checkout-paid-token' },
     }
 
     await denyHandler(ctx)
 
-    expect(ctx.answerCbQuery).toHaveBeenCalledWith(coachBotContent.paymentAdmin.denied)
-    expect(ctx.reply).toHaveBeenCalledWith(
-      expect.stringContaining(coachBotContent.paymentAdmin.manualAccessDenied),
-      expect.objectContaining({ parse_mode: 'HTML' }),
+    expect(activateProductSubscription).not.toHaveBeenCalled()
+    expect(notifyUserFocusPaymentIssueDenied).not.toHaveBeenCalled()
+    expect(ctx.editMessageText).toHaveBeenCalledWith(
+      '✅ Оплата підтверджена. Доступ не змінювали.',
+      { reply_markup: { inline_keyboard: [] } },
     )
+    expect(ctx.answerCbQuery).toHaveBeenCalledWith('Оплату підтверджено')
+  })
+
+  it('treats a signed, matching WayForPay capture as confirmed payment evidence', async () => {
+    const telegramBot = createTelegramBotMock()
+    registerCoachBotHandlers(telegramBot as never)
+
+    vi.mocked(prisma.checkoutSession.findUnique).mockResolvedValue({
+      userId: 'user-capture', orderReference: 'focus_capture_order', productCode: 'focus', amount: 1500, currency: 'UAH',
+    } as never)
+    vi.mocked(prisma.checkoutSession.findFirst).mockResolvedValue({
+      id: 'checkout-capture', userId: 'user-capture', orderReference: 'focus_capture_order', productCode: 'focus', amount: 1500, currency: 'UAH',
+    } as never)
+    vi.mocked(prisma.wayForPayCapture.findUnique).mockResolvedValue({
+      providerStatus: 'Approved', signedAmount: 1500, currency: 'UAH',
+    } as never)
+    const [, denyHandler] = telegramBot.action.mock.calls.find(
+      ([matcher]) => String(matcher) === '/^admin:deny_focus:/'
+    ) as [unknown, RegisteredHandler]
+    const ctx = { ...createCoachCtx(), callbackQuery: { data: 'admin:deny_focus:checkout-capture-token' } }
+
+    await denyHandler(ctx)
+
+    expect(notifyUserFocusPaymentIssueDenied).not.toHaveBeenCalled()
+    expect(ctx.editMessageText).toHaveBeenCalledWith(
+      '✅ Оплата підтверджена. Доступ не змінювали.',
+      { reply_markup: { inline_keyboard: [] } },
+    )
+  })
+
+  it('reports an unconfirmed Focus payment, notifies the user once, and keeps the payment state unchanged', async () => {
+    const telegramBot = createTelegramBotMock()
+    registerCoachBotHandlers(telegramBot as never)
+
+    vi.mocked(prisma.checkoutSession.findUnique).mockResolvedValue({
+      userId: 'user-unconfirmed', orderReference: 'focus_unconfirmed_order', productCode: 'focus', amount: 1500, currency: 'UAH',
+    } as never)
+    vi.mocked(prisma.checkoutSession.findFirst).mockResolvedValue({
+      id: 'checkout-unconfirmed', userId: 'user-unconfirmed', orderReference: 'focus_unconfirmed_order', productCode: 'focus', amount: 1500, currency: 'UAH',
+    } as never)
+    vi.mocked(notifyUserFocusPaymentIssueDenied).mockResolvedValue(true as never)
+    const [, denyHandler] = telegramBot.action.mock.calls.find(
+      ([matcher]) => String(matcher) === '/^admin:deny_focus:/'
+    ) as [unknown, RegisteredHandler]
+    const ctx = { ...createCoachCtx(), callbackQuery: { data: 'admin:deny_focus:checkout-unconfirmed-token' } }
+
+    await denyHandler(ctx)
+
+    expect(notifyUserFocusPaymentIssueDenied).toHaveBeenCalledWith('user-unconfirmed')
+    expect(activateProductSubscription).not.toHaveBeenCalled()
+    expect(ctx.editMessageText).toHaveBeenCalledWith(
+      expect.stringContaining('Користувача повідомлено; стан доступу не змінювали.'),
+      { reply_markup: { inline_keyboard: [] } },
+    )
+  })
+
+  it('rejects an unauthorized OPS actor before resolving the payment', async () => {
+    vi.mocked(prisma.user.findFirst).mockResolvedValue(null as never)
+    const telegramBot = createTelegramBotMock()
+    registerCoachBotHandlers(telegramBot as never)
+    const [, denyHandler] = telegramBot.action.mock.calls.find(
+      ([matcher]) => String(matcher) === '/^admin:deny_focus:/'
+    ) as [unknown, RegisteredHandler]
+    const ctx = { ...createCoachCtx(), callbackQuery: { data: 'admin:deny_focus:checkout-token' } }
+
+    await denyHandler(ctx)
+
+    expect(ctx.answerCbQuery).toHaveBeenCalledWith('Немає доступу')
+    expect(prisma.checkoutSession.findUnique).not.toHaveBeenCalled()
+  })
+
+  it('resolves a stale callback visibly without changing payment state or notifying the user', async () => {
+    const telegramBot = createTelegramBotMock()
+    registerCoachBotHandlers(telegramBot as never)
+    const [, denyHandler] = telegramBot.action.mock.calls.find(
+      ([matcher]) => String(matcher) === '/^admin:deny_focus:/'
+    ) as [unknown, RegisteredHandler]
+    const ctx = { ...createCoachCtx(), callbackQuery: { data: 'admin:deny_focus:missing-token' } }
+
+    await denyHandler(ctx)
+
+    expect(notifyUserFocusPaymentIssueDenied).not.toHaveBeenCalled()
+    expect(activateProductSubscription).not.toHaveBeenCalled()
+    expect(ctx.editMessageText).toHaveBeenCalledWith(
+      '⚠️ Checkout не знайдено або вже недійсний. Стан доступу не змінювали.',
+      { reply_markup: { inline_keyboard: [] } },
+    )
+  })
+
+  it('makes repeated or concurrent callbacks idempotent by the canonical checkout identity', async () => {
+    const telegramBot = createTelegramBotMock()
+    registerCoachBotHandlers(telegramBot as never)
+    vi.mocked(prisma.checkoutSession.findUnique).mockResolvedValue({
+      userId: 'user-repeat', orderReference: 'focus_repeat_order', productCode: 'focus', amount: 1500, currency: 'UAH',
+    } as never)
+    vi.mocked(prisma.checkoutSession.findFirst).mockResolvedValue({
+      id: 'checkout-repeat', userId: 'user-repeat', orderReference: 'focus_repeat_order', productCode: 'focus', amount: 1500, currency: 'UAH',
+    } as never)
+    mockEnqueueRuntimeOutboxItem.mockResolvedValueOnce({ duplicate: false, dedupeKey: 'first' })
+    mockWithRuntimeAdvisoryLock
+      .mockImplementationOnce(async (_input: unknown, task: () => Promise<unknown>) => ({
+        acquired: true,
+        value: await task(),
+      }))
+      .mockResolvedValueOnce({ acquired: false, value: null })
+    const [, denyHandler] = telegramBot.action.mock.calls.find(
+      ([matcher]) => String(matcher) === '/^admin:deny_focus:/'
+    ) as [unknown, RegisteredHandler]
+    const first = { ...createCoachCtx(), callbackQuery: { data: 'admin:deny_focus:checkout-repeat-token' } }
+    const second = { ...createCoachCtx(), callbackQuery: { data: 'admin:deny_focus:checkout-repeat-token' } }
+
+    await Promise.all([denyHandler(first), denyHandler(second)])
+
+    expect(notifyUserFocusPaymentIssueDenied).toHaveBeenCalledTimes(1)
+    expect(mockEnqueueRuntimeOutboxItem).toHaveBeenCalledTimes(1)
+    expect(second.editMessageText).toHaveBeenCalledWith(
+      'ℹ️ Цю перевірку вже опрацьовано. Стан доступу не змінювали.',
+      { reply_markup: { inline_keyboard: [] } },
+    )
+  })
+
+  it('reports notification failure as a partial OPS outcome instead of full success', async () => {
+    const telegramBot = createTelegramBotMock()
+    registerCoachBotHandlers(telegramBot as never)
+    vi.mocked(prisma.checkoutSession.findUnique).mockResolvedValue({
+      userId: 'user-notify-failure', orderReference: 'focus_notify_failure', productCode: 'focus', amount: 1500, currency: 'UAH',
+    } as never)
+    vi.mocked(prisma.checkoutSession.findFirst).mockResolvedValue({
+      id: 'checkout-notify-failure', userId: 'user-notify-failure', orderReference: 'focus_notify_failure', productCode: 'focus', amount: 1500, currency: 'UAH',
+    } as never)
+    vi.mocked(notifyUserFocusPaymentIssueDenied).mockRejectedValue(new Error('telegram unavailable'))
+    const [, denyHandler] = telegramBot.action.mock.calls.find(
+      ([matcher]) => String(matcher) === '/^admin:deny_focus:/'
+    ) as [unknown, RegisteredHandler]
+    const ctx = { ...createCoachCtx(), callbackQuery: { data: 'admin:deny_focus:checkout-notify-failure-token' } }
+
+    await denyHandler(ctx)
+
+    expect(ctx.editMessageText).toHaveBeenCalledWith(
+      expect.stringContaining('користувача не вдалося повідомити.'),
+      { reply_markup: { inline_keyboard: [] } },
+    )
+    expect(ctx.answerCbQuery).toHaveBeenCalledWith('Оплату не підтверджено — повідомлення не доставлено')
   })
 
   it('activates only trial zoom from the trial-specific OPS callback', async () => {

@@ -1,4 +1,5 @@
 import { handleCommerceReply } from '../../zoom/commerce/zoom.commerce-telegram.js'
+import { prisma } from '../../../db/client.js'
 import type { Context } from 'telegraf'
 
 import {
@@ -241,6 +242,66 @@ async function handleTextMessage(ctx: Context) {
      ? 'Твоє повідомлення передано підтримці.'
      : 'Не вдалося передати повідомлення. Спробуй надіслати його ще раз.')
    return
+ }
+
+ if (
+   session?.userId === userId &&
+   session.data?.zoomNoShowPending &&
+   typeof session.data.zoomNoShowPending === 'object'
+ ) {
+   const pending = session.data.zoomNoShowPending as { sessionId?: unknown }
+   const sessionId = pending.sessionId
+
+   if (typeof sessionId === 'string') {
+     const attendee = await prisma.zoomSessionAttendee.findFirst({
+       where: {
+         sessionId,
+         userId: session.userId,
+         attended: false,
+         session: {
+           status: { not: 'CANCELLED' },
+           scheduledAt: { lt: new Date() },
+         },
+       },
+       select: { id: true },
+     })
+
+     if (!attendee) {
+       await prisma.$executeRaw`
+         UPDATE "mentor_sessions"
+         SET data = COALESCE(data, '{}'::jsonb) - 'zoomNoShowPending'
+         WHERE "userId" = ${session.userId}
+           AND data->'zoomNoShowPending'->>'sessionId' = ${sessionId}
+       `
+       await planMessage(ctx, 'ctx.reply', 'zoom_no_show_expired', 'Цей Zoom уже недоступний для відповіді.')
+       return
+     }
+
+     const consumed = await prisma.$executeRaw`
+       UPDATE "mentor_sessions"
+       SET data = jsonb_set(
+         COALESCE(data, '{}'::jsonb) - 'zoomNoShowPending',
+         '{zoomNoShowLastReason}',
+         jsonb_build_object(
+           'sessionId', ${sessionId}::text,
+           'reason', ${text}::text,
+           'recordedAt', ${new Date().toISOString()}::text
+         )
+       )
+       WHERE "userId" = ${session.userId}
+         AND data->'zoomNoShowPending'->>'sessionId' = ${sessionId}
+     `
+
+     if (consumed === 1) {
+       await planMessage(
+         ctx,
+         'ctx.reply',
+         'zoom_no_show_reason_saved',
+         'Дякую, причину збережено. Можеш записатися на наступний Zoom у календарі.',
+       )
+     }
+     return
+   }
  }
 
  if (await routeTelegramTextMessage(ctx, text)) return

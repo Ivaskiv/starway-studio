@@ -61,7 +61,7 @@ export function CoachSessionActions({ session, canManage, busy, error, onDetails
     <button type="button" onClick={onDetails} className={actionClass}><Info className="h-4 w-4" />ВІДКРИТИ ДЕТАЛІ</button>
     {canEdit && <>
       <button type="button" onClick={() => onEdit(false)} className={actionClass}><PencilLine className="h-4 w-4" />{isIndividualSlot ? 'РЕДАГУВАТИ СЛОТ' : isGroupPractice ? 'РЕДАГУВАТИ НАЛАШТУВАННЯ' : 'РЕДАГУВАТИ ТЕМУ'}</button>
-      {canReschedule && <button type="button" onClick={() => onEdit(true)} className={actionClass}><CalendarClock className="h-4 w-4" />{isGroupPractice ? 'ПЕРЕНЕСТИ ПРАКТИКУ' : 'ПЕРЕНЕСТИ СЛОТ'}</button>}
+      {canReschedule && <button type="button" onClick={() => onEdit(true)} className={actionClass}><CalendarClock className="h-4 w-4" />{isGroupPractice ? 'ПЕРЕНЕСТИ ПРАКТИКУ' : 'ПЕРЕНЕСТИ СЕСІЮ'}</button>}
       {future && !isIndividualSlot ? <button type="button" onClick={onCancel} className={actionClass}><Ban className="h-4 w-4 text-rose-400" />{isGroupPractice ? 'СКАСУВАТИ ПРАКТИКУ' : 'СКАСУВАТИ СЕСІЮ'}</button> : !individualPresentation && <button type="button" onClick={onComplete} className={actionClass}><CheckCircle2 className="h-4 w-4 text-emerald-400" />ЗАВЕРШИТИ СЕСІЮ</button>}
     </>}
     {canDeleteSlot && <button type="button" onClick={onDeleteSlot} className={actionClass}><Trash2 className="h-4 w-4 text-red-400" />ВИДАЛИТИ СЛОТ</button>}

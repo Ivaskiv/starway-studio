@@ -176,7 +176,7 @@ export default function CycleSummaryCard(props: Props) {
   )
   const completedTaskCountForCard = Math.max(
     0,
-    totalTaskCountForCard - (activeDayProgress?.incompleteMicroTaskCount ?? Math.max(totalTaskCountForCard - completedTodayMicroTaskCount, 0)),
+    activeDayProgress?.completedMicroTaskCount ?? completedTodayMicroTaskCount,
   )
   const hasCompletedTasksToday = completedTaskCountForCard > 0
 

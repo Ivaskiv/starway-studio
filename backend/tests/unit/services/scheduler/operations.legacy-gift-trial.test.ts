@@ -77,7 +77,7 @@ function seedTrialUser(input: {
   mockState.mentorAccessUsers.add(input.id)
 }
 
-vi.mock('../../../db/client.ts', () => ({
+vi.mock('../../../../src/db/client.ts', () => ({
   prisma: {
     user: {
       findMany: vi.fn(async ({ where }: any) => {
@@ -107,11 +107,11 @@ vi.mock('../../../db/client.ts', () => ({
   },
 }))
 
-vi.mock('../../../modules/subscriptions/payments/business/service.ts', () => ({
+vi.mock('../../../../src/modules/subscriptions/payments/business/service.ts', () => ({
   buildEcosystemPaymentCheckoutUrl: vi.fn(async (_product: string, _plan: string, userId: string) => `https://example.com/checkout/${userId}?product=absystem_ai&plan=1month_upgrade`),
 }))
 
-vi.mock('../../../modules/access/service.ts', () => ({
+vi.mock('../../../../src/modules/access/service.ts', () => ({
   resolveLegacyGiftFocus: vi.fn(async ({ userId }: { userId: string }) => {
     const user = mockState.users.find((candidate) => candidate.id === userId) ?? null
     const focusSubscription = user?.productSubscriptions.find((subscription: any) => subscription.product?.code === 'focus') ?? null
@@ -124,11 +124,11 @@ vi.mock('../../../modules/access/service.ts', () => ({
   }),
 }))
 
-vi.mock('../../../modules/flow-control/service.ts', () => ({
+vi.mock('../../../../src/modules/flow-control/service.ts', () => ({
   syncLifecycleForUser: vi.fn(async () => undefined),
 }))
 
-vi.mock('../common.ts', () => ({
+vi.mock('../../../../src/services/scheduler/common.ts', () => ({
   ensureNotificationPreferenceTableAvailability: vi.fn(async () => true),
   getEndOfUtcDay: vi.fn(),
   getMinutesInTimezone: vi.fn(() => 10 * 60),
@@ -137,7 +137,7 @@ vi.mock('../common.ts', () => ({
   isWithinScheduledMinute: vi.fn(() => true),
 }))
 
-vi.mock('../../notifications/NotificationService.ts', () => ({
+vi.mock('../../../../src/services/notifications/NotificationService.ts', () => ({
   notificationService: {
     emit: vi.fn(async (event: string, userId: string, payload: Record<string, unknown>) => {
       mockState.emitCalls.push({ event, userId, payload })
@@ -161,31 +161,41 @@ vi.mock('../../notifications/NotificationService.ts', () => ({
   },
 }))
 
-vi.mock('../../../lib/cache/index.ts', () => ({ cacheDel: vi.fn() }))
-vi.mock('../../../lib/db/dailyCache.ts', () => ({ invalidateDailyHistoryCache: vi.fn(), invalidateDayCache: vi.fn() }))
-vi.mock('../../../lib/telegram.ts', () => ({ sendDedupedTelegramMessage: vi.fn() }))
-vi.mock('../../../lib/notifications/templates.ts', () => ({ buildNotificationContent: vi.fn() }))
-vi.mock('../../../modules/telegram-mentor/services/engagement/nudge.ts', () => ({ processScheduledNudges: vi.fn() }))
-vi.mock('../../../modules/ai-mentor/weekly-analysis/service.ts', () => ({
+vi.mock('../../../../src/lib/cache/index.ts', () => ({ cacheDel: vi.fn() }))
+vi.mock('../../../../src/lib/db/dailyCache.ts', () => ({ invalidateDailyHistoryCache: vi.fn(), invalidateDayCache: vi.fn() }))
+vi.mock('../../../../src/lib/telegram.ts', () => ({ sendDedupedTelegramMessage: vi.fn() }))
+vi.mock('../../../../src/lib/notifications/templates.ts', () => ({ buildNotificationContent: vi.fn() }))
+vi.mock('../../../../src/modules/telegram-mentor/services/engagement/nudge.ts', () => ({ processScheduledNudges: vi.fn() }))
+vi.mock('../../../../src/modules/ai-mentor/weekly-analysis/service.ts', () => ({
   runWeeklyAnalysis: vi.fn(async () => ({
     userReport: { streakDays: 3 },
     metrics: { wheels: 1, sessions: 1 },
   })),
 }))
-vi.mock('../../../modules/web-map/web-map.service.ts', () => ({ runMonthlyAnalysis: vi.fn() }))
-vi.mock('../../../modules/users/runtime/resolveUserLifecycle.ts', () => ({ resolveDisplayName: vi.fn(() => 'Vira') }))
-vi.mock('../../notifications/mentorLifecycle.ts', () => ({ resolvePausedMentorContext: vi.fn() }))
-vi.mock('../../notifications/services/NotificationRecordService.ts', () => ({ notificationRecordService: { create: vi.fn() } }))
+vi.mock('../../../../src/modules/web-map/web-map.service.ts', () => ({ runMonthlyAnalysis: vi.fn() }))
+vi.mock('../../../../src/modules/users/runtime/resolveUserLifecycle.ts', () => ({ resolveDisplayName: vi.fn(() => 'Vira') }))
+vi.mock('../../../../src/services/notifications/mentorLifecycle.ts', () => ({ resolvePausedMentorContext: vi.fn() }))
+vi.mock('../../../../src/services/notifications/services/NotificationRecordService.ts', () => ({ notificationRecordService: { create: vi.fn() } }))
 
-import { subscriptionExpiredCron, subscriptionExpiringCron } from '../operations.ts'
+import { subscriptionExpiredCron, subscriptionExpiringCron } from '../../../../src/../src/services/scheduler/operations.ts'
+import { buildEcosystemPaymentCheckoutUrl } from '../../../../src/modules/subscriptions/payments/business/service.ts'
 
 describe('operations.jobs legacy gift ABSystem trial lifecycle', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     mockState.reset()
+    vi.mocked(buildEcosystemPaymentCheckoutUrl).mockClear()
   })
 
-  it('regular trial user gets report and paid offer on day 8', async () => {
+  it('does not create a promotional checkout for a trial-only user', async () => {
+    seedTrialUser({ id: 'trial-only', trialExpiresAt: '2026-09-02T17:00:00.000Z' })
+    await subscriptionExpiringCron()
+    expect(buildEcosystemPaymentCheckoutUrl).not.toHaveBeenCalled()
+    expect(mockState.lifecycleCalls[0]?.payload.renewal_url).toBeNull()
+    expect(mockState.users[0].absystemTrialExpiresAt.toISOString()).toBe('2026-09-02T17:00:00.000Z')
+  })
+
+  it('regular trial user gets report without an unverified paid offer on day 8', async () => {
     seedTrialUser({
       id: 'regular-day8',
       trialExpiresAt: '2026-09-02T17:00:00.000Z',
@@ -196,7 +206,7 @@ describe('operations.jobs legacy gift ABSystem trial lifecycle', () => {
     await subscriptionExpiringCron()
 
     expect(mockState.lifecycleCalls[0]?.payload.trial_lifecycle_mode).toBe('regular_day8')
-    expect(String(mockState.lifecycleCalls[0]?.payload.renewal_url)).toContain('plan=1month_upgrade')
+    expect(mockState.lifecycleCalls[0]?.payload.renewal_url).toBeNull()
   })
 
   it('Legacy Gift gets report without payment CTA payload on day 8', async () => {
@@ -255,7 +265,7 @@ describe('operations.jobs legacy gift ABSystem trial lifecycle', () => {
     expect(mockState.lifecycleCalls[0]?.payload.weekly_report_summary).toBeNull()
   })
 
-  it('Legacy Gift at 5 days gets only ABSystem offer', async () => {
+  it('Legacy Gift at 5 days has no unverified checkout', async () => {
     seedTrialUser({
       id: 'gift-5d',
       trialExpiresAt: '2026-08-15T17:00:00.000Z',
@@ -266,7 +276,7 @@ describe('operations.jobs legacy gift ABSystem trial lifecycle', () => {
     await subscriptionExpiringCron()
 
     const preExpiry = mockState.lifecycleCalls.find((call) => call.payload.trial_lifecycle_mode === 'legacy_gift_pre_expiry')
-    expect(preExpiry?.payload.renewal_url).toBeTruthy()
+    expect(preExpiry?.payload.renewal_url).toBeNull()
   })
 
   it('Focus expiresAt stays unchanged in pre-expiry payload', async () => {
@@ -323,6 +333,8 @@ describe('operations.jobs legacy gift ABSystem trial lifecycle', () => {
     await subscriptionExpiredCron()
 
     expect(mockState.lifecycleCalls[0]?.payload.trial_lifecycle_mode).toBe('trial_expired')
+    expect(mockState.lifecycleCalls[0]?.payload.renewal_url).toBeNull()
+    expect(buildEcosystemPaymentCheckoutUrl).not.toHaveBeenCalled()
   })
 
   it('Focus stays active in expiry payload', async () => {

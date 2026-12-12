@@ -18,41 +18,42 @@ model SuperAdmin {
 }
 
 model Expert {
-  commerceRequests    ZoomCommerceRequest[]
-  id                  String               @id @default(uuid())
-  email               String               @unique
-  displayName         String
-  telegramBotToken    String?
-  telegramBotName     String?
-  timezone            String               @default("UTC")
-  zoomAvailability    Json                 @default("[]")
-  zoomAvailabilityOverrides ZoomAvailabilityOverride[]
-  isActive            Boolean              @default(true)
-  deletedAt           DateTime?
-  createdAt           DateTime             @default(now())
-  updatedAt           DateTime             @default(now()) @updatedAt
-  aiMentors           AiMentor[]
-  balanceWheelConfigs BalanceWheelConfig[]
-  dailyEntries        DailyEntry[]
-  funnels             Funnel[]
-  mentorships         Mentorship[]
-  mentorshipOffers    MentorshipOffer[]
-  microTasks          MicroTask[]
-  miniCourses         MiniCourse[]
-  notifications       Notification[]
-  paymentLogs         PaymentLog[]
-  products            Product[]
-  purchaseHistories   PurchaseHistory[]
-  reports             Report[]
-  streaks             Streak[]
-  subscriptions       Subscription[]
-  users               User[]
-  userBalanceEntries  UserBalanceEntry[]
-  userMentorStates    UserMentorState[]
-  videoModules        VideoModule[]
-  visionStatements    VisionStatement[]
-  wheelAssessments    WheelAssessment[]
-  zoomSessions        ZoomSession[]
+  commerceRequests            ZoomCommerceRequest[]
+  id                          String                       @id @default(uuid())
+  email                       String                       @unique
+  displayName                 String
+  telegramBotToken            String?
+  telegramBotName             String?
+  timezone                    String                       @default("UTC")
+  zoomAvailability            Json                         @default("[]")
+  zoomAvailabilityOverrides   ZoomAvailabilityOverride[]
+  isActive                    Boolean                      @default(true)
+  deletedAt                   DateTime?
+  createdAt                   DateTime                     @default(now())
+  updatedAt                   DateTime                     @default(now()) @updatedAt
+  aiMentors                   AiMentor[]
+  balanceWheelConfigs         BalanceWheelConfig[]
+  dailyEntries                DailyEntry[]
+  funnels                     Funnel[]
+  mentorships                 Mentorship[]
+  mentorshipOffers            MentorshipOffer[]
+  microTasks                  MicroTask[]
+  miniCourses                 MiniCourse[]
+  notifications               Notification[]
+  paymentLogs                 PaymentLog[]
+  products                    Product[]
+  purchaseHistories           PurchaseHistory[]
+  reports                     Report[]
+  streaks                     Streak[]
+  subscriptions               Subscription[]
+  users                       User[]
+  userBalanceEntries          UserBalanceEntry[]
+  userMentorStates            UserMentorState[]
+  videoModules                VideoModule[]
+  visionStatements            VisionStatement[]
+  wheelAssessments            WheelAssessment[]
+  zoomSessions                ZoomSession[]
+  zoomRescheduleConfirmations ZoomRescheduleConfirmation[]
 
   @@index([isActive, deletedAt])
 }
@@ -72,123 +73,129 @@ model ZoomAvailabilityOverride {
 }
 
 model User {
-  commerceRequests       ZoomCommerceRequest[]
-  id                     String                        @id @default(uuid())
-  expertId               String?
-  email                  String                        @unique
-  phone                  String?                       @unique
-  firstName              String?
-  lastName               String?
-  telegramUserId         String?                       @unique
-  telegramUserName       String?                       @unique
-  telegramChatId         String?
-  passwordHash           String?
-  settings               Json?
-  lastLoginAt            DateTime?
-  onboardingStartedAt    DateTime?
-  trialStartsAt          DateTime?
-  trialEndsAt            DateTime?
-  role                   Role                          @default(USER)
-  activeRole             Role                          @default(USER)
-  deletedAt              DateTime?
-  createdAt              DateTime                      @default(now())
-  updatedAt              DateTime                      @updatedAt
-  currentState           UserState                     @default(NEW)
-  currentStep            UserStep                      @default(LINK_TELEGRAM)
-  telegramLinkedAt       DateTime?
-  funnelStage            UserFunnelStage               @default(LEAD)
-  funnelUpdatedAt        DateTime?
-  leadMagnetSentAt       DateTime?
-  telegramEnabled        Boolean                       @default(true)
-  testResultType         String?
-  focusPaid              Boolean                       @default(false)
-  absystemAiActive       Boolean                       @default(false)
-  absystemTrialExpiresAt DateTime?
-  absystemGrantSource    AbsystemGrantSource?
-  onboardingDone         Boolean                       @default(false)
-  lifecycleState         UserLifecycleState            @default(NEW_USER)
-  firstTouchProduct      String?
-  firstTouchSource       String?
-  firstTouchCampaign     String?
-  testStartedAt          DateTime?
-  testCompletedAt        DateTime?
-  offerShownAt           DateTime?
-  swapsUsedThisMonth     Int                           @default(0)
-  aiConversations        AiConversation[]
-  aiMemory               AiMemory[]
-  aiRecommendations      AiRecommendation[]
-  affiliateLinks         AffiliateLink[]
-  annualStrategyMap      AnnualStrategyMap?
-  assistantMemories      AssistantMemory[]
-  assistantSessions      AssistantSession[]
-  ctaInteractions        CtaInteraction[]
-  contentItems           ContentItem[]
-  courseEnrollments      CourseEnrollment[]
-  cycleStreakMetrics     CycleStreakMetric?
-  dailyAnswers           DailyAnswer[]
-  dailyCycleLogs         DailyCycleLog[]
-  dailyEntries           DailyEntry[]
-  deepLinkTokens         DeepLinkToken[]
-  enrollments            Enrollment[]
-  events                 Event[]
-  fivePointsEnrollment   FivePointsEnrollment[]
-  funnels                Funnel[]
-  funnelLeads            FunnelLead[]
-  gamificationProfile    GamificationProfile?
-  generationQuota        GenerationQuota?              @relation("UserGenerationQuota")
-  goalsSets              GoalsSet[]
-  mentorConfig           MentorConfig?
-  mentorWeeklyProfiles   MentorWeeklyProfile[]
-  messageLogs            MessageLog[]
-  mentorships            Mentorship[]
-  mentorshipOffers       MentorshipOffer[]
-  microTaskResponses     MicroTaskResponse[]
-  microSupportItems      MicroSupportItem[]
-  microTasks             MicroTask[]
-  miniCourses            MiniCourse[]
-  notifications          Notification[]
-  notificationPreference NotificationPreference?
-  paymentLogs            PaymentLog[]
-  ownedProducts          Product[]                     @relation("ProductOwner")
-  purchaseHistories      PurchaseHistory[]
-  refreshTokens          RefreshToken[]
-  reminders              Reminder[]
-  reports                Report[]
-  streaks                Streak[]
-  subscriptions          Subscription[]
-  telegramLinks          TelegramLink[]
-  expert                 Expert?                       @relation(fields: [expertId], references: [id])
-  userMentors            UserAiMentor[]
-  balanceEntries         UserBalanceEntry[]
-  userFunnelProgress     UserFunnelStageProgress[]
-  userCreationAudits     UserCreationAudit[]
-  userMemory             UserMemory?
-  userMentorConfigs      UserMentorConfig?
-  mentorStates           UserMentorState[]
-  userMiniCourseProgress UserMiniCourseStageProgress[]
-  progress               UserProgress?
-  userVideoProgress      UserVideoStageProgress[]
-  visionStatements       VisionStatement[]
-  voiceEntries           VoiceEntry[]
-  weeklyReports          WeeklyReport[]
-  wheelAssessments       WheelAssessment[]
-  zoomSessionAttendees   ZoomSessionAttendee[]
-  swapRequestsRequested  ZoomSlotSwapRequest[]         @relation("SwapRequester")
-  expertBots             ExpertBotConfig[]             @relation("ExpertBot")
-  expertProfile          ExpertProfile?                @relation("ExpertProfile")
-  mentorSession          AiMentorSession?
-  productAccesses        ProductAccess[]
-  productSubscriptions   ProductSubscription[]
-  bonusSubscriptionRequests BonusSubscriptionRequest[] @relation("BonusSubscriptionRequestUser")
-  approvedBonusSubscriptionRequests BonusSubscriptionRequest[] @relation("BonusSubscriptionRequestApprovedBy")
-  rejectedBonusSubscriptionRequests BonusSubscriptionRequest[] @relation("BonusSubscriptionRequestRejectedBy")
-  checkoutSessions       CheckoutSession[]
-  trialMirrors           TrialMirror[]
-  aiWorkspace            UserAiWorkspace?
-  contentPlans           ContentPlan[]
-  coachZoomSlots         ZoomSlot[]                     @relation("CoachZoomSlots")
-  notes                  Note[]
-  initiatedZoomSwaps     ZoomSwap[]                     @relation("InitiatedZoomSwaps")
+  commerceRequests                  ZoomCommerceRequest[]
+  id                                String                        @id @default(uuid())
+  expertId                          String?
+  email                             String                        @unique
+  phone                             String?                       @unique
+  firstName                         String?
+  lastName                          String?
+  telegramUserId                    String?                       @unique
+  telegramUserName                  String?                       @unique
+  telegramChatId                    String?
+  telegramStartNavigationChatId     String?
+  telegramStartNavigationMessageId  Int?
+  telegramStartNavigationRevision   String?
+  telegramStartNavigationLeaseId    String?
+  telegramStartNavigationLeaseUntil DateTime?
+  passwordHash                      String?
+  settings                          Json?
+  lastLoginAt                       DateTime?
+  onboardingStartedAt               DateTime?
+  trialStartsAt                     DateTime?
+  trialEndsAt                       DateTime?
+  role                              Role                          @default(USER)
+  activeRole                        Role                          @default(USER)
+  deletedAt                         DateTime?
+  createdAt                         DateTime                      @default(now())
+  updatedAt                         DateTime                      @updatedAt
+  currentState                      UserState                     @default(NEW)
+  currentStep                       UserStep                      @default(LINK_TELEGRAM)
+  telegramLinkedAt                  DateTime?
+  funnelStage                       UserFunnelStage               @default(LEAD)
+  funnelUpdatedAt                   DateTime?
+  leadMagnetSentAt                  DateTime?
+  telegramEnabled                   Boolean                       @default(true)
+  testResultType                    String?
+  focusPaid                         Boolean                       @default(false)
+  absystemAiActive                  Boolean                       @default(false)
+  absystemTrialStartedAt            DateTime?
+  absystemTrialExpiresAt            DateTime?
+  absystemGrantSource               AbsystemGrantSource?
+  onboardingDone                    Boolean                       @default(false)
+  lifecycleState                    UserLifecycleState            @default(NEW_USER)
+  firstTouchProduct                 String?
+  firstTouchSource                  String?
+  firstTouchCampaign                String?
+  testStartedAt                     DateTime?
+  testCompletedAt                   DateTime?
+  offerShownAt                      DateTime?
+  swapsUsedThisMonth                Int                           @default(0)
+  aiConversations                   AiConversation[]
+  aiMemory                          AiMemory[]
+  aiRecommendations                 AiRecommendation[]
+  affiliateLinks                    AffiliateLink[]
+  annualStrategyMap                 AnnualStrategyMap?
+  assistantMemories                 AssistantMemory[]
+  assistantSessions                 AssistantSession[]
+  ctaInteractions                   CtaInteraction[]
+  contentItems                      ContentItem[]
+  courseEnrollments                 CourseEnrollment[]
+  cycleStreakMetrics                CycleStreakMetric?
+  dailyAnswers                      DailyAnswer[]
+  dailyCycleLogs                    DailyCycleLog[]
+  dailyEntries                      DailyEntry[]
+  deepLinkTokens                    DeepLinkToken[]
+  enrollments                       Enrollment[]
+  events                            Event[]
+  fivePointsEnrollment              FivePointsEnrollment[]
+  funnels                           Funnel[]
+  funnelLeads                       FunnelLead[]
+  gamificationProfile               GamificationProfile?
+  generationQuota                   GenerationQuota?              @relation("UserGenerationQuota")
+  goalsSets                         GoalsSet[]
+  mentorConfig                      MentorConfig?
+  mentorWeeklyProfiles              MentorWeeklyProfile[]
+  messageLogs                       MessageLog[]
+  mentorships                       Mentorship[]
+  mentorshipOffers                  MentorshipOffer[]
+  microSupportItems                 MicroSupportItem[]
+  microTasks                        MicroTask[]
+  microTaskResponses                MicroTaskResponse[]
+  miniCourses                       MiniCourse[]
+  notifications                     Notification[]
+  notificationPreference            NotificationPreference?
+  paymentLogs                       PaymentLog[]
+  ownedProducts                     Product[]                     @relation("ProductOwner")
+  purchaseHistories                 PurchaseHistory[]
+  refreshTokens                     RefreshToken[]
+  reminders                         Reminder[]
+  reports                           Report[]
+  streaks                           Streak[]
+  subscriptions                     Subscription[]
+  telegramLinks                     TelegramLink[]
+  expert                            Expert?                       @relation(fields: [expertId], references: [id])
+  userMentors                       UserAiMentor[]
+  balanceEntries                    UserBalanceEntry[]
+  userFunnelProgress                UserFunnelStageProgress[]
+  userCreationAudits                UserCreationAudit[]
+  userMemory                        UserMemory?
+  userMentorConfigs                 UserMentorConfig?
+  mentorStates                      UserMentorState[]
+  userMiniCourseProgress            UserMiniCourseStageProgress[]
+  progress                          UserProgress?
+  userVideoProgress                 UserVideoStageProgress[]
+  visionStatements                  VisionStatement[]
+  voiceEntries                      VoiceEntry[]
+  weeklyReports                     WeeklyReport[]
+  wheelAssessments                  WheelAssessment[]
+  zoomSessionAttendees              ZoomSessionAttendee[]
+  swapRequestsRequested             ZoomSlotSwapRequest[]         @relation("SwapRequester")
+  expertBots                        ExpertBotConfig[]             @relation("ExpertBot")
+  expertProfile                     ExpertProfile?                @relation("ExpertProfile")
+  mentorSession                     AiMentorSession?
+  productAccesses                   ProductAccess[]
+  productSubscriptions              ProductSubscription[]
+  bonusSubscriptionRequests         BonusSubscriptionRequest[]    @relation("BonusSubscriptionRequestUser")
+  approvedBonusSubscriptionRequests BonusSubscriptionRequest[]    @relation("BonusSubscriptionRequestApprovedBy")
+  rejectedBonusSubscriptionRequests BonusSubscriptionRequest[]    @relation("BonusSubscriptionRequestRejectedBy")
+  checkoutSessions                  CheckoutSession[]
+  trialMirrors                      TrialMirror[]
+  aiWorkspace                       UserAiWorkspace?
+  contentPlans                      ContentPlan[]
+  coachZoomSlots                    ZoomSlot[]                    @relation("CoachZoomSlots")
+  notes                             Note[]
+  initiatedZoomSwaps                ZoomSwap[]                    @relation("InitiatedZoomSwaps")
 
   @@unique([expertId, telegramUserId])
   @@index([expertId])
@@ -209,24 +216,24 @@ enum CheckoutSessionStatus {
 }
 
 model CheckoutSession {
-  id            String                @id @default(cuid())
-  token         String                @unique
-  userId        String
-  orderReference String
-  amount        Float
-  currency      String                @default("UAH")
-  productCode   String
-  status        CheckoutSessionStatus @default(CREATED)
-  payload       Json
-  createdAt     DateTime              @default(now())
-  expiresAt     DateTime
-  openedAt      DateTime?
-  completedAt   DateTime?
+  id                     String                @id @default(cuid())
+  token                  String                @unique
+  userId                 String
+  orderReference         String
+  amount                 Float
+  currency               String                @default("UAH")
+  productCode            String
+  status                 CheckoutSessionStatus @default(CREATED)
+  payload                Json
+  createdAt              DateTime              @default(now())
+  expiresAt              DateTime
+  openedAt               DateTime?
+  completedAt            DateTime?
   paymentIssueReportedAt DateTime?
-  invalidatedAt DateTime?
-  usageCount    Int                   @default(0)
-  lastOpenedAt  DateTime?
-  user          User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  invalidatedAt          DateTime?
+  usageCount             Int                   @default(0)
+  lastOpenedAt           DateTime?
+  user                   User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
   @@index([status, expiresAt])
@@ -527,25 +534,25 @@ model Subscription {
 }
 
 model ProductSubscription {
-  id          String    @id @default(cuid())
-  userId      String
-  productId   String
-  status      String    @default("trial")
-  trialEndsAt DateTime?
-  expiresAt   DateTime?
-  paidAt                  DateTime?
-  focusWelcomedAt         DateTime?
-  focusChannelInviteLink  String?
-  channelJoinedAt         DateTime?
-  amount      Float?
-  manuallyGrantedBy String?
-  manualGrantNote String?
-  paymentIssueCount Int @default(0)
-  lastPaymentIssueAt DateTime?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  product     Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
-  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                     String    @id @default(cuid())
+  userId                 String
+  productId              String
+  status                 String    @default("trial")
+  trialEndsAt            DateTime?
+  expiresAt              DateTime?
+  paidAt                 DateTime?
+  focusWelcomedAt        DateTime?
+  focusChannelInviteLink String?
+  channelJoinedAt        DateTime?
+  amount                 Float?
+  manuallyGrantedBy      String?
+  manualGrantNote        String?
+  paymentIssueCount      Int       @default(0)
+  lastPaymentIssueAt     DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+  product                Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user                   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, productId])
   @@index([userId, status])
@@ -650,19 +657,40 @@ model Reminder {
   @@index([userId, type])
 }
 
+model WayForPayCapture {
+  orderReference      String   @id
+  signedAmount        String
+  currency            String
+  providerStatus      String
+  reconciliationState String   @default("NEEDS_RECONCILIATION")
+  checkoutId          String?
+  paymentLogId        String?
+  receivedAt          DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@index([reconciliationState, receivedAt])
+}
+
+// One consumed promotional credit per user, written with the entitlement.
+model FocusAiUpgradeCredit {
+  userId         String   @id
+  orderReference String   @unique
+  createdAt      DateTime @default(now())
+}
+
 model PaymentLog {
-  id             String        @id @default(uuid())
-  userId         String
-  expertId       String
-  amountCents    Int
-  currency       String        @default("EUR")
-  status         PaymentStatus
-  metadata       Json          @default("{}")
-  createdAt      DateTime      @default(now())
-  orderReference String?       @unique
-  processedAt    DateTime?     @db.Timestamp(6)
-  expert         Expert        @relation(fields: [expertId], references: [id])
-  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id               String                @id @default(uuid())
+  userId           String
+  expertId         String
+  amountCents      Int
+  currency         String                @default("EUR")
+  status           PaymentStatus
+  metadata         Json                  @default("{}")
+  createdAt        DateTime              @default(now())
+  orderReference   String?               @unique
+  processedAt      DateTime?             @db.Timestamp(6)
+  expert           Expert                @relation(fields: [expertId], references: [id])
+  user             User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
   zoomSwapRequests ZoomSlotSwapRequest[]
 
   @@index([userId, status])
@@ -1209,6 +1237,7 @@ model AnnualStrategyMap {
 
 model StrategyGoal {
   id             String            @id @default(cuid())
+  createRequestId String?          @unique
   mapId          String
   sphere         String
   title          String
@@ -1410,26 +1439,26 @@ model Note {
   source    String   @default("coach_bot")
   createdAt DateTime @default(now())
 
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
   @@index([source, createdAt])
 }
 
 model ContentPlan {
-  id        String   @id @default(cuid())
-  expertId  String
-  weekStart DateTime
-  type      String
-  planScope String   @default("WEEKLY")
+  id          String    @id @default(cuid())
+  expertId    String
+  weekStart   DateTime
+  type        String
+  planScope   String    @default("WEEKLY")
   periodStart DateTime?
   periodEnd   DateTime?
-  content   String   @db.Text
-  status    String   @default("DRAFT")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  content     String    @db.Text
+  status      String    @default("DRAFT")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
-  expert    User     @relation(fields: [expertId], references: [id], onDelete: Cascade)
+  expert User @relation(fields: [expertId], references: [id], onDelete: Cascade)
 
   @@unique([expertId, weekStart, type])
   @@index([expertId, weekStart])
@@ -1437,24 +1466,52 @@ model ContentPlan {
 }
 
 model ZoomSession {
-  commerceRequests  ZoomCommerceRequest[]
-  id                String                @id @default(uuid())
-  expertId          String?
-  scheduledAt       DateTime
-  topic             String
-  status            ZoomStatus            @default(SCHEDULED)
-  type              ZoomSessionType       @default(GROUP)
-  capacity          Int                   @default(50)
-  requests          Json                  @default("[]")
-  postSessionReport Json?
-  createdAt         DateTime              @default(now())
-  updatedAt         DateTime              @updatedAt
-  expert            Expert?               @relation(fields: [expertId], references: [id])
-  attendees         ZoomSessionAttendee[]
-  swapRequestsFrom  ZoomSlotSwapRequest[] @relation("SwapFrom")
+  commerceRequests        ZoomCommerceRequest[]
+  rescheduleConfirmations ZoomRescheduleConfirmation[]
+  id                      String                       @id @default(uuid())
+  expertId                String?
+  scheduledAt             DateTime
+  topic                   String
+  status                  ZoomStatus                   @default(SCHEDULED)
+  type                    ZoomSessionType              @default(GROUP)
+  capacity                Int                          @default(50)
+  requests                Json                         @default("[]")
+  postSessionReport       Json?
+  createdAt               DateTime                     @default(now())
+  updatedAt               DateTime                     @updatedAt
+  expert                  Expert?                      @relation(fields: [expertId], references: [id])
+  attendees               ZoomSessionAttendee[]
+  swapRequestsFrom        ZoomSlotSwapRequest[]        @relation("SwapFrom")
 
   @@index([expertId, status])
   @@index([scheduledAt])
+}
+
+enum ZoomRescheduleConfirmationState {
+  PENDING
+  CONSUMED
+  CANCELLED
+}
+
+model ZoomRescheduleConfirmation {
+  id                   String                          @id @default(uuid())
+  tokenHash            String                          @unique
+  occurrenceId         String                          @unique
+  sessionId            String
+  expertId             String
+  actorScopeHash       String
+  botScope             String
+  proposedScheduledAt  DateTime
+  expectedSnapshotHash String
+  state                ZoomRescheduleConfirmationState @default(PENDING)
+  expiresAt            DateTime
+  createdAt            DateTime                        @default(now())
+  updatedAt            DateTime                        @updatedAt
+  session              ZoomSession                     @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  expert               Expert                          @relation(fields: [expertId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@index([expertId])
 }
 
 enum ZoomCommerceKind {
@@ -1504,18 +1561,18 @@ model ZoomChannelPost {
 }
 
 model ZoomSessionAttendee {
-  id        String      @id @default(uuid())
-  sessionId String
-  userId    String
-  attended  Boolean     @default(false)
+  id                   String      @id @default(uuid())
+  sessionId            String
+  userId               String
+  attended             Boolean     @default(false)
   selfReportedAttended Boolean?
-  selfReportedAt DateTime?
-  goalText  String?
-  progress  Json        @default("[]")
-  createdAt DateTime    @default(now())
-  updatedAt DateTime    @updatedAt
-  session   ZoomSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  selfReportedAt       DateTime?
+  goalText             String?
+  progress             Json        @default("[]")
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
+  session              ZoomSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user                 User        @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([sessionId, userId])
   @@index([sessionId])
@@ -1523,15 +1580,15 @@ model ZoomSessionAttendee {
 }
 
 model ZoomSlot {
-  id        String         @id @default(cuid())
-  coachId   String
-  date      DateTime
-  hour      Int
-  status    ZoomSlotStatus @default(OPEN)
-  createdAt DateTime       @default(now())
-  updatedAt DateTime       @updatedAt
-  coach     User           @relation("CoachZoomSlots", fields: [coachId], references: [id], onDelete: Cascade)
-  swaps     ZoomSwap[]     @relation("TargetZoomSlot")
+  id           String                @id @default(cuid())
+  coachId      String
+  date         DateTime
+  hour         Int
+  status       ZoomSlotStatus        @default(OPEN)
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+  coach        User                  @relation("CoachZoomSlots", fields: [coachId], references: [id], onDelete: Cascade)
+  swaps        ZoomSwap[]            @relation("TargetZoomSlot")
   swapRequests ZoomSlotSwapRequest[] @relation("TargetSlotSwapRequests")
 
   @@unique([coachId, date, hour])
@@ -1559,7 +1616,7 @@ model ZoomSwap {
 }
 
 model ZoomSlotSwapRequest {
-  id            String     @id @default(cuid())
+  id            String         @id @default(cuid())
   requesterId   String
   targetUserId  String?
   sessionIdFrom String?
@@ -1571,15 +1628,15 @@ model ZoomSlotSwapRequest {
   paymentLogId  String?
   paidAt        DateTime?
   orderRef      String?        @unique
-  status        SwapStatus @default(PENDING)
-  createdAt     DateTime   @default(now())
+  status        SwapStatus     @default(PENDING)
+  createdAt     DateTime       @default(now())
   expiresAt     DateTime
   resolvedAt    DateTime?
 
-  requester   User        @relation("SwapRequester", fields: [requesterId], references: [id])
+  requester   User         @relation("SwapRequester", fields: [requesterId], references: [id])
   sessionFrom ZoomSession? @relation("SwapFrom", fields: [sessionIdFrom], references: [id])
-  targetSlot  ZoomSlot?   @relation("TargetSlotSwapRequests", fields: [targetSlotId], references: [id])
-  paymentLog  PaymentLog? @relation(fields: [paymentLogId], references: [id], onDelete: SetNull)
+  targetSlot  ZoomSlot?    @relation("TargetSlotSwapRequests", fields: [targetSlotId], references: [id])
+  paymentLog  PaymentLog?  @relation(fields: [paymentLogId], references: [id], onDelete: SetNull)
 
   @@index([requesterId])
   @@index([sessionIdFrom])
@@ -1895,14 +1952,14 @@ model FunnelLead {
 }
 
 model Event {
-  id        String   @id @default(cuid())
-  userId    String?
-  type      String
-  source    String
-  state     String?
-  payload   Json     @default("{}")
-  createdAt DateTime @default(now())
-  user      User?    @relation(fields: [userId], references: [id])
+  id         String          @id @default(cuid())
+  userId     String?
+  type       String
+  source     String
+  state      String?
+  payload    Json            @default("{}")
+  createdAt  DateTime        @default(now())
+  user       User?           @relation(fields: [userId], references: [id])
   deliveries EventDelivery[]
 
   @@index([userId, createdAt])
@@ -1914,20 +1971,20 @@ model Event {
 /// Per-recipient delivery state for durable business Events.  This is owned by
 /// the parent Event; it does not introduce another notification dispatcher.
 model EventDelivery {
-  id                 String              @id @default(cuid())
-  eventId            String
-  recipient          EventDeliveryRecipient
-  state              EventDeliveryState  @default(PENDING)
-  leaseToken         String?
-  leaseExpiresAt     DateTime?
-  attemptCount       Int                 @default(0)
-  attemptStartedAt   DateTime?
-  deliveredAt        DateTime?
-  telegramMessageId  String?
-  lastError          String?
-  createdAt          DateTime            @default(now())
-  updatedAt          DateTime            @updatedAt
-  event              Event               @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  id                String                 @id @default(cuid())
+  eventId           String
+  recipient         EventDeliveryRecipient
+  state             EventDeliveryState     @default(PENDING)
+  leaseToken        String?
+  leaseExpiresAt    DateTime?
+  attemptCount      Int                    @default(0)
+  attemptStartedAt  DateTime?
+  deliveredAt       DateTime?
+  telegramMessageId String?
+  lastError         String?
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+  event             Event                  @relation(fields: [eventId], references: [id], onDelete: Cascade)
 
   @@unique([eventId, recipient])
   @@index([state, leaseExpiresAt])
@@ -2304,34 +2361,34 @@ enum AgentType {
 }
 
 model UserAiWorkspace {
-  id                   String             @id @default(cuid())
-  userId               String             @unique
-  user                 User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  isActive             Boolean            @default(false)
-  allowedModels        String[]           @default(["gpt-4o"])
-  maxTokensPerMonth    Int                @default(500000)
-  usedTokensThisMonth  Int                @default(0)
-  activeProfileId      String?
-  activeProfile        AiBehaviorProfile? @relation(fields: [activeProfileId], references: [id])
-  generations          SalesAssistantGeneration[]
-  updatedAt            DateTime           @updatedAt
+  id                  String                     @id @default(cuid())
+  userId              String                     @unique
+  user                User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  isActive            Boolean                    @default(false)
+  allowedModels       String[]                   @default(["gpt-4o"])
+  maxTokensPerMonth   Int                        @default(500000)
+  usedTokensThisMonth Int                        @default(0)
+  activeProfileId     String?
+  activeProfile       AiBehaviorProfile?         @relation(fields: [activeProfileId], references: [id])
+  generations         SalesAssistantGeneration[]
+  updatedAt           DateTime                   @updatedAt
 }
 
 model AiBehaviorProfile {
-  id                 String              @id @default(cuid())
-  key                String              @unique
+  id                 String            @id @default(cuid())
+  key                String            @unique
   name               String
   description        String?
-  systemAnchor       String              @db.Text
-  version            Int                 @default(1)
-  cascadeOrder       ModelProvider[]     @default([CLAUDE, GPT4O, GEMINI, LLAMA3, FALLBACK_TEMPLATE])
+  systemAnchor       String            @db.Text
+  version            Int               @default(1)
+  cascadeOrder       ModelProvider[]   @default([CLAUDE, GPT4O, GEMINI, LLAMA3, FALLBACK_TEMPLATE])
   supportedOutputs   String[]
   supportedProtocols Json
   workspaces         UserAiWorkspace[]
   tooltips           AiTooltip[]
   lexicon            Lexicon[]
-  createdAt          DateTime            @default(now())
-  updatedAt          DateTime            @updatedAt
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
 }
 
 model AiTooltip {
@@ -2369,12 +2426,12 @@ enum LexType {
 }
 
 model Lexicon {
-  id         String   @id @default(cuid())
+  id         String            @id @default(cuid())
   profileKey String
   type       LexType
   word       String
   addedBy    String
-  createdAt  DateTime @default(now())
+  createdAt  DateTime          @default(now())
   profile    AiBehaviorProfile @relation(fields: [profileKey], references: [key], onDelete: Cascade)
 
   @@index([profileKey, type])

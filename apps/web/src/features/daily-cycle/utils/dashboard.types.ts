@@ -43,6 +43,7 @@ export type DailyHistoryProgress = {
   unfinishedStepCount: number
   incompleteMicroTaskCount: number
   totalMicroTaskCount: number
+  completedMicroTaskCount: number
 }
 
 export type TimelineDayTone = 'active' | 'done' | 'partial' | 'missed' | 'future'

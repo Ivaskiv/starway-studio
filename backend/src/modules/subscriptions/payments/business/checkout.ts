@@ -3,11 +3,31 @@ import { prisma } from '../../../../db/client.js'
 import { buildPaymentRequest, readWayForPayCredentials } from '../wayforpay/service.js'
 import { buildShortWayForPayCheckoutUrl, buildShortWayForPayCheckoutUrlSync } from '../wayforpay/checkout.js'
 import { resolveEcosystemPaymentPlan } from './catalog.js'
+import type { Prisma } from '@starway/db/prisma-client'
+
+/** Read-only eligibility; callers creating checkout must hold the user lock. */
+export async function canUpgradeFocusToAi(userId: string, db: typeof prisma | Prisma.TransactionClient = prisma): Promise<boolean> {
+  const now = new Date()
+  const [focus, paidFocus, activeAi, history, credit] = await Promise.all([
+    db.productSubscription.findFirst({ where: { userId, product: { code: { equals: 'focus', mode: 'insensitive' } }, status: { in: ['active', 'paid'] }, expiresAt: { gt: now }, paidAt: { not: null }, amount: { gt: 0 } }, select: { id: true } }),
+    db.paymentLog.findFirst({ where: { userId, status: 'SUCCESS', processedAt: { not: null }, OR: [{ orderReference: { startsWith: 'focus_' } }, { metadata: { path: ['productId'], equals: 'focus' } }] }, select: { id: true } }),
+    db.productSubscription.findFirst({ where: { userId, product: { code: { in: ['absystem_ai', 'absystem'], mode: 'insensitive' } }, status: { in: ['active', 'paid'] }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] }, select: { id: true } }),
+    db.paymentLog.findMany({ where: { userId, status: 'SUCCESS' }, select: { orderReference: true, metadata: true } }),
+    db.$queryRaw<Array<{ userId: string }>>`SELECT "userId" FROM "FocusAiUpgradeCredit" WHERE "userId" = ${userId}`,
+  ])
+  const uncertainHistory = history.some((payment) => {
+    const metadata = payment.metadata
+    const product = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata.productId : undefined
+    return product !== 'focus' && !(product == null && payment.orderReference?.startsWith('focus_'))
+  })
+  return Boolean(focus && paidFocus && !activeAi && !uncertainHistory && !credit.length)
+}
 
 type CheckoutEntrySource = 'web' | 'telegram'
 type CheckoutEntryOptions = {
   source?: CheckoutEntrySource
   targetPath?: string
+  focusAiUpgrade?: true
 }
 
 function normalizeCheckoutEntryOptions(
@@ -175,6 +195,8 @@ export async function buildEcosystemPaymentCheckoutSession(
 ): Promise<EcosystemPaymentCheckoutSession> {
   const normalizedOptions = normalizeCheckoutEntryOptions(options)
   const source = normalizedOptions.source
+  const focusAiUpgrade = typeof options === 'object' && options.focusAiUpgrade === true
+  if (focusAiUpgrade && (productId !== 'absystem_ai' || planId !== '1month_upgrade')) throw new Error('INVALID_UPGRADE_REQUEST')
   const plan = resolveEcosystemPaymentPlan(productId, planId)
   if (!plan) {
     throw new Error('invalid_ecosystem_plan')
@@ -215,6 +237,8 @@ export async function buildEcosystemPaymentCheckoutSession(
     // is found or created.
     await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR UPDATE`
 
+    if (focusAiUpgrade && !(await canUpgradeFocusToAi(userId, tx))) throw new Error('FOCUS_AI_UPGRADE_INELIGIBLE')
+
     const existing = await tx.checkoutSession.findFirst({
       where: {
         userId,
@@ -225,12 +249,20 @@ export async function buildEcosystemPaymentCheckoutSession(
         invalidatedAt: null,
       },
       orderBy: { createdAt: 'desc' },
-      select: { token: true, orderReference: true },
+      select: { token: true, orderReference: true, payload: true },
     })
 
     if (existing) {
+      const existingPayload = existing.payload
+      if (!focusAiUpgrade && productId === 'absystem_ai' && planId === '1month_upgrade' &&
+          existingPayload && typeof existingPayload === 'object' && !Array.isArray(existingPayload) &&
+          existingPayload.operation === 'FOCUS_TO_AI_UPGRADE') throw new Error('UPGRADE_CHECKOUT_CONFLICT')
+      if (focusAiUpgrade) {
+        const payload = existingPayload
+        if (!payload || typeof payload !== 'object' || Array.isArray(payload) || payload.operation !== 'FOCUS_TO_AI_UPGRADE') throw new Error('UPGRADE_CHECKOUT_CONFLICT')
+      }
       return {
-        checkoutUrl: `${backendBase}/api/payments/wayforpay/checkout/${existing.token}`,
+        checkoutUrl: `${backendBase}/api/payments/wayforpay/checkout/${existing.token}${focusAiUpgrade ? '?product=absystem_ai&plan=1month_upgrade' : ''}`,
         orderReference: existing.orderReference,
       }
     }
@@ -257,6 +289,8 @@ export async function buildEcosystemPaymentCheckoutSession(
       source,
       normalizedOptions.targetPath,
     )
+
+    if (focusAiUpgrade) payment.operation = 'FOCUS_TO_AI_UPGRADE'
 
     const checkoutUrl = await buildShortWayForPayCheckoutUrl(backendBase, payment, {
       product: productId,

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Check, ChevronRight, Crown, Sparkles } from 'lucide-react'
+import { Check, ChevronRight, Crown } from 'lucide-react'
 
 import { useAppSelector } from '@/app/hooks'
 import { useSystemState } from '@/features/auth/hooks/useSystemState'
@@ -24,7 +24,7 @@ export default function MiniAppSubscriptionPanel({
   const { canManageRoles } = usePermissions()
   const [trackFrontendEvent] = useTrackFrontendEventMutation()
   const [isProcessing, setIsProcessing] = useState<string | null>(null)
-  const [isTestProcessing, setIsTestProcessing] = useState<string | null>(null)
+  const [isTestProcessing, setIsTestProcessing] = useState(false)
   const [testStatus, setTestStatus] = useState<string | null>(null)
 
   const isPaidAccess = Boolean(user?.access?.isPaid || subscription?.isActive || accessControl?.hasSubscription)
@@ -63,22 +63,18 @@ export default function MiniAppSubscriptionPanel({
     }
   }
 
-  const handleSuperadminTest = async (planId: string | 'trial') => {
+
+  const handleTrialTest = async () => {
     try {
-      setIsTestProcessing(planId)
+      setIsTestProcessing(true)
       setTestStatus(null)
-      if (planId === 'trial') {
-        const data = await runSuperadminSubscriptionTest('trial')
-        setTestStatus(`Тестовий trial активовано до ${new Date(data.trialEndsAt).toLocaleDateString('uk-UA')}`)
-      } else {
-        const data = await runSuperadminSubscriptionTest(planId)
-        setTestStatus(`Тестову оплату активовано: ${data.planCode} до ${new Date(data.currentPeriodEnd).toLocaleDateString('uk-UA')}`)
-      }
+      const data = await runSuperadminSubscriptionTest('trial')
+      setTestStatus(`Тестовий trial активовано до ${new Date(data.trialEndsAt).toLocaleDateString('uk-UA')}`)
     } catch (error) {
       console.error(error)
       setTestStatus('Не вдалося виконати тестову дію')
     } finally {
-      setIsTestProcessing(null)
+      setIsTestProcessing(false)
     }
   }
 
@@ -121,51 +117,12 @@ export default function MiniAppSubscriptionPanel({
             </div>
           </div>
 
-          {canManageRoles ? (
+          {canManageRoles && (
             <div className="rounded-[20px] border border-[var(--border)] bg-[rgba(255,255,255,0.02)] px-4 py-4">
-              <div className="flex items-start gap-3">
-                <span className="btn-icon h-10 w-10 text-[rgb(var(--accent-soft-rgb))]" aria-hidden="true">
-                  <Sparkles className="h-4 w-4" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-[var(--text-primary)]">SUPERADMIN · тестовий доступ</p>
-                  <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">
-                    Можна ще раз увімкнути trial або одразу активувати тестову оплату, щоб перевірити purchase-flow без реального платежу.
-                  </p>
-                  {testStatus ? (
-                    <p className="mt-3 text-xs text-[rgb(var(--accent-soft-rgb))]">{testStatus}</p>
-                  ) : null}
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => { void handleSuperadminTest('trial') }}
-                      disabled={Boolean(isTestProcessing)}
-                      className="btn-liquid-dashboard--ice rounded-full px-3 py-2 text-xs font-medium disabled:opacity-60"
-                    >
-                      Ще один trial
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { void handleSuperadminTest('monthly') }}
-                      disabled={Boolean(isTestProcessing)}
-                      className="btn-liquid-dashboard--tint rounded-full px-3 py-2 text-xs font-medium disabled:opacity-60"
-                    >
-                      Test monthly
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { void handleSuperadminTest('yearly') }}
-                      disabled={Boolean(isTestProcessing)}
-                      className="btn-liquid-dashboard--tint rounded-full px-3 py-2 text-xs font-medium disabled:opacity-60"
-                    >
-                      Test yearly
-                    </button>
-                  </div>
-                </div>
-              </div>
+              {testStatus && <p className="text-xs text-[rgb(var(--accent-soft-rgb))]">{testStatus}</p>}
+              <button type="button" onClick={() => void handleTrialTest()} disabled={isTestProcessing} className="btn-liquid-dashboard--ice rounded-full px-3 py-2 text-xs font-medium disabled:opacity-60">Ще один trial</button>
             </div>
-          ) : null}
-
+          )}
           <div className="space-y-3">
             {SUBSCRIPTION_PLANS.map((plan) => (
               <article

@@ -49,6 +49,7 @@ export interface MicroTask {
   createdAt?: string;
   expiresAt?: string;
   generatedFromEntryId?: string;
+  activityDate?: string;
   progressPercent?: number | null;
   aiContext?: string | null;
   schedule?: {

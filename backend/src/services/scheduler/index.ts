@@ -55,6 +55,7 @@ type CanonicalCronRegistration = Readonly<{
   expression: string
   task: () => Promise<void>
   options?: CronTaskOptions
+  timezone?: string
 }>
 
 function register(task: ScheduledTask) {
@@ -117,8 +118,9 @@ function runScheduled(key: string, task: () => Promise<void>, options?: CronTask
 }
 
 const CANONICAL_CRON_REGISTRATIONS: readonly CanonicalCronRegistration[] = [
-  { key: 'dailyMorningCron', expression: '0 8 * * *', task: dailyMorningCron },
-  { key: 'dailyEveningCron', expression: '0 20 * * *', task: dailyEveningCron },
+  // Daily Cycle respects each user's stored local time, so it must scan every minute.
+  { key: 'dailyMorningCron', expression: '* * * * *', task: dailyMorningCron },
+  { key: 'dailyEveningCron', expression: '* * * * *', task: dailyEveningCron },
   { key: 'coachDailyBriefingCron', expression: '1 9 * * *', task: coachDailyBriefingCron },
   { key: 'streakRiskCron', expression: '0 * * * *', task: streakRiskCron },
   { key: 'weeklyContentReminderCron', expression: '3 9 * * 2', task: weeklyContentReminderCron },
@@ -169,6 +171,7 @@ const CANONICAL_CRON_REGISTRATIONS: readonly CanonicalCronRegistration[] = [
   { key: 'abTestZoomZ2Cron', expression: '55 18 * * 1', task: async () => { await scheduleZoomReminders(bot, 'Z2_ZOOM_MON_1855') } },
   { key: 'zoomSessionReminderScanCron', expression: '* * * * *', task: async () => { await scanZoomSessionReminders(bot) }, options: { critical: false } },
   { key: 'zoomCoachSummaryCron', expression: '*/5 * * * *', task: async () => { await scanZoomCoachSummary() }, options: { critical: false } },
+  { key: 'unfinishedGroupReportCron', expression: '0 21 * * 0', task: async () => { await scanUnfinishedGroupReports() }, timezone: 'Europe/Prague' },
   { key: 'zoomNoShowRecoveryCron', expression: '*/5 * * * *', task: async () => { await scanZoomNoShowRecovery(bot) }, options: { critical: false } },
   { key: 'zoomWeeklyChannelSyncCron', expression: '0 18 * * 0', task: syncZoomWeeklyChannelPostCron },
   { key: 'zoomSwapExpiryCron', expression: '*/30 * * * *', task: expireZoomSwapRequestsCron },
@@ -180,6 +183,7 @@ import {
   zoomScheduleReadinessFridayCron,
   scanZoomSessionReminders,
   scanZoomCoachSummary,
+  scanUnfinishedGroupReports,
   scanZoomNoShowRecovery,
 } from './zoom.js'
 
@@ -234,9 +238,13 @@ export function startScheduler(options?: { coachBot?: Telegraf | null }) {
       registration.key,
       registration.expression,
       () => { runScheduled(registration.key, registration.task, registration.options) },
-      timezone,
+      registration.timezone ?? timezone,
     )
   }
+  // Restore future calendar inventory after a background restart that missed
+  // the daily tick. The canonical cron lock and generator also handle retries.
+  runScheduled('zoomAvailabilityAutoGenerateCron', generateZoomSessionsFromAvailabilityCron)
+  runScheduled('unfinishedGroupReportCron', scanUnfinishedGroupReports)
 }
 
 export function stopScheduler() {

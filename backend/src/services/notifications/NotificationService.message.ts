@@ -11,11 +11,42 @@ import { AB_TEST_OPEN_FOCUS_BUTTON_TEXT, AB_TEST_SHOW_INSIDE_CTA_TEXT, type Tele
 import type { EventPayload } from './NotificationService.foundation.js'
 import { asString, STREAK_MILESTONE_REWARDS, TELEGRAM_SAFE_FRONTEND_URL, buildMiniAppStartUrl, buildTelegramSafeWebDeepLink, buildWebFlowUrl, buildMentorTelegramActions, buildWeeklySummaryPayload } from './NotificationService.foundation.js'
 import { buildTelegramCard } from './NotificationService.telegram.js'
+import { resolveTelegramWebappBaseUrl } from '../../config/webapp.js'
+
+function followupLinkMode(value: string): 'web_app' | 'url' {
+  try {
+    const url = new URL(value)
+    const base = new URL(resolveTelegramWebappBaseUrl())
+    return url.origin === base.origin && (url.pathname === '/miniapp' || url.pathname.startsWith('/miniapp/'))
+      ? 'web_app'
+      : 'url'
+  } catch {
+    return 'url'
+  }
+}
+
+function getValidatedFirstName(firstName: string | null): string | null {
+  const normalized = String(firstName ?? '')
+    .replace(/[<>{}\[\]]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 40)
+
+  if (normalized.length < 2 || /^\d+$/.test(normalized)) return null
+
+  if (new Set(['undefined', 'null', 'user', 'test', 'admin', 'bot', 'учень', 'coach']).has(normalized.toLowerCase())) {
+    return null
+  }
+
+  return normalized
+}
 
 export async function buildNotificationMessage(event: NotificationEvent, user: DeliveryUser, payload?: EventPayload): Promise<DeliveryMessage> {
     const firstName = user.firstName ?? 'Привіт'
 
     switch (event) {
+      case NotificationEvent.COACH_GROUP_REPORT_REMINDER:
+        return { title: 'Незавершений звіт групової практики', body: 'Відкрий календар коуча, щоб перевірити та завершити звіт.' }
       case NotificationEvent.BATTLE_CREATED_BY_USER:
         return {
           title: 'Новий Zoom Battle',
@@ -596,12 +627,27 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
           ctaText: resolvedCtaText,
           ctaActions: focusDojimActions
             ?? (isPlainBridge && bridgeUrl && content.ctaText
-            ? [{ text: resolvedCtaText, url: bridgeUrl, mode: 'url' }]
+            ? [{ text: resolvedCtaText, url: bridgeUrl, mode: followupLinkMode(bridgeUrl) }]
             : bridgeUrl && (customCtaText ?? content.ctaText)
-            ? [{ text: resolvedCtaText, url: bridgeUrl, mode: 'url' }]
+            ? [{ text: resolvedCtaText, url: bridgeUrl, mode: followupLinkMode(bridgeUrl) }]
             : content.ctaUrl
-            ? [{ text: resolvedCtaText, url: content.ctaUrl, mode: 'url' }]
+            ? [{ text: resolvedCtaText, url: content.ctaUrl, mode: followupLinkMode(content.ctaUrl) }]
             : undefined),
+        }
+      }
+      case NotificationEvent.FOCUS_TO_AI_FIRST_LEAD:
+      {
+        const name = getValidatedFirstName(user.firstName)
+        const body = name
+          ? `${name}, між практиками є простір для щоденного руху. ABSystem AI допомагає тримати фокус на цілі, рішенні та наступній дії.`
+          : 'Між практиками є простір для щоденного руху. ABSystem AI допомагає тримати фокус на цілі, рішенні та наступній дії.'
+
+        return {
+          title: 'ABSystem AI',
+          body,
+          telegramHtml: buildTelegramCard({ title: 'ABSystem AI', intro: body }),
+          ctaText: 'ПРО ABSYSTEM AI',
+          ctaUrl: buildMiniAppStartUrl('subscription'),
         }
       }
     }

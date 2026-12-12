@@ -388,6 +388,7 @@ export function toSafeUser(user: UserWithSub): SafeUser {
   const normalizedNotificationSettings = notificationPreference
     ? {
         enabled: notificationPreference.telegramEnabled,
+        timezone: notificationPreference.timezone,
         morningTime: formatMinutesToTimeString(notificationPreference.dailyMorningTime, '09:00'),
         eveningTime: formatMinutesToTimeString(notificationPreference.dailyEveningTime, '21:00'),
         types: {

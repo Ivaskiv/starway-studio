@@ -101,6 +101,17 @@ function extractDeliveryKey(where: Record<string, unknown>) {
   return `${userId}:${windowId}:${sessionId}`
 }
 
+function removePendingReminderKeys(where: Record<string, unknown>) {
+  const userId = String((where.payload as { equals?: string } | undefined)?.equals ?? '')
+  const sessionIds = Array.isArray(where.OR)
+    ? where.OR.map((condition) => String(((condition as Record<string, { equals?: string }>).payload?.equals) ?? ''))
+    : []
+  for (const sessionId of sessionIds) {
+    queuedKeys.delete(`${userId}:ZOOM_REMINDER_2H:${sessionId}`)
+    queuedKeys.delete(`${userId}:ZOOM_REMINDER_5M:${sessionId}`)
+  }
+}
+
 describe('zoom.reminders.service', () => {
   beforeEach(() => {
     vi.useFakeTimers()
@@ -117,7 +128,10 @@ describe('zoom.reminders.service', () => {
     mockNotificationFindFirst.mockImplementation(async ({ where }: { where: Record<string, unknown> }) => (
       deliveredKeys.has(extractDeliveryKey(where)) ? { id: 'sent-notification' } : null
     ))
-    mockNotificationJobUpdateMany.mockResolvedValue({ count: 1 })
+    mockNotificationJobUpdateMany.mockImplementation(async ({ where }: { where: Record<string, unknown> }) => {
+      removePendingReminderKeys(where)
+      return { count: 1 }
+    })
     mockZoomSessionFindUnique.mockResolvedValue({
       id: 'session-1',
       status: 'SCHEDULED',
@@ -134,6 +148,7 @@ describe('zoom.reminders.service', () => {
   })
 
   it('schedules 2h and 5m reminders through the canonical notification queue', async () => {
+    mockZoomSessionFindUnique.mockResolvedValue({ id: 'session-1', status: 'SCHEDULED', type: 'GROUP', expertId: 'expert-1', topic: 'Фокус', requests: { zoomLink: 'https://zoom.example/live' } })
     await scheduleReminders('user-1', {
       id: 'session-1',
       topic: 'Фокус',
@@ -165,7 +180,7 @@ describe('zoom.reminders.service', () => {
   })
 
   it('uses the canonical Group Practice type in both queued reminders without changing their identity', async () => {
-    mockZoomSessionFindUnique.mockResolvedValue({ id: 'session-1', status: 'SCHEDULED', type: 'GROUP', expertId: 'expert-1', requests: { type: 'group_practice' } })
+    mockZoomSessionFindUnique.mockResolvedValue({ id: 'session-1', status: 'SCHEDULED', type: 'GROUP', expertId: 'expert-1', topic: 'Практика', requests: { type: 'group_practice', zoomLink: 'https://zoom.example/live' } })
     await scheduleReminders('user-1', {
       id: 'session-1', topic: 'Практика', scheduledAt: new Date('2026-09-03T13:00:00.000Z'),
       requests: { zoomLink: 'https://zoom.example/live' },
@@ -228,6 +243,7 @@ describe('zoom.reminders.service', () => {
       },
       attendeeUserIds: ['user-1', 'user-2', 'user-1'],
       oldScheduledAt: new Date('2026-09-03T13:00:00.000Z'),
+      occurrenceId: 'occurrence-1',
     })
 
     expect(mockNotificationJobUpdateMany).toHaveBeenCalledTimes(2)
@@ -236,23 +252,82 @@ describe('zoom.reminders.service', () => {
         userId: 'user-1',
         payload: expect.objectContaining({
           message_title: 'ПРАКТИКУ ПЕРЕНЕСЕНО',
+          message_body: expect.stringContaining('Ваш запис і питання збережено.'),
           cta_text: 'ВІДКРИТИ МОЇ СЕСІЇ',
           sessionId: 'session-1',
-          request_fingerprint: 'zoom-group-practice-rescheduled:session-1:1788440400000:1788451200000:user-1',
+          request_fingerprint: 'zoom-group-practice-rescheduled:session-1:occurrence-1:user-1',
         }),
       }),
       expect.objectContaining({
         userId: 'user-2',
         payload: expect.objectContaining({
           message_title: 'ПРАКТИКУ ПЕРЕНЕСЕНО',
+          message_body: expect.stringContaining('Ваш запис і питання збережено.'),
           cta_text: 'ВІДКРИТИ МОЇ СЕСІЇ',
           sessionId: 'session-1',
-          request_fingerprint: 'zoom-group-practice-rescheduled:session-1:1788440400000:1788451200000:user-2',
+          request_fingerprint: 'zoom-group-practice-rescheduled:session-1:occurrence-1:user-2',
         }),
       }),
     ])
     expect(scheduledCalls.filter(({ payload }) => payload.flow_timer_id === 'ZOOM_REMINDER_2H')).toHaveLength(2)
     expect(scheduledCalls.filter(({ payload }) => payload.flow_timer_id === 'ZOOM_REMINDER_5M')).toHaveLength(2)
+  })
+
+  it('uses a distinct announcement fingerprint for each occurrence across A → B → A → B', async () => {
+    const session = {
+      id: 'session-1',
+      topic: 'ФОКУС · Zoom-практика',
+      scheduledAt: new Date('2026-09-03T16:00:00.000Z'),
+      requests: { zoomLink: 'https://zoom.example/live' },
+    }
+
+    await rescheduleGroupPracticeNotifications({
+      session, attendeeUserIds: ['user-1'], oldScheduledAt: new Date('2026-09-03T13:00:00.000Z'), occurrenceId: 'occurrence-1',
+    })
+    await rescheduleGroupPracticeNotifications({
+      session: { ...session, scheduledAt: new Date('2026-09-03T13:00:00.000Z') },
+      attendeeUserIds: ['user-1'], oldScheduledAt: new Date('2026-09-03T16:00:00.000Z'), occurrenceId: 'occurrence-2',
+    })
+    await rescheduleGroupPracticeNotifications({
+      session, attendeeUserIds: ['user-1'], oldScheduledAt: new Date('2026-09-03T13:00:00.000Z'), occurrenceId: 'occurrence-3',
+    })
+
+    expect(scheduledCalls
+      .filter(({ payload }) => payload.flow_timer_id === 'ZOOM_GROUP_PRACTICE_RESCHEDULED')
+      .map(({ payload }) => payload.request_fingerprint)).toEqual([
+      'zoom-group-practice-rescheduled:session-1:occurrence-1:user-1',
+      'zoom-group-practice-rescheduled:session-1:occurrence-2:user-1',
+      'zoom-group-practice-rescheduled:session-1:occurrence-3:user-1',
+    ])
+    expect(mockNotificationJobUpdateMany).toHaveBeenCalledTimes(3)
+    expect(scheduledCalls.filter(({ payload }) => payload.flow_timer_id === 'ZOOM_REMINDER_2H')).toHaveLength(3)
+    expect(scheduledCalls.filter(({ payload }) => payload.flow_timer_id === 'ZOOM_REMINDER_5M')).toHaveLength(3)
+  })
+
+  it('keeps the approved Individual reschedule announcement copy and occurrence fingerprint', async () => {
+    await rescheduleGroupPracticeNotifications({
+      session: {
+        id: 'individual-1',
+        topic: 'Консультація',
+        scheduledAt: new Date('2026-09-03T16:00:00.000Z'),
+        requests: { type: 'individual', zoomLink: 'https://zoom.example/live' },
+      },
+      attendeeUserIds: ['user-1'],
+      oldScheduledAt: new Date('2026-09-03T13:00:00.000Z'),
+      occurrenceId: 'individual-occurrence-1',
+      isIndividual: true,
+    })
+
+    expect(scheduledCalls.filter(({ payload }) => payload.flow_timer_id === 'ZOOM_GROUP_PRACTICE_RESCHEDULED')).toEqual([
+      expect.objectContaining({
+        userId: 'user-1',
+        payload: expect.objectContaining({
+          message_title: 'СЕСІЮ ПЕРЕНЕСЕНО',
+          message_body: expect.stringContaining('Ваш запис, оплата і питання збережено.'),
+          request_fingerprint: 'zoom-group-practice-rescheduled:individual-1:individual-occurrence-1:user-1',
+        }),
+      }),
+    ])
   })
 
   it('keeps the notification worker path functional for canonical reminder jobs', async () => {

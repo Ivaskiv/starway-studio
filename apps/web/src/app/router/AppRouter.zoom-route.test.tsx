@@ -1,7 +1,9 @@
-import { createElement } from 'react'
+// @vitest-environment jsdom
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { MemoryRouter } from 'react-router-dom'
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const authState = {
   auth: {
@@ -11,12 +13,14 @@ const authState = {
 
 const mockSessionOrchestrator = {
   authRestoreStatus: 'ready' as 'idle' | 'restoring' | 'ready' | 'failed',
+  appState: 'authenticated' as 'booting' | 'auth_restoring' | 'authenticated' | 'guest' | 'expired' | 'recovery_required',
   canRunProtectedQueries: false,
 }
 
 const mockWithGuard = vi.fn((route: { path: string }) =>
   createElement('div', undefined, `GUARDED:${route.path}`),
 )
+let telegramRuntime = false
 
 vi.mock('@/app/hooks', () => ({
   useAppSelector: (selector: (state: typeof authState) => unknown) => selector(authState),
@@ -53,11 +57,12 @@ vi.mock('@/app/router/routePages', () => ({
   AbTestLandingRouteView: () => createElement('div', undefined, 'AB_TEST_LANDING'),
   TestPage: () => createElement('div', undefined, 'AB_TEST_PAGE'),
   FocusRouteView: () => createElement('div', undefined, 'FOCUS_ROUTE WEBSITE_FOOTER'),
+  InfoPage: () => createElement('div', undefined, 'PRIVACY_INFO_PAGE'),
   MiniAppPage: () => createElement('div', undefined, 'MINIAPP_PAGE'),
 }))
 
 vi.mock('@/features/social/utils/telegramWebApp', () => ({
-  isTelegramMiniApp: (pathname?: string) => Boolean(pathname?.startsWith('/miniapp')),
+  isTelegramMiniApp: (pathname?: string) => telegramRuntime || Boolean(pathname?.startsWith('/miniapp')),
 }))
 
 vi.mock('@/features/landings/focus/content/constants', () => ({
@@ -93,6 +98,9 @@ vi.mock('@/features/zoom/routes/MiniAppCalendarRoute', async () => {
   }
 })
 
+vi.mock('@/components/miniapp/MiniAppLayout', () => ({ default: ({ children }: { children: React.ReactNode }) => children }))
+vi.mock('@/features/daily-cycle/components/DailyCycleFlowScreen', () => ({ DailyCycleFlow: () => createElement('div', undefined, 'DAILY_CYCLE_MOUNTED') }))
+
 describe('AppRouter route access boundary', () => {
   beforeAll(() => {
     vi.stubGlobal('localStorage', {
@@ -100,6 +108,31 @@ describe('AppRouter route access boundary', () => {
       setItem: vi.fn(),
       removeItem: vi.fn(),
     })
+  })
+
+  beforeEach(() => {
+    telegramRuntime = false
+    mockSessionOrchestrator.appState = 'authenticated'
+  })
+
+  it.each([
+    ['restoring', 'auth_restoring'],
+    ['failed', 'expired'],
+  ] as const)('does not mount daily cycle while session is %s', async (status, appState) => {
+    mockSessionOrchestrator.authRestoreStatus = status
+    mockSessionOrchestrator.appState = appState
+    const { default: AppRouter } = await import('./AppRouter')
+    const markup = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: ['/miniapp/daily-cycle?session=morning'] }, createElement(AppRouter)))
+    expect(markup).not.toContain('DAILY_CYCLE_MOUNTED')
+    expect(markup).toContain(status === 'failed' ? 'Відкрийте Mini App знову' : 'Синхронізуємо вхід')
+  })
+
+  it('mounts daily cycle after session restoration', async () => {
+    mockSessionOrchestrator.authRestoreStatus = 'ready'
+    mockSessionOrchestrator.appState = 'authenticated'
+    const { default: AppRouter } = await import('./AppRouter')
+    const markup = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: ['/miniapp/daily-cycle?session=morning'] }, createElement(AppRouter)))
+    expect(markup).toContain('DAILY_CYCLE_MOUNTED')
   })
 
   it('/ab-test renders publicly without authentication', async () => {
@@ -134,6 +167,54 @@ describe('AppRouter route access boundary', () => {
 
     expect(markup).toContain('FOCUS_ROUTE')
     expect(markup).toContain('WEBSITE_FOOTER')
+  })
+
+  it('/privacy renders the public InfoPage instead of falling through to Focus', async () => {
+    authState.auth.user = null
+    mockSessionOrchestrator.authRestoreStatus = 'ready'
+    const { default: AppRouter } = await import('./AppRouter')
+
+    const markup = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ['/privacy'] },
+        createElement(AppRouter),
+      ),
+    )
+
+    expect(markup).toContain('PRIVACY_INFO_PAGE')
+    expect(markup).not.toContain('FOCUS_ROUTE')
+    expect(mockWithGuard).not.toHaveBeenCalled()
+  })
+
+  it('keeps Telegram privacy public, outside the AI tab, and returns to the previous Mini App route on Back', async () => {
+    ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    telegramRuntime = true
+    const { default: AppRouter } = await import('./AppRouter')
+    const container = document.createElement('div')
+    const root = createRoot(container)
+    const HistoryControls = () => {
+      const location = useLocation()
+      const navigate = useNavigate()
+      return createElement('button', { type: 'button', onClick: () => navigate(-1) }, location.pathname)
+    }
+
+    await act(async () => root.render(createElement(
+      MemoryRouter,
+      { initialEntries: ['/miniapp/tracker', '/privacy'], initialIndex: 1 },
+      createElement(HistoryControls),
+      createElement(AppRouter),
+    )))
+
+    expect(container.textContent).toContain('/privacy')
+    expect(container.textContent).toContain('PRIVACY_INFO_PAGE')
+    expect(container.textContent).not.toContain('MINIAPP_PAGE')
+
+    await act(async () => (container.querySelector('button') as HTMLButtonElement).click())
+
+    expect(container.textContent).toContain('/miniapp/tracker')
+    expect(container.textContent).toContain('MINIAPP_PAGE')
+    await act(async () => root.unmount())
   })
 
   it('/miniapp/zoom-calendar keeps the Mini App shell after auth failure', async () => {

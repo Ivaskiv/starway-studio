@@ -1,7 +1,11 @@
+import type { MicroTask } from '@/features/microTask/types/types'
+import type { DailyCycleEntry } from '@/features/daily-cycle/types/daily.types'
+import { Link } from 'react-router-dom'
 import type { CalendarView, ZoomCalendarSession } from '../../zoom.types'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   CalendarDays,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Swords,
@@ -25,6 +29,7 @@ import {
   type CalendarProps,
 } from '../../hooks/useCalendar'
 import { getKyivDateKey, KYIV_TIME_LABEL, KYIV_TIMEZONE } from '../../utils/zoomDateTime.utils'
+import { fmtDateTime } from '../../utils/userPanelPresentation'
 
 import { QuestionModal } from './QuestionModal'
 import { DaySessionsSheet } from './DaySessionsSheet'
@@ -55,6 +60,32 @@ const UK_MONTH_GENITIVE = [
   'листопада',
   'грудня',
 ]
+
+type UserCalendarPresentationMode = 'week' | 'day' | 'list'
+
+export function taskCalendarDate(task: MicroTask): string | null {
+  if (task.activityDate) return task.activityDate
+  if (!task.dueAt) return null
+  const due = new Date(task.dueAt)
+  return Number.isNaN(due.getTime()) ? null : formatCalendarDateValue(due)
+}
+
+const taskStatusLabel: Record<string, string> = {
+  PENDING: 'Активне', manual: 'Активне', COMPLETED: 'Виконано', skipped: 'Пропущено', expired: 'Прострочено',
+}
+
+
+export function getUserDayIndicatorTone(sessions: ZoomCalendarSession[]): string {
+  if (sessions.length === 0) return 'bg-slate-400/70'
+  if (sessions.some((session) => session.status === 'CANCELLED' || ['REQUESTED', 'APPROVED_PENDING_PAYMENT', 'REJECTED', 'EXPIRED', 'CANCELLED'].includes(session.commerceStatus ?? ''))) return 'bg-rose-400'
+  if (sessions.some((session) => session.status === 'ACTIVE' || session.commerceStatus === 'PAID' || session.isMyBooking)) return 'bg-emerald-400'
+  if (sessions.some((session) => session.status === 'SCHEDULED')) return 'bg-sky-400'
+  return 'bg-slate-400/70'
+}
+
+function getUserDayCountLabel(count: number): string {
+  return `${count} ${count === 1 ? 'сесія' : count >= 2 && count <= 4 ? 'сесії' : 'сесій'}`
+}
 
 function formatCalendarDateValue(date: Date): string {
   const year = date.getFullYear()
@@ -265,6 +296,11 @@ export default function Calendar(
     onRestrictedGroupAction?: () => void
     onFindAvailableSlots?: () => void
     onAvailableIndividualSlot?: (session: ZoomCalendarSession) => void
+    includeUserHistory?: boolean
+    activities?: MicroTask[]
+    onOpenActivity?: (id: string) => void
+    dailyCycle?: { history: DailyCycleEntry[]; morningTime: string; eveningTime: string; timezone: string }
+    dailyCycleState?: 'loading' | 'error'
   },
 ) {
   const {
@@ -327,7 +363,14 @@ export default function Calendar(
     handleBookingConfirm,
 
   } = useCalendar(props)
+  const userPresentationSessions = mode === 'user' && props.includeUserHistory
+    ? props.sessionSource?.sessions ?? sessions
+    : sessions
   const [nearestSlotsMessage, setNearestSlotsMessage] = useState<string | null>(null)
+  const [userPresentationMode, setUserPresentationMode] = useState<UserCalendarPresentationMode>('week')
+  const [collapsedUserDayKeys, setCollapsedUserDayKeys] = useState<string[]>([])
+  const userDaySections = useRef<Record<string, HTMLElement | null>>({})
+  const requestedUserDayFocus = useRef<string | null>(null)
   const editingSessionData = editingSession
     ? sessions.find((session) => session.id === editingSession) ?? null
     : null
@@ -338,14 +381,72 @@ export default function Calendar(
       ? `${firstWeekDay.getDate()}–${lastWeekDay.getDate()} ${UK_MONTH_GENITIVE[lastWeekDay.getMonth()]} ${lastWeekDay.getFullYear()}`
       : `${firstWeekDay.getDate()} ${UK_MONTH_GENITIVE[firstWeekDay.getMonth()]} – ${lastWeekDay.getDate()} ${UK_MONTH_GENITIVE[lastWeekDay.getMonth()]} ${lastWeekDay.getFullYear()}`
     : periodLabel
-  const selectedUserWeekDay = weekDays.find(day => isSameDay(day, currentDate)) ?? weekDays[0]
-  const userWeekDaysWithSessions = mode === 'user' && view === 'week' && selectedUserWeekDay
-    ? [{
-        day: selectedUserWeekDay,
-        index: weekDays.indexOf(selectedUserWeekDay),
-        sessions: sessionsOnDay(selectedUserWeekDay),
-      }].filter(({ sessions }) => sessions.length > 0)
+  const userWeekDays = mode === 'user' && view === 'week'
+    ? weekDays.map((day, index) => ({
+        day,
+        index,
+        key: formatCalendarDateValue(day),
+        sessions: userPresentationSessions.filter((session) => isSameDay(new Date(session.scheduledAt), day)),
+        tasks: (props.activities ?? []).filter((task) => taskCalendarDate(task) === formatCalendarDateValue(day)),
+      }))
     : []
+  const renderUserTask = (task: MicroTask, index: number) => (
+    <article key={task.id} className="grid grid-cols-[3.75rem_minmax(0,1fr)] gap-2" data-user-calendar-task={task.id}>
+      <span className="pt-2 text-right text-[10px] text-white/50">Весь день</span>
+      <button type="button" onClick={() => props.onOpenActivity?.(task.id)} className={task.status === 'expired'
+        ? 'rounded-xl border border-slate-400/25 bg-slate-500/10 px-3 py-2 text-left text-slate-200'
+        : 'rounded-xl border border-violet-400/30 bg-violet-500/10 px-3 py-2 text-left text-white'}>
+        <span className="block text-xs font-semibold">{index + 1}. {task.title}</span>
+        <span className="text-[10px] text-white/60">{taskStatusLabel[task.status ?? 'PENDING']}</span>
+      </button>
+    </article>
+  )
+  const selectedUserDayKey = formatCalendarDateValue(currentDate)
+  const renderDailySessions = (key: string) => {
+    if (key === selectedUserDayKey && props.dailyCycleState) {
+      return <p role="status" className="pl-[4.25rem] text-xs text-white/60">{props.dailyCycleState === 'loading' ? 'Перевіряємо доступ до щоденних сесій…' : 'Не вдалося перевірити доступ до щоденних сесій.'}</p>
+    }
+    if (!props.dailyCycle || key !== selectedUserDayKey) return null
+    const entry = props.dailyCycle.history.find(item => item.date.slice(0, 10) === key)
+    return (['morning', 'evening'] as const).map(session => {
+      const content = entry?.content
+      const meta = content?.[session === 'morning' ? 'morningMeta' : 'eveningMeta'] as { completedAt?: string } | undefined
+      const answers = content?.[session]
+      const state = meta?.completedAt ? 'Виконано' : answers && typeof answers === 'object' && Object.keys(answers).length ? 'У процесі' : 'Заплановано'
+      const time = session === 'morning' ? props.dailyCycle!.morningTime : props.dailyCycle!.eveningTime
+      return <article key={session} className="grid grid-cols-[3.75rem_minmax(0,1fr)] gap-2" data-daily-session={session}>
+        <span className="pt-2 text-right text-[10px] text-white/50">{time}</span>
+        <Link to={`/miniapp/daily-cycle?session=${session}&date=${key}`} className="rounded-xl border border-sky-400/30 bg-sky-500/10 px-3 py-2 text-left text-white">
+          <span className="block text-xs font-semibold">{session === 'morning' ? 'Ранкова сесія' : 'Вечірня сесія'}</span><span className="text-[10px] text-white/60">{state} · {props.dailyCycle!.timezone}</span>
+        </Link>
+      </article>
+    })
+  }
+  const visibleUserWeekDays = userPresentationMode === 'day'
+    ? userWeekDays.filter(({ key }) => key === selectedUserDayKey)
+    : userWeekDays
+
+  useEffect(() => {
+    const dayKey = requestedUserDayFocus.current
+    const section = dayKey ? userDaySections.current[dayKey] : null
+    if (!section) return
+    section.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    section.focus({ preventScroll: true })
+    requestedUserDayFocus.current = null
+  }, [selectedUserDayKey, userPresentationMode])
+
+  const selectUserDay = (day: Date) => {
+    const dayKey = formatCalendarDateValue(day)
+    setCurrentDate(day)
+    setCollapsedUserDayKeys((current) => current.filter((key) => key !== dayKey))
+    requestedUserDayFocus.current = dayKey
+  }
+
+  const toggleUserDay = (dayKey: string) => {
+    setCollapsedUserDayKeys((current) => current.includes(dayKey)
+      ? current.filter((key) => key !== dayKey)
+      : [...current, dayKey])
+  }
 
   const closeDaySheet = () => {
     setIsDaySheetOpen(false)
@@ -411,6 +512,60 @@ export default function Calendar(
     closeDaySheet()
     setCreateDate(null)
     setSelectedSession(session)
+  }
+
+  const renderUserSessionCard = (session: ZoomCalendarSession) => {
+    const statusVariant = sessionStatusVariant(session.battleStatus ?? session.status)
+    const details = getWeekSessionDetails(session).filter((detail) => detail !== session.topic)
+    const SessionIcon = getUserWeekSessionIcon(session)
+    const isDisabledReservation = isExpiredIndividualReservation(session)
+    const [startTime, endTime] = getUserWeekSessionTime(session).split(' – ')
+    const isRescheduledGroupPractice = Boolean(
+      session.previousScheduledAt
+        && session.isMyBooking
+        && session.status === 'SCHEDULED'
+        && getNormalizedSessionType(session) === 'group_practice'
+        && new Date(session.scheduledAt).getTime() > Date.now(),
+    )
+
+    return (
+      <article key={session.id} className="grid grid-cols-[3.75rem_minmax(0,1fr)] gap-2" data-user-calendar-session={session.id}>
+        <div className="relative flex min-h-16 flex-col items-end border-r border-sky-300/25 pr-2 pt-1 text-right" data-user-time-rail="true">
+          <span className="text-sm font-semibold leading-4 text-sky-100">{startTime}</span>
+          {endTime && <span className="mt-1 text-xs font-medium leading-4 text-sky-100/60">{endTime}</span>}
+          <span className={['absolute -right-1 top-4 h-2 w-2 rounded-full ring-4 ring-slate-950', getUserDayIndicatorTone([session])].join(' ')} aria-hidden="true" />
+        </div>
+        <button
+          type="button"
+          disabled={isDisabledReservation}
+          onClick={isDisabledReservation ? undefined : () => openUserSession(session)}
+          aria-label={`Деталі сесії: ${session.topic}`}
+          className={[
+            'min-w-0 rounded-xl border border-l-[3px] px-3 py-2 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.035)] transition-colors',
+            isDisabledReservation ? 'cursor-not-allowed' : 'group hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400',
+            getUserWeekSessionSurface(session),
+          ].join(' ')}
+        >
+          <span className="flex min-w-0 items-start gap-2">
+            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-black/15 text-white/80">
+              <SessionIcon className="h-4 w-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="flex flex-nowrap items-start justify-between gap-1.5" data-user-session-meta="true">
+                <span className="min-w-0 text-[10px] font-medium leading-4 text-white/60">{getSessionMeta({ type: session.type })}</span>
+                <span className={`inline-flex max-w-[60%] shrink-0 rounded-full px-2 py-0.5 text-right text-[9px] font-semibold leading-tight ${getUserWeekStatusClass(session, statusVariant.badgeClass)}`}>
+                  {getUserZoomCommercePresentation(session).label}
+                </span>
+              </span>
+              <span className="mt-0.5 block break-words text-[12px] font-semibold leading-4 text-white">{session.topic || getUserWeekSessionTitle(session)}</span>
+              {details.length > 0 && <span className="mt-0.5 block break-words text-[10px] leading-4 text-white/55">{details.join(' · ')}</span>}
+              {isRescheduledGroupPractice && <span className="mt-1 block break-words text-[10px] font-semibold leading-4 text-sky-200">ПЕРЕНЕСЕНО · Було: {fmtDateTime(session.previousScheduledAt!)}</span>}
+            </span>
+            {!isDisabledReservation && <span className="mt-1 shrink-0 text-sm leading-none text-white/35 transition-colors group-hover:text-white/70" aria-hidden="true">›</span>}
+          </span>
+        </button>
+      </article>
+    )
   }
 
   useEffect(() => {
@@ -543,10 +698,30 @@ export default function Calendar(
       )}
 
       {mode === 'user' && view === 'week' && (
-        <div role="group" aria-label="Вибір дня тижня" className="grid grid-cols-7 gap-1 py-2">
+        <>
+          <div className="grid grid-cols-3 rounded-xl border border-sky-400/20 bg-slate-950/55 p-1" role="group" aria-label="Режим календаря" data-user-calendar-modes="true">
+            {([['week', 'ТИЖДЕНЬ'], ['day', 'ДЕНЬ'], ['list', 'СПИСОК']] as const).map(([presentationMode, label]) => (
+              <button
+                key={presentationMode}
+                type="button"
+                onClick={() => setUserPresentationMode(presentationMode)}
+                aria-pressed={userPresentationMode === presentationMode}
+                className={[
+                  'rounded-lg px-2 py-2 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400',
+                  userPresentationMode === presentationMode
+                    ? 'bg-sky-500/20 text-sky-50 shadow-[inset_0_0_0_1px_rgba(56,189,248,0.8)]'
+                    : 'text-sky-100/65 hover:bg-white/[0.04]',
+                ].join(' ')}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div role="group" aria-label="Вибір дня тижня" className="grid grid-cols-7 overflow-hidden rounded-xl border border-sky-400/20 bg-slate-950/55" data-user-day-selector="true">
           {weekDays.map((day, index) => {
             const isSelected = isSameDay(day, currentDate)
-            const hasSessions = sessionsOnDay(day).length > 0
+            const daySessions = sessionsOnDay(day)
+            const dayTasks = (props.activities ?? []).filter(task => taskCalendarDate(task) === formatCalendarDateValue(day))
             return (
               <button
                 key={day.toISOString()}
@@ -554,24 +729,25 @@ export default function Calendar(
                 aria-label={`${UK_DAY_SHORT[index]}, ${day.getDate()} ${UK_MONTH_GENITIVE[day.getMonth()]}`}
                 aria-pressed={isSelected}
                 data-user-weekday-selector={UK_DAY_SHORT[index]}
-                onClick={() => setCurrentDate(day)}
+                onClick={() => selectUserDay(day)}
                 className={[
-                  'flex min-w-0 flex-col items-center gap-1 rounded-xl border px-1 py-2 transition-colors',
+                  'flex min-w-0 flex-col items-center gap-0.5 border-r px-1 py-2 text-center transition-colors last:border-r-0',
+                  isSelected || (weekDays[index + 1] && isSameDay(weekDays[index + 1], currentDate))
+                    ? 'border-transparent'
+                    : 'border-sky-400/15',
                   isSelected
-                    ? 'border-sky-300/40 bg-sky-500/15 text-sky-100'
-                    : 'border-white/[0.07] bg-white/[0.025] text-white/55 hover:bg-white/[0.06]',
+                    ? 'bg-sky-500/20 text-sky-50 shadow-[inset_0_1px_0_0_rgba(56,189,248,0.8),inset_0_-1px_0_0_rgba(56,189,248,0.8)]'
+                    : 'text-sky-100/65 hover:bg-white/[0.04]',
                 ].join(' ')}
               >
                 <span className="text-[10px] font-semibold">{UK_DAY_SHORT[index]}</span>
-                <span className="text-sm font-semibold">{day.getDate()}</span>
-                <span
-                  className={['h-1 w-1 rounded-full', hasSessions ? 'bg-sky-300' : 'bg-transparent'].join(' ')}
-                  aria-hidden="true"
-                />
+                <span className="text-xs font-semibold">{String(day.getDate()).padStart(2, '0')}.{String(day.getMonth() + 1).padStart(2, '0')}</span>
+                <span className="mt-0.5 flex items-center justify-center gap-1 text-[10px] text-sky-100/60"><span className={['h-2 w-2 rounded-full', getUserDayIndicatorTone(daySessions)].join(' ')} aria-hidden="true" />{daySessions.length + dayTasks.length}{dayTasks.length > 0 && <span className="h-2 w-2 rounded-full bg-violet-400" aria-label="Мікрозавдання" />}</span>
               </button>
             )
           })}
-        </div>
+          </div>
+        </>
       )}
 
       {/* Month grid */}
@@ -696,111 +872,55 @@ export default function Calendar(
         </div>
       )}
 
-      {/* User week list */}
-      {view === 'week' && mode !== 'coach' && (
-        <div className="flex flex-col" data-zoom-week-view="user-vertical">
-          {userWeekDaysWithSessions.length === 0 ? (
-            <section
-              data-zoom-week-empty="user"
-              data-zoom-week-empty-compact="true"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-white/15 bg-white/[0.025] px-3 py-2"
-            >
-              <p className="text-xs text-white/60">На вибраний день сесій немає.</p>
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={findNearestAvailableSlots}
-                  className="whitespace-nowrap rounded-lg border border-sky-300/25 px-2.5 py-1.5 text-[10px] font-semibold text-sky-100"
-                >
-                  НАЙБЛИЖЧІ СЛОТИ
-                </button>
-                <button
-                  type="button"
-                  onClick={nextPeriod}
-                  className="whitespace-nowrap rounded-lg border border-white/15 px-2.5 py-1.5 text-[10px] font-semibold text-white/85"
-                >
-                  НАСТУПНИЙ ТИЖДЕНЬ
-                </button>
-              </div>
-              {nearestSlotsMessage && (
-                <p role="status" className="w-full text-xs text-white/55">{nearestSlotsMessage}</p>
-              )}
+      {/* User calendar presentation */}
+      {view === 'week' && mode === 'user' && (
+        <div className="space-y-2 pb-4" data-zoom-week-view="user-vertical">
+          {userPresentationMode === 'list' ? (
+            <section className="space-y-2" aria-label="Список сесій" data-user-calendar-list="true">
+              {userWeekDays.map(({ day, index, key, tasks, sessions: daySessions }) => (
+                <div key={key} className="space-y-2">
+                  {(tasks.length > 0 || daySessions.length > 0 || ((props.dailyCycle || props.dailyCycleState) && key === selectedUserDayKey)) && <p className="pl-[4.25rem] text-[10px] font-semibold uppercase tracking-[0.08em] text-sky-100/60">{UK_DAY_SHORT[index]} · {day.getDate()}.{String(day.getMonth() + 1).padStart(2, '0')}</p>}
+                  {tasks.map(renderUserTask)}
+                  {renderDailySessions(key)}
+                  {[...daySessions].sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime()).map(renderUserSessionCard)}
+                </div>
+              ))}
             </section>
-          ) : userWeekDaysWithSessions.map(({ day: d, index: i, sessions: daySessions }) => {
-            const today = isToday(d)
-            return (
-              <section
-                key={i}
-                data-zoom-week-day={UK_DAY_SHORT[i]}
-                className="border-b border-white/[0.07] px-0.5 py-2 last:border-b-0"
-              >
-                <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5">
-                  <div className="flex items-baseline gap-1.5">
-                    <span className={['text-[12px] font-semibold', today ? 'text-sky-200' : 'text-white/80'].join(' ')}>
-                      {UK_DAY_SHORT[i]}
-                    </span>
-                    <span className={['text-[12px] font-semibold', today ? 'text-sky-200' : 'text-white/50'].join(' ')}>
-                      {d.getDate()}.{String(d.getMonth() + 1).padStart(2, '0')}
-                    </span>
-                    {today && <span className="text-[10px] text-sky-200/70">· Сьогодні</span>}
+          ) : (() => {
+            const daysToRender = visibleUserWeekDays.filter(({ key, sessions, tasks }) => sessions.length > 0 || tasks.length > 0 || userPresentationMode === 'day' || (Boolean(props.dailyCycle || props.dailyCycleState) && key === selectedUserDayKey))
+            if (daysToRender.length === 0) {
+              return (
+                <section data-zoom-week-empty="user" data-zoom-week-empty-compact="true" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-white/15 bg-white/[0.025] px-3 py-2">
+                  <p className="text-xs text-white/60">На вибраний день сесій немає.</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button type="button" onClick={findNearestAvailableSlots} className="whitespace-nowrap rounded-lg border border-sky-300/25 px-2.5 py-1.5 text-[10px] font-semibold text-sky-100">НАЙБЛИЖЧІ СЛОТИ</button>
+                    <button type="button" onClick={nextPeriod} className="whitespace-nowrap rounded-lg border border-white/15 px-2.5 py-1.5 text-[10px] font-semibold text-white/85">НАСТУПНИЙ ТИЖДЕНЬ</button>
                   </div>
-                  <span className="text-[10px] text-white/35">{daySessions.length} сес.</span>
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  {daySessions.map(s => {
-                      const statusVariant = sessionStatusVariant(s.battleStatus ?? s.status)
-                      const details = getWeekSessionDetails(s)
-                      const SessionIcon = getUserWeekSessionIcon(s)
-                      const isDisabledReservation = isExpiredIndividualReservation(s)
-                      return (
-                        <button
-                          key={s.id}
-                          type="button"
-                          disabled={isDisabledReservation}
-                          onClick={isDisabledReservation ? undefined : () => openUserSession(s)}
-                          className={[
-                            'w-full rounded-xl border px-2.5 py-2 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.035)] transition-colors',
-                            isDisabledReservation
-                              ? 'cursor-not-allowed'
-                              : 'group hover:brightness-110',
-                            getUserWeekSessionSurface(s),
-                          ].join(' ')}
-                        >
-                          <span className="flex items-center gap-2.5">
-                            <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg border border-white/10 bg-black/15 text-white/80">
-                              <SessionIcon className="h-4 w-4" />
-                            </span>
-                            <span className="min-w-0 flex-1">
-                              <span className="block text-[10px] font-medium leading-none text-white/55">
-                                {getUserWeekSessionTime(s)}
-                              </span>
-                              <span className="mt-1 block truncate text-[12px] font-semibold leading-tight text-white">
-                                {getUserWeekSessionTitle(s)}
-                              </span>
-                              {details.length > 0 && (
-                                <span className="mt-0.5 block truncate text-[10px] leading-snug text-white/55">
-                                  {details.join(' · ')}
-                                </span>
-                              )}
-                            </span>
-                            <span className={`max-w-[38%] flex-shrink-0 rounded-full px-2 py-1 text-center text-[9px] font-semibold leading-tight ${getUserWeekStatusClass(s, statusVariant.badgeClass)}`}>
-                              {getUserZoomCommercePresentation(s).label}
-                            </span>
-                            {!isDisabledReservation && (
-                              <span className="flex-shrink-0 text-sm leading-none text-white/35 transition-colors group-hover:text-white/70" aria-hidden="true">›</span>
-                            )}
-                          </span>
-                        </button>
-                      )
-                  })}
-                </div>
-              </section>
-            )
-          })}
+                  {nearestSlotsMessage && <p role="status" className="w-full text-xs text-white/55">{nearestSlotsMessage}</p>}
+                </section>
+              )
+            }
+            return daysToRender.map(({ day, index, key, sessions: daySessions, tasks }) => {
+              const today = isToday(day)
+              const isSelected = key === selectedUserDayKey
+              const count = daySessions.length + tasks.length + (isSelected && props.dailyCycle ? 2 : 0)
+              const checkingDaily = isSelected && Boolean(props.dailyCycleState)
+              const isExpanded = !collapsedUserDayKeys.includes(key)
+              return (
+                <section key={key} ref={(node) => { userDaySections.current[key] = node }} tabIndex={-1} data-zoom-week-day={UK_DAY_SHORT[index]} data-user-week-date={key} className="scroll-mt-3 focus:outline-none">
+                  <div className={['flex min-h-12 items-center rounded-xl border px-3 py-2 transition', isSelected ? 'border-sky-400/70 bg-sky-500/15 shadow-[inset_0_1px_12px_rgba(56,189,248,0.08)]' : 'border-sky-400/10 bg-slate-900/55'].join(' ')} data-user-day-selected={isSelected || undefined}>
+                    <button type="button" onClick={() => toggleUserDay(key)} aria-expanded={isExpanded} aria-controls={'user-day-sessions-' + key} data-user-day-header={key} className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400">
+                      <span className="min-w-0"><span className="block text-sm font-semibold text-white">{UK_DAY_SHORT[index]} · {day.getDate()}.{String(day.getMonth() + 1).padStart(2, '0')}{today ? ' · Сьогодні' : ''}</span><span className="mt-0.5 block text-[10px] font-medium text-sky-100/60">{checkingDaily ? 'Перевірка доступу' : tasks.length || (isSelected && props.dailyCycle) ? `${count} подій` : getUserDayCountLabel(daySessions.length)}</span></span>
+                      <span className="flex shrink-0 items-center gap-2 text-xs font-semibold text-sky-100/75"><span>{checkingDaily ? '…' : count}</span><ChevronDown className={['h-4 w-4 transition-transform', isExpanded ? 'rotate-180' : ''].join(' ')} aria-hidden="true" /></span>
+                    </button>
+                  </div>
+                  {isExpanded && <div id={'user-day-sessions-' + key} className="relative mt-2 space-y-2 before:absolute before:bottom-3 before:left-[3.25rem] before:top-3 before:w-px before:bg-sky-300/20">{renderDailySessions(key)}{tasks.map(renderUserTask)}{daySessions.map(renderUserSessionCard)}</div>}
+                </section>
+              )
+            })
+          })()}
         </div>
       )}
-
       {mode === 'user' && isDaySheetOpen && selectedDate && (
         <DaySessionsSheet
           selectedDate={selectedDate}

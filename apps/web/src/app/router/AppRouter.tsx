@@ -10,6 +10,7 @@ import {
   AbTestLandingRouteView,
   TestPage,
   FocusRouteView,
+  InfoPage,
   MiniAppPage,
 } from '@/app/router/routePages'
 import { ROUTES, toAppRoutePath } from '@/config/routes'
@@ -19,6 +20,9 @@ import {
 } from '@/features/landings/focus/content/constants'
 import { isTelegramMiniApp } from '@/features/social/utils/telegramWebApp'
 import MiniAppCalendarRoute from '@/features/zoom/routes/MiniAppCalendarRoute'
+import MiniAppLayout from '@/components/miniapp/MiniAppLayout'
+import { DailyCycleFlow } from '@/features/daily-cycle/components/DailyCycleFlowScreen'
+import { useSessionOrchestrator } from '@/features/auth/context/SessionOrchestratorContext'
 import MainLayout from '@/layout/MainLayout'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 
@@ -32,6 +36,7 @@ function isPublicWebsiteRoute(pathname: string): boolean {
   return (
     pathname === FOCUS_ROUTE ||
     pathname === FOCUS_ALIAS_ROUTE ||
+    pathname === '/privacy' ||
     pathname === ROUTES.AB_TEST ||
     pathname.startsWith(`${ROUTES.AB_TEST}/`)
   )
@@ -105,10 +110,28 @@ function PublicMiniAppRoute() {
   return <MiniAppPage />
 }
 
+function MiniAppDailyCycleRoute() {
+  const { appState, authRestoreStatus } = useSessionOrchestrator()
+  const restoring = authRestoreStatus === 'idle' || authRestoreStatus === 'restoring' || appState === 'booting' || appState === 'auth_restoring'
+
+  return (
+    <MiniAppLayout activeTab="tracker">
+      {restoring ? (
+        <p role="status">Синхронізуємо вхід…</p>
+      ) : appState === 'authenticated' && authRestoreStatus === 'ready' ? (
+        <DailyCycleFlow embedded />
+      ) : (
+        <p role="alert">Не вдалося відновити вхід. Відкрийте Mini App знову через Telegram.</p>
+      )}
+    </MiniAppLayout>
+  )
+}
+
 function PublicWebsiteRouter() {
   return (
     <Routes>
       {renderAbTestRoutes()}
+      <Route path="/privacy" element={<InfoPage />} />
       <Route path={FOCUS_ROUTE} element={<FocusRouteView />} />
       {FOCUS_ALIAS_ROUTE !== FOCUS_ROUTE ? (
         <Route
@@ -131,6 +154,10 @@ function TelegramMiniAppRouter() {
       <Route
         path="/miniapp/zoom-calendar"
         element={<MiniAppCalendarRoute />}
+      />
+      <Route
+        path="/miniapp/daily-cycle"
+        element={<MiniAppDailyCycleRoute />}
       />
       <Route path="/miniapp/*" element={<PublicMiniAppRoute />} />
       {renderTaskRedirectRoutes()}

@@ -1,5 +1,6 @@
 import { prisma } from '../../db/client.js'
-import { applyReward } from '../gamification/service.js'
+import { applyRewardInTransaction } from '../gamification/service.js'
+import { onXpGained } from '../gamification/triggers.js'
 import { notificationService } from '../../services/notifications/NotificationService.js'
 import {
   normalizeProgressPercent,
@@ -8,39 +9,23 @@ import {
 } from './helpers.js'
 
 export async function completeMicroTask(taskId: string, userId?: string) {
-  const task = await prisma.microTask.findUnique({
-    where: { id: taskId },
-    select: {
-      id: true,
-      userId: true,
-      title: true,
-      xpReward: true,
-      status: true,
-      isCompleted: true,
-      aiContext: true,
-    },
-  })
-
-  if (!task || (userId && task.userId !== userId)) {
-    return null
-  }
-
-  if (task.status !== 'done' && !task.isCompleted) {
-    await prisma.microTask.update({
-      where: { id: taskId },
-      data: {
-        status: 'done',
-        isCompleted: true,
-        completedAt: new Date(),
-        aiContext: withProgressPercent(task.aiContext, 100),
-      },
+  const result = await prisma.$transaction(async tx => {
+    const task = await tx.microTask.findUnique({ where: { id: taskId } })
+    if (!task || (userId && task.userId !== userId)) return null
+    const completedAt = new Date()
+    const transition = await tx.microTask.updateMany({
+      where: { id: taskId, userId: task.userId, status: { in: ['active', 'manual', 'expired'] }, isCompleted: false },
+      data: { status: 'done', isCompleted: true, completedAt, aiContext: withProgressPercent(task.aiContext, 100) },
     })
-
-    await applyReward(task.userId, { xp: task.xpReward ?? 20 })
-    await notificationService.sendTaskCompleted(task.userId, task.title, task.xpReward ?? 20)
-  }
-
-  return prisma.microTask.findUnique({ where: { id: taskId } })
+    if (!transition.count) return { task: await tx.microTask.findUnique({ where: { id: taskId } }), event: null, xp: 0, notify: false }
+    const xp = task.originalDueAt && completedAt <= task.originalDueAt ? task.xpReward : 0
+    const reward = xp ? await applyRewardInTransaction(tx, task.userId, { xp }) : null
+    return { task: await tx.microTask.findUnique({ where: { id: taskId } }), event: reward?.event ?? null, xp, notify: true }
+  })
+  if (!result) return null
+  if (result.event) await onXpGained(result.event)
+  if (result.notify && result.task) await notificationService.sendTaskCompleted(result.task.userId, result.task.title, result.xp)
+  return result.task
 }
 
 export async function skipMicroTask(taskId: string, userId?: string) {
@@ -50,14 +35,11 @@ export async function skipMicroTask(taskId: string, userId?: string) {
   })
   if (!task || (userId && task.userId !== userId)) return null
 
-  return prisma.microTask.update({
-    where: { id: taskId },
-    data: {
-      status: 'skipped',
-      isCompleted: false,
-      completedAt: null,
-    },
+  await prisma.microTask.updateMany({
+    where: { id: taskId, userId: task.userId, status: { in: ['active', 'manual', 'expired'] }, isCompleted: false },
+    data: { status: 'skipped', isCompleted: false, completedAt: null },
   })
+  return prisma.microTask.findUnique({ where: { id: taskId } })
 }
 
 export async function deleteMicroTask(taskId: string, userId?: string) {
@@ -92,10 +74,10 @@ export async function updateMicroTaskProgress(taskId: string, userId: string, pr
   })
 
   if (!task || task.userId !== userId) return null
-  if (task.status === 'done' || task.isCompleted) return task
+  if (task.status === 'done' || task.status === 'skipped' || task.isCompleted) return task
 
-  return prisma.microTask.update({
-    where: { id: taskId },
+  await prisma.microTask.updateMany({
+    where: { id: taskId, userId, status: task.status, isCompleted: false },
     data: {
       status: task.status === 'manual' ? 'manual' : 'active',
       isCompleted: false,
@@ -103,6 +85,7 @@ export async function updateMicroTaskProgress(taskId: string, userId: string, pr
       aiContext: withProgressPercent(task.aiContext, normalized),
     },
   })
+  return prisma.microTask.findUnique({ where: { id: taskId } })
 }
 
 export async function updateMicroTaskStep(taskId: string, userId: string, stepIndex: number, done: boolean) {

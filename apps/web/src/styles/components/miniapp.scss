@@ -2,6 +2,18 @@
   @apply min-h-[100dvh] max-w-[430px];
 }
 
+// Low-opacity legacy eyebrow labels are unreadable against the dark Mini App.
+// Limit the correction to text labels, leaving icons, buttons and semantic colors intact.
+:root:not([data-ui-theme='light'])
+  :is(.miniapp-page-shell, body:has(.miniapp-page-shell) > :not(#root))
+  :is(p, h1, h2, h3, h4, h5, h6, label, legend)[class~='uppercase']:is(
+    [class~='text-white/25'], [class~='text-white/28'], [class~='text-white/30'],
+    [class~='text-white/35'], [class~='text-white/40'], [class~='text-white/45'],
+    [class~='text-[var(--accent-soft)]'], [class~='text-[rgb(var(--accent-soft-rgb))]']
+  ):not([aria-hidden='true']):not([aria-disabled='true']):not(:is(button:disabled, [aria-disabled='true']) *) {
+  color: #93c5fd;
+}
+
 .miniapp-progressbar {
   @apply h-1.5 w-full overflow-hidden rounded-full appearance-none border-0;
   background: rgba(255, 255, 255, 0.08);

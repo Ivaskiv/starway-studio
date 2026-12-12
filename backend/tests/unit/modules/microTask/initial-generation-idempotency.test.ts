@@ -26,6 +26,30 @@ beforeEach(() => {
   db.transaction.mockImplementation(async (fn: any) => fn({ $queryRaw: db.query, $executeRaw: db.lock, microTask: { findFirst: db.findFirst, findMany: db.lockedTasks, create: db.create, deleteMany: db.deleteMany } }))
 })
 
+it('does not generate again when the entry already has a completed task', async () => {
+  const onExisting = vi.fn()
+  db.tasks.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: 'done', status: 'done', generatedFromEntryId: 'entry', createdAt: new Date() }]).mockResolvedValueOnce([])
+  await generateMicroTasksFromEntry('user', 'entry', { onExisting })
+  expect(onExisting).toHaveBeenCalledOnce()
+  expect(db.ai).not.toHaveBeenCalled()
+  expect(db.transaction).not.toHaveBeenCalled()
+  expect(db.notify).not.toHaveBeenCalled()
+})
+
+it('checks again under a transaction lock before persisting concurrent generation', async () => {
+  const onExisting = vi.fn()
+  db.findFirst.mockResolvedValue({ id: 'already-created' })
+  await generateMicroTasksFromEntry('user', 'entry', { onExisting })
+  expect(onExisting).toHaveBeenCalledOnce()
+  expect(db.lock).toHaveBeenCalledOnce()
+  expect(db.lock.mock.calls[0][0].join('?')).toBe('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))')
+  expect(db.lock.mock.calls[0][1]).toBe('entry')
+  expect(db.query).not.toHaveBeenCalled()
+  expect(db.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ userId: 'user', generatedFromEntryId: 'entry' }) }))
+  expect(db.create).not.toHaveBeenCalled()
+  expect(db.notify).not.toHaveBeenCalled()
+})
+
 it('limits explicit replacement to unfinished active tasks', async () => {
   const now = new Date()
   const active = { id: 'active', status: 'active', isCompleted: false, generatedFromEntryId: 'entry', createdAt: now, dueAt: now, originalDueAt: now, completedAt: null, stepsCompleted: [false], aiContext: null, response: null }

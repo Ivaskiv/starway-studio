@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const findMany = vi.fn()
 const attendeeFindMany = vi.fn()
+const getUserAccessState = vi.fn()
 
 vi.mock('../../../../src/db/client.js', () => ({
   prisma: {
@@ -11,7 +12,7 @@ vi.mock('../../../../src/db/client.js', () => ({
 }))
 
 vi.mock('../../../../src/modules/subscriptions/payments/focus-access.js', () => ({
-  getUserAccessState: vi.fn().mockResolvedValue({ state: 'FOCUS_ACTIVE' }),
+  getUserAccessState: (...args: unknown[]) => getUserAccessState(...args),
 }))
 
 vi.mock('../../../../src/modules/zoom/commerce/zoom.commerce-request.service.js', () => ({
@@ -23,8 +24,28 @@ describe('getCalendarSessions user visibility', () => {
   beforeEach(() => {
     findMany.mockReset()
     attendeeFindMany.mockReset()
+    getUserAccessState.mockReset()
     findMany.mockResolvedValue([])
     attendeeFindMany.mockResolvedValue([])
+    getUserAccessState.mockResolvedValue({ state: 'FOCUS_ACTIVE' })
+  })
+
+  it('reads a coach calendar without consulting USER Focus access and scopes it by the coach expertId', async () => {
+    const { getCalendarSessions } = await import('../../../../src/modules/zoom/calendar/zoom.calendar.service.js')
+    getUserAccessState.mockResolvedValue({ state: 'NO_ACCESS' })
+
+    await getCalendarSessions({
+      from: new Date('2026-10-01T00:00:00.000Z'),
+      to: new Date('2026-10-31T23:59:59.000Z'),
+      role: 'coach',
+      userId: 'coach-user-1',
+      expertId: 'expert-1',
+    })
+
+    expect(getUserAccessState).not.toHaveBeenCalled()
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ expertId: 'expert-1' }),
+    }))
   })
 
   it('includes the selected user’s commerce-linked individual session without exposing other individual sessions', async () => {

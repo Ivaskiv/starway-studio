@@ -1,3 +1,4 @@
+//backend/src/bot/handlers/coach/menu.ts
 import { resolveIndividualSessionState } from '../../../modules/zoom/domain/individual-session-lifecycle.js'
 import type { Context } from 'telegraf'
 import { Markup } from 'telegraf'
@@ -250,8 +251,22 @@ function getSessionClientName(
 type CoachSchedulePresentation =
   | { kind: 'free' }
   | { kind: 'confirmed' }
+  | { kind: 'requested'; label: string }
   | { kind: 'awaiting_payment'; label: string }
+  | { kind: 'expired'; label: string }
   | { kind: 'attention'; label: string }
+
+type CoachAttentionPresentation = Extract<
+  CoachSchedulePresentation,
+  { kind: 'requested' | 'awaiting_payment' | 'expired' | 'attention' }
+>
+
+type CoachAttentionItem = {
+  sessionId: string
+  scheduledAt: string
+  client: string
+  label: string
+}
 
 function getCoachSchedulePresentation(
   session: CoachWeeklyDiarySession,
@@ -266,8 +281,14 @@ function getCoachSchedulePresentation(
     return { kind: 'free' }
   }
   if (status === 'scheduled') return { kind: 'confirmed' }
+  if (status === 'pending_confirmation' && commerce?.status === 'REQUESTED') {
+    return { kind: 'requested', label: 'Очікує рішення коуча' }
+  }
   if (status === 'awaiting_payment') {
     return { kind: 'awaiting_payment', label: COACH_SCHEDULE_STATUS_LABELS[status] }
+  }
+  if (status === 'payment_attention' && commerce?.status === 'EXPIRED') {
+    return { kind: 'expired', label: 'Час оплати вичерпано' }
   }
   return { kind: 'attention', label: COACH_SCHEDULE_STATUS_LABELS[status] }
 }
@@ -275,6 +296,79 @@ function getCoachSchedulePresentation(
 function formatAttentionDate(value: string): string {
   const [, month, day] = formatKyivDayKey(new Date(value)).split('-')
   return `${day}.${month}`
+}
+
+function isCoachAttentionPresentation(
+  presentation: CoachSchedulePresentation,
+): presentation is CoachAttentionPresentation {
+  return presentation.kind === 'requested'
+    || presentation.kind === 'awaiting_payment'
+    || presentation.kind === 'expired'
+    || presentation.kind === 'attention'
+}
+
+function buildCoachAttentionItems(
+  diary: CoachWeeklyDiary,
+  commerceBySessionId: ReadonlyMap<string, CoachCommercePresentation>,
+): CoachAttentionItem[] {
+  const weekFrom = new Date(diary.week.from)
+  const visibleDayKeys = new Set(Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(weekFrom)
+    day.setDate(weekFrom.getDate() + index)
+    return formatKyivDayKey(day)
+  }))
+
+  return diary.sessions
+    .filter((session) => visibleDayKeys.has(formatKyivDayKey(new Date(session.scheduledAt))))
+    .map((session) => ({
+      session,
+      presentation: getCoachSchedulePresentation(session, commerceBySessionId.get(session.id)),
+    }))
+    .filter((item): item is {
+      session: CoachWeeklyDiarySession
+      presentation: CoachAttentionPresentation
+    } => isCoachAttentionPresentation(item.presentation))
+    .sort((left, right) => new Date(left.session.scheduledAt).getTime() - new Date(right.session.scheduledAt).getTime())
+    .map(({ session, presentation }) => ({
+      sessionId: session.id,
+      scheduledAt: session.scheduledAt,
+      client: getSessionClientName(session, commerceBySessionId.get(session.id)),
+      label: presentation.label,
+    }))
+}
+
+function formatCoachAttentionMessage(items: ReadonlyArray<CoachAttentionItem>): string {
+  return [
+    bold(`ПОТРЕБУЄ УВАГИ · ${items.length}`),
+    ...items.slice(0, 3).map((item, index) => [
+      `${index + 1}. ${formatAttentionDate(item.scheduledAt)} ${formatKyivTime(item.scheduledAt)} · ${escapeTelegramHtml(item.client)}`,
+      escapeTelegramHtml(item.label),
+    ].join('\n')),
+  ].join('\n\n')
+}
+
+function buildCoachAttentionInlineMarkup(
+  calendarUrl: string,
+  items: ReadonlyArray<CoachAttentionItem>,
+) {
+  const calendar = calendarUrl.split('#')[0]
+  const targetUrl = (item: CoachAttentionItem) => {
+    const url = new URL(calendar)
+    url.searchParams.set('sessionId', item.sessionId)
+    url.searchParams.set('scheduledAt', item.scheduledAt)
+    return url.toString()
+  }
+  return {
+    reply_markup: {
+      inline_keyboard: [
+        ...items.slice(0, 3).map((item, index) => [Markup.button.webApp(
+          `ВІДКРИТИ ${index + 1} · ${formatAttentionDate(item.scheduledAt)} ${formatKyivTime(item.scheduledAt)}`,
+          targetUrl(item),
+        )]),
+        ...(items.length > 3 ? [[Markup.button.webApp('ВІДКРИТИ КАЛЕНДАР', calendar)]] : []),
+      ],
+    },
+  }
 }
 
 export function formatCoachWeeklyDiaryMessage(
@@ -328,26 +422,6 @@ export function formatCoachWeeklyDiaryMessage(
         ? `${time} · ${escapeTelegramHtml(label)}`
         : `${time} · ${escapeTelegramHtml(client)} · ${escapeTelegramHtml(label)}`
     }).join('\n')
-  const attentionSessions = sessions
-    .filter(({ presentation }) => presentation.kind === 'awaiting_payment' || presentation.kind === 'attention')
-    .slice(0, 2)
-  const attentionBlock = attentionSessions.length === 0
-    ? null
-    : [
-      bold('ПОТРЕБУЄ УВАГИ'),
-      attentionSessions.map(({ session, presentation }) => {
-        const client = getSessionClientName(session, commerceBySessionId.get(session.id))
-        const label = presentation.kind === 'awaiting_payment' || presentation.kind === 'attention'
-          ? presentation.label
-          : ''
-        return [
-          formatAttentionDate(session.scheduledAt),
-          formatKyivTime(session.scheduledAt),
-          client === '—' ? getSessionTitle(session) : client,
-          label,
-        ].map(escapeTelegramHtml).join(' · ')
-      }).join('\n'),
-    ].join('\n')
   return joinBlocks([
     [
       `Вітаю, ${escapeTelegramHtml(coachName)}! 👋`,
@@ -356,7 +430,6 @@ export function formatCoachWeeklyDiaryMessage(
     formatWeekRange(diary.week),
     `${visibleSessions.length} ${pluralizeSessionCount(visibleSessions.length)} · ${summary.paid} оплачені · ${summary.awaitingPayment} очікують оплати · ${summary.free} вільні для запису`,
     [bold('СЬОГОДНІ'), todayBlock].join('\n'),
-    attentionBlock,
   ])
 }
 
@@ -411,11 +484,6 @@ export async function showCoachMenu(
     lastSentAt &&
     now.getTime() - lastSentAt < COACH_WEEKLY_DIGEST_TTL_MS
   ) {
-    await replyWithTelegramMessage(
-      ctx,
-      'Розклад уже оновлено. Відкрий Zoom календар нижче.',
-      buildCoachMainMenuInlineMarkup(calendarUrl),
-    )
     return
   }
 
@@ -476,7 +544,15 @@ export async function showCoachMenu(
     bookableSlotSessionIds,
   )
 
+  const attentionItems = buildCoachAttentionItems(diary, commerceBySessionId)
   await replyWithTelegramMessage(ctx, text, buildCoachMainMenuInlineMarkup(calendarUrl))
+  if (attentionItems.length > 0) {
+    await replyWithTelegramMessage(
+      ctx,
+      formatCoachAttentionMessage(attentionItems),
+      buildCoachAttentionInlineMarkup(calendarUrl, attentionItems),
+    )
+  }
   if (options.suppressRepeatedWeeklyDigest) {
     coachWeeklyDigestSentAt.set(digestKey, now.getTime())
   }

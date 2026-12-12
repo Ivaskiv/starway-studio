@@ -8,6 +8,8 @@ import { requireBehavioralReadAccess } from '../../core/access/behavioralAccess.
 import {
   createWheelAssessment,
   generateWheelPDFHandler,
+  sendWheelPdfToTelegramHandler,
+  getWheelEligibilityHandler,
   getLatestWheelHandler,
   getWheelAnalyticsHandler,
   getWheelCooldownHandler,
@@ -22,13 +24,21 @@ router.use(authRequired)
  * Create wheel
  * POST /api/wheel
  */
-router.post('/', requireClientAccess, createWheelAssessment)
+router.post('/', requireClientAccess({ deferSubscriptionCheck: true }), createWheelAssessment)
 
 /**
  * Cooldown status
  * GET /api/wheel/cooldown
  */
-router.get('/cooldown', requireBehavioralReadAccess('wheel_cooldown'), getWheelCooldownHandler)
+const wheelEligibilityAccess = requireClientAccess({ deferSubscriptionCheck: true })
+const wheelCooldownAccess = requireBehavioralReadAccess('wheel_cooldown')
+router.get('/cooldown', (req, res, next) => {
+  if (req.query.eligibility === '1') return wheelEligibilityAccess(req, res, next)
+  return wheelCooldownAccess(req, res, next)
+}, (req, res) => {
+  if (req.query.eligibility === '1') return getWheelEligibilityHandler(req, res)
+  return getWheelCooldownHandler(req, res)
+})
 
 /**
  * Wheel history
@@ -59,5 +69,6 @@ router.post('/:id/telegram-reminder', requireClientAccess, sendWheelTelegramRemi
  * GET /api/wheel/:id/pdf
  */
 router.get('/:id/pdf', requireClientAccess, generateWheelPDFHandler)
+router.post('/:id/pdf/telegram', requireClientAccess, sendWheelPdfToTelegramHandler)
 
 export default router

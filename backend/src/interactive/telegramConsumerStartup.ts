@@ -1,3 +1,4 @@
+//backend/src/interactive/telegramConsumerStartup.ts
 import type { Telegraf } from 'telegraf'
 
 import { launchBot } from '../lib/telegram.js'
@@ -14,7 +15,7 @@ type ZoomRole = 'user' | 'coach'
 
 type PersistentZoomCalendarMenu = {
   type: 'web_app'
-  text: 'ZOOM КАЛЕНДАР'
+  text: 'КАЛЕНДАР' | 'ZOOM КАЛЕНДАР'
   web_app: { url: string }
 }
 
@@ -121,7 +122,7 @@ function buildPersistentZoomCalendarMenu(zoomRole: ZoomRole): PersistentZoomCale
 
   return {
     type: 'web_app' as const,
-    text: 'ZOOM КАЛЕНДАР',
+    text: zoomRole === 'user' ? 'КАЛЕНДАР' : 'ZOOM КАЛЕНДАР',
     web_app: {
       url: calendarUrl.toString(),
     },
@@ -274,6 +275,7 @@ async function configurePersistentZoomCalendarMenu(
   bot: Telegraf,
   zoomRole: ZoomRole,
   logger: StartupLogger,
+  options: { strictInDevelopment?: boolean } = {},
 ): Promise<void> {
   const expectedMenu = buildPersistentZoomCalendarMenu(zoomRole)
   try {
@@ -292,7 +294,7 @@ async function configurePersistentZoomCalendarMenu(
       url: expectedMenu.web_app.url,
     })
   } catch (error) {
-    if (isDevelopmentRuntime()) {
+    if (isDevelopmentRuntime() && !options.strictInDevelopment) {
       logger.warn('[TELEGRAM_ZOOM_MENU_CONFIGURATION_WARNING]', {
         role: zoomRole,
         environment: process.env.NODE_ENV,
@@ -361,6 +363,55 @@ async function refreshKnownUserZoomCalendarMenus(
   } catch (error) {
     logger.warn('[TELEGRAM_ZOOM_MENU_SCOPE_REFRESH_SKIPPED]', {
       role: 'user',
+      error: safeStartupErrorMessage(error),
+    })
+  }
+}
+
+async function refreshKnownCoachZoomCalendarMenus(
+  bot: Telegraf,
+  logger: StartupLogger,
+): Promise<void> {
+  try {
+    const staff = await prisma.user.findMany({
+      where: {
+        deletedAt: null,
+        role: { in: ['ADMIN', 'EXPERT', 'SUPERADMIN'] },
+        OR: [
+          { telegramChatId: { not: null } },
+          { telegramLinks: { some: { isActive: true, chatId: { not: null } } } },
+        ],
+      },
+      select: {
+        telegramChatId: true,
+        telegramLinks: {
+          where: { isActive: true, chatId: { not: null } },
+          select: { chatId: true },
+        },
+      },
+    })
+    const chatIds = new Set<string>()
+
+    for (const user of staff) {
+      for (const chatId of [
+        user.telegramChatId,
+        ...user.telegramLinks.map(link => link.chatId),
+      ]) {
+        if (chatId && Number.isFinite(Number(chatId))) {
+          chatIds.add(chatId)
+        }
+      }
+    }
+
+    for (const chatId of chatIds) {
+      await applyZoomMenuForChat(bot, chatId, logger, {
+        zoomRole: 'coach',
+        force: true,
+      })
+    }
+  } catch (error) {
+    logger.warn('[TELEGRAM_ZOOM_MENU_SCOPE_REFRESH_SKIPPED]', {
+      role: 'coach',
       error: safeStartupErrorMessage(error),
     })
   }
@@ -579,11 +630,24 @@ export async function startCoachTelegramConsumer({
    * Configure and verify the canonical bot-level menu before reporting
    * the Coach consumer as running.
    */
-  await configurePersistentZoomCalendarMenu(
-    coachBot,
-    'coach',
-    resolvedLogger,
-  )
+  let menuError: unknown
+
+  try {
+    await configurePersistentZoomCalendarMenu(
+      coachBot,
+      'coach',
+      resolvedLogger,
+      { strictInDevelopment: true },
+    )
+  } catch (error) {
+    menuError = error
+  }
+
+  await refreshKnownCoachZoomCalendarMenus(coachBot, resolvedLogger)
+
+  if (menuError !== undefined) {
+    throw menuError
+  }
 
   await launchBotFn(
     coachBot,

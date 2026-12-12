@@ -1,5 +1,6 @@
 import { BaseModal } from '@/features/modals/BaseModal'
 import type { ZoomCalendarSession } from '../../zoom.types'
+import { formatUkrDate, getSessionMeta, getUserZoomCommercePresentation } from '../../zoom.utils'
 
 export function QuestionModal({
   session,
@@ -18,6 +19,8 @@ export function QuestionModal({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  const presentation = getUserZoomCommercePresentation(session)
+
   return (
     <BaseModal
       isOpen
@@ -30,6 +33,13 @@ export function QuestionModal({
       <div className="shrink-0 border-b border-white/10 px-4 py-4">
         <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-white/35">Запис на Zoom</p>
         <h3 className="mt-2 text-lg font-semibold text-white">{session.topic || 'ФОКУС · Zoom-практика'}</h3>
+        <p className="mt-1 text-xs text-white/65" data-booking-session-time>
+          {formatUkrDate(session.scheduledAt)}{session.durationMinutes ? ` · ${session.durationMinutes} хв` : ''}
+        </p>
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] font-semibold">
+          <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-1 text-white/65">{getSessionMeta(session)}</span>
+          <span className={`rounded-full px-2 py-1 ${presentation.badgeClass}`} data-booking-session-eligibility>{presentation.label}</span>
+        </div>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4">

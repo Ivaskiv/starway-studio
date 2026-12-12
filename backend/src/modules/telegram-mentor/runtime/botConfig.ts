@@ -18,6 +18,8 @@ export type TelegramBotNames = {
   test: string
 }
 
+export type TelegramBotContext = 'USER' | 'COACH'
+
 export type TelegramDeliveryMode = 'polling' | 'webhook'
 export type LocalTelegramConsumerDisableReason =
   | 'missing_test_token'
@@ -164,8 +166,6 @@ export function assertTelegramBotIdentity(
   return normalizedExpected
 }
 
-export type TelegramBotContext = 'USER' | 'COACH'
-
 export type TelegramVerificationBot = {
   token: string
   botContext: TelegramBotContext
@@ -242,4 +242,25 @@ export function readCoachBotName(): string {
   }
 
   return normalizeEnv(process.env.TEST_COACH_BOT_NAME) || 'StarwayDNACoachTest_bot'
+}
+
+export function resolveTelegramRuntimeBotScope(role: TelegramBotContext): string {
+  const nodeEnv = normalizeEnv(process.env.NODE_ENV)
+  const appEnv = normalizeEnv(process.env.APP_ENV)
+  if (!nodeEnv && !appEnv) {
+    throw new Error('TELEGRAM_RUNTIME_SCOPE_ENV_MISSING')
+  }
+
+  const username = role === 'COACH'
+    ? isProductionRuntime()
+      ? normalizeEnv(process.env.COACH_BOT_NAME)
+      : normalizeEnv(process.env.TEST_COACH_BOT_NAME)
+    : isProductionRuntime()
+      ? normalizeEnv(process.env.TELEGRAM_BOT_USERNAME)
+      : normalizeEnv(process.env.TEST_TELEGRAM_BOT_USERNAME)
+  if (!username) {
+    throw new Error('TELEGRAM_RUNTIME_SCOPE_USERNAME_MISSING')
+  }
+
+  return `node=${nodeEnv};app=${appEnv};role=${role};username=${username.toLocaleLowerCase('en-US')}`
 }

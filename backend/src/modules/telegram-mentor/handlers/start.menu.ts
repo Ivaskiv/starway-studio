@@ -1,3 +1,5 @@
+import crypto from 'node:crypto'
+
 import { absystemContent } from '@/products/absystem/config/content.js'
 import { stankeyContent } from '@/products/stankey/config/stankey.content.js'
 import type { Context } from 'telegraf'
@@ -145,10 +147,300 @@ async function sendPolicyMenu(
     inline_keyboard: withDevTestPaymentButton([[buildPolicyButton(product)]]),
   })
 }
+export type StateMenuPresentation = {
+  text: string
+  replyMarkup: { inline_keyboard: TelegramInlineButton[][] }
+  parseMode?: 'HTML'
+  lifecycleState?: string
+}
+
+const START_NAVIGATION_LEASE_MS = 60_000
+
+type StartNavigationRecord = {
+  telegramStartNavigationChatId: string | null
+  telegramStartNavigationMessageId: number | null
+  telegramStartNavigationRevision: string | null
+}
+
+function actionIdentity(button: TelegramInlineButton): string {
+  if ('callback_data' in button) return `callback:${button.callback_data}`
+  if ('web_app' in button) return `web-app:${button.web_app.url}`
+  return `url:${button.url}`
+}
+
+function normalizeMenuLabel(text: string): string {
+  return text
+    .replace(/[▶\p{Extended_Pictographic}\uFE0F]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLocaleUpperCase('uk-UA')
+}
+
+function toSeparateMenuRows(rows: TelegramInlineButton[][]): TelegramInlineButton[][] {
+  const identities = new Set<string>()
+
+  return rows.flatMap((row) => row.flatMap((button) => {
+    const identity = actionIdentity(button)
+    if (identities.has(identity)) return []
+
+    identities.add(identity)
+    return [[{ ...button, text: normalizeMenuLabel(button.text) }]]
+  }))
+}
+
+function isEntitlementMenuState(lifecycleState: string | undefined): boolean {
+  return lifecycleState === 'TEST_DONE'
+    || lifecycleState === 'OFFER_SHOWN'
+    || lifecycleState === 'FOCUS_PAID'
+    || lifecycleState === 'ZOOM_MEMBER'
+    || lifecycleState === 'POST_ZOOM_1'
+    || lifecycleState === 'UPSELL'
+}
+
+async function resolveLifecycleMenuRows(
+  userId: string,
+  presentation: StateMenuPresentation,
+): Promise<TelegramInlineButton[][]> {
+  const baseRows = presentation.replyMarkup.inline_keyboard
+
+  if (!isEntitlementMenuState(presentation.lifecycleState)) {
+    return toSeparateMenuRows(baseRows)
+  }
+
+  const summary = await resolveTelegramProductSummary(userId).catch(() => null)
+  const entitledProducts = summary?.products.filter((product) => (
+    product.state === 'active'
+    || product.state === 'trial'
+    || product.state === 'onboarding-started'
+  )) ?? []
+
+  if (entitledProducts.length === 0) {
+    return toSeparateMenuRows(baseRows)
+  }
+
+  const hasFocusAccess = entitledProducts.some((product) => product.key === 'FOCUS')
+  const lifecycleRows = hasFocusAccess
+    ? baseRows.map((row) => row.filter((button) => (
+      !('callback_data' in button && button.callback_data === 'open_focus_payment')
+    )))
+    : baseRows
+
+  // Product summary is the canonical entitlement owner. It only exposes an
+  // action when its URL/callback is already available for the entitled room.
+  return toSeparateMenuRows([
+    ...entitledProducts.flatMap((product) => product.buttons),
+    ...lifecycleRows,
+  ])
+}
+
+async function resolveStateMenuPresentation(
+  userId: string,
+  presentation: StateMenuPresentation,
+): Promise<{ text: string; replyMarkup: { inline_keyboard: TelegramInlineButton[][] }; parseMode?: 'HTML' }> {
+  return {
+    text: presentation.text,
+    replyMarkup: { inline_keyboard: await resolveLifecycleMenuRows(userId, presentation) },
+    parseMode: presentation.parseMode,
+  }
+}
+
+function navigationRevision(input: {
+  text: string
+  replyMarkup: { inline_keyboard: TelegramInlineButton[][] }
+  parseMode?: 'HTML'
+}): string {
+  return crypto
+    .createHash('sha256')
+    .update(JSON.stringify(input))
+    .digest('hex')
+}
+
+function resolveNavigationChatId(ctx: Context): string | null {
+  const chatId = ctx.chat?.id ?? ctx.from?.id
+  return typeof chatId === 'number' || typeof chatId === 'string'
+    ? String(chatId)
+    : null
+}
+
+function telegramErrorText(error: unknown): string {
+  return error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase()
+}
+
+function isUneditableNavigationMessage(error: unknown): boolean {
+  const text = telegramErrorText(error)
+  return text.includes("message can't be edited")
+    || text.includes('message to edit not found')
+    || text.includes('message is too old')
+    || text.includes('message_id_invalid')
+}
+
+async function deactivateTrackedNavigation(
+  ctx: Context,
+  chatId: string,
+  messageId: number,
+): Promise<void> {
+  try {
+    await ctx.telegram.editMessageReplyMarkup(
+      chatId,
+      messageId,
+      undefined,
+      { inline_keyboard: [] },
+    )
+  } catch (error) {
+    if (telegramErrorText(error).includes('message is not modified')) return
+
+    if (isUneditableNavigationMessage(error)) {
+      console.warn('[START_NAVIGATION_PREVIOUS_KEYBOARD_UNAVAILABLE]', {
+        chatId,
+        messageId,
+      })
+      return
+    }
+
+    throw error
+  }
+}
+
+async function reserveStartNavigation(
+  userId: string,
+): Promise<{ leaseId: string; record: StartNavigationRecord } | null> {
+  const leaseId = crypto.randomUUID()
+  const now = new Date()
+  const leaseUntil = new Date(now.getTime() + START_NAVIGATION_LEASE_MS)
+  const claimed = await prisma.user.updateMany({
+    where: {
+      id: userId,
+      OR: [
+        { telegramStartNavigationLeaseUntil: null },
+        { telegramStartNavigationLeaseUntil: { lt: now } },
+      ],
+    },
+    data: {
+      telegramStartNavigationLeaseId: leaseId,
+      telegramStartNavigationLeaseUntil: leaseUntil,
+    },
+  })
+
+  if (claimed.count !== 1) return null
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      telegramStartNavigationChatId: true,
+      telegramStartNavigationMessageId: true,
+      telegramStartNavigationRevision: true,
+    },
+  })
+
+  if (!user) {
+    await releaseStartNavigation(userId, leaseId)
+    return null
+  }
+
+  return { leaseId, record: user }
+}
+
+async function releaseStartNavigation(userId: string, leaseId: string): Promise<void> {
+  await prisma.user.updateMany({
+    where: { id: userId, telegramStartNavigationLeaseId: leaseId },
+    data: {
+      telegramStartNavigationLeaseId: null,
+      telegramStartNavigationLeaseUntil: null,
+    },
+  })
+}
+
+async function persistStartNavigation(input: {
+  userId: string
+  leaseId: string
+  chatId: string
+  messageId: number
+  revision: string
+}): Promise<void> {
+  const updated = await prisma.user.updateMany({
+    where: { id: input.userId, telegramStartNavigationLeaseId: input.leaseId },
+    data: {
+      telegramStartNavigationChatId: input.chatId,
+      telegramStartNavigationMessageId: input.messageId,
+      telegramStartNavigationRevision: input.revision,
+      telegramStartNavigationLeaseId: null,
+      telegramStartNavigationLeaseUntil: null,
+    },
+  })
+
+  if (updated.count !== 1) {
+    throw new Error('START_NAVIGATION_LEASE_LOST')
+  }
+}
+
+async function deliverStartNavigation(
+  ctx: Context,
+  userId: string,
+  presentation: StateMenuPresentation,
+): Promise<void> {
+  const resolved = await resolveStateMenuPresentation(userId, presentation)
+  const chatId = resolveNavigationChatId(ctx)
+
+  if (!chatId) {
+    await planMessage(ctx, 'ctx.reply', 'start_home_screen', resolved.text, resolved.replyMarkup, resolved.parseMode)
+    return
+  }
+
+  const reservation = await reserveStartNavigation(userId)
+  if (!reservation) {
+    console.info('[START_NAVIGATION_SYNC_IN_PROGRESS]', { userId, chatId })
+    return
+  }
+
+  const revision = navigationRevision(resolved)
+  const { leaseId, record } = reservation
+
+  try {
+    const trackedMessageId = record.telegramStartNavigationMessageId
+    const canEditTrackedMessage = record.telegramStartNavigationChatId === chatId
+      && typeof trackedMessageId === 'number'
+
+    if (canEditTrackedMessage && trackedMessageId !== null) {
+      await deactivateTrackedNavigation(ctx, chatId, trackedMessageId)
+    }
+
+    const sent = await planMessage(
+      ctx,
+      'ctx.reply',
+      'start_home_screen',
+      resolved.text,
+      resolved.replyMarkup,
+      resolved.parseMode,
+    ) as { message_id?: unknown } | undefined
+    const messageId = typeof sent?.message_id === 'number' ? sent.message_id : null
+
+    if (messageId === null) {
+      throw new Error('START_NAVIGATION_MESSAGE_ID_MISSING')
+    }
+
+    await persistStartNavigation({ userId, leaseId, chatId, messageId, revision })
+  } catch (error) {
+    await releaseStartNavigation(userId, leaseId).catch(() => undefined)
+    throw error
+  }
+}
+
 export async function sendStateMenu(
   ctx: Context,
-  userId: string
+  userId: string,
+  presentation?: StateMenuPresentation,
 ): Promise<void> {
+  /*
+   * /start owns lifecycle resolution and informational copy. Keep the
+   * Telegram navigation delivery itself here so it has the same presentation
+   * owner as callback and lifecycle transitions. This branch is deliberately
+   * read-only: it must not resolve a decision or create a business effect.
+  */
+  if (presentation) {
+    await deliverStartNavigation(ctx, userId, presentation)
+    return
+  }
+
   const { decision } = await resolveDecision(userId, 'menu_open')
   const firstName = ctx.from?.first_name ?? ''
   const relationship = await resolveRelationshipMemory(userId).catch(() => null)

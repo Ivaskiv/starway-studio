@@ -76,6 +76,16 @@ export type DailyCoachBriefingData = {
   blockedOfferUsers: number
   blockedCheckoutUsers: number
   productRevenue: ProductRevenueAggregate[]
+  rescheduledSessions: RescheduledSessionRow[]
+  rescheduledSessionsCount: number
+}
+
+export type RescheduledSessionRow = {
+  id: string
+  scheduledAt: Date
+  previousScheduledAt: Date | null
+  displayName: string
+  topic: string
 }
 
 export type WeeklyPlannerSnapshot = {
@@ -161,12 +171,68 @@ function getPaidUsersByProduct(rows: Array<{ code: string; users: number }>, pro
   return rows.find((row) => row.code.trim().toLowerCase() === normalized)?.users ?? 0
 }
 
+function kyivDateParts(value: Date): { year: number; month: number; day: number; hour: number; minute: number; second: number } {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Kyiv',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).formatToParts(value)
+  const read = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((part) => part.type === type)?.value ?? 0)
+  return {
+    year: read('year'), month: read('month'), day: read('day'),
+    hour: read('hour'), minute: read('minute'), second: read('second'),
+  }
+}
+
+function kyivLocalMidnightToUtc(input: { year: number; month: number; day: number }): Date {
+  const localMidnight = Date.UTC(input.year, input.month - 1, input.day)
+  let candidate = new Date(localMidnight)
+  for (let iteration = 0; iteration < 2; iteration += 1) {
+    const actual = kyivDateParts(candidate)
+    const actualAsUtc = Date.UTC(actual.year, actual.month - 1, actual.day, actual.hour, actual.minute, actual.second)
+    candidate = new Date(localMidnight - (actualAsUtc - candidate.getTime()))
+  }
+  return candidate
+}
+
+function getKyivDayBounds(now: Date): { start: Date; end: Date } {
+  const today = kyivDateParts(now)
+  const tomorrow = new Date(Date.UTC(today.year, today.month - 1, today.day + 1))
+  return {
+    start: kyivLocalMidnightToUtc(today),
+    end: kyivLocalMidnightToUtc({
+      year: tomorrow.getUTCFullYear(), month: tomorrow.getUTCMonth() + 1, day: tomorrow.getUTCDate(),
+    }),
+  }
+}
+
+function parseCommittedReschedule(payload: unknown): { sessionId: string; oldScheduledAt: Date; newScheduledAt: Date } | null {
+  if (!payload || Array.isArray(payload) || typeof payload !== 'object') return null
+  const value = payload as Record<string, unknown>
+  if (typeof value.sessionId !== 'string' || typeof value.oldScheduledAt !== 'string' || typeof value.newScheduledAt !== 'string') return null
+  const oldScheduledAt = new Date(value.oldScheduledAt)
+  const newScheduledAt = new Date(value.newScheduledAt)
+  if (!Number.isFinite(oldScheduledAt.getTime()) || !Number.isFinite(newScheduledAt.getTime())) return null
+  return { sessionId: value.sessionId, oldScheduledAt, newScheduledAt }
+}
+
+function displayNameForRescheduledSession(session: {
+  type: string
+  attendees: Array<{ user: { firstName: string | null; lastName: string | null; email: string | null } }>
+  commerceRequests: Array<{ requester: { firstName: string | null; lastName: string | null; email: string | null } }>
+}): string {
+  if (session.type === 'GROUP') return `Групова практика (${session.attendees.length} учасники)`
+  const user = session.commerceRequests[0]?.requester ?? session.attendees[0]?.user
+  return [user?.firstName, user?.lastName].filter(Boolean).join(' ').trim() || user?.email || 'Користувач'
+}
+
 export async function loadDailyCoachBriefingData(now = new Date()): Promise<DailyCoachBriefingData> {
   const since = new Date(now.getTime() - 24 * 60 * 60 * 1000)
   const monthStart = startOfKyivMonth(now)
   const monthEnd = endOfKyivDay(now)
+  const today = getKyivDayBounds(now)
 
-  const [dailyRevenueSnapshot, monthRevenueSnapshot, leads, testsStarted, testsCompletedRows, focusOfferShown, checkoutOpenedRows, activeSubscriptions, completedSubscriptions, newUsers, activeUsers, inactiveUsers, gone7dUsers, reactivationUsers] = await Promise.all([
+  const [dailyRevenueSnapshot, monthRevenueSnapshot, leads, testsStarted, testsCompletedRows, focusOfferShown, checkoutOpenedRows, activeSubscriptions, completedSubscriptions, newUsers, activeUsers, inactiveUsers, gone7dUsers, reactivationUsers, committedRescheduleEvents, todaySessions] = await Promise.all([
     getCanonicalRevenueMetrics({ start: since, end: now }),
     getCanonicalRevenueMetrics({ start: monthStart, end: monthEnd }),
     prisma.funnelLead.count({ where: { createdAt: { gte: since, lte: now } } }),
@@ -221,7 +287,53 @@ export async function loadDailyCoachBriefingData(now = new Date()): Promise<Dail
         },
       },
     }),
+    prisma.event.findMany({
+      where: { type: 'ZOOM_GROUP_PRACTICE_RESCHEDULED', state: 'COMPLETED' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { id: true, createdAt: true, payload: true },
+    }),
+    prisma.zoomSession.findMany({
+      where: {
+        scheduledAt: { gte: today.start, lt: today.end },
+        status: { not: 'CANCELLED' },
+      },
+      orderBy: [{ scheduledAt: 'asc' }, { id: 'asc' }],
+      select: {
+        id: true,
+        scheduledAt: true,
+        topic: true,
+        type: true,
+        status: true,
+        attendees: {
+          select: { user: { select: { firstName: true, lastName: true, email: true } } },
+        },
+        commerceRequests: {
+          select: { requester: { select: { firstName: true, lastName: true, email: true } } },
+        },
+      },
+    }),
   ])
+
+  const latestCommittedRescheduleBySessionId = new Map<string, { oldScheduledAt: Date; newScheduledAt: Date }>()
+  for (const event of committedRescheduleEvents) {
+    const reschedule = parseCommittedReschedule(event.payload)
+    if (!reschedule || latestCommittedRescheduleBySessionId.has(reschedule.sessionId)) continue
+    latestCommittedRescheduleBySessionId.set(reschedule.sessionId, reschedule)
+  }
+  const rescheduledSessions = todaySessions
+    .filter((session) => session.status !== 'CANCELLED' && session.scheduledAt >= today.start && session.scheduledAt < today.end)
+    .flatMap((session) => {
+      const reschedule = latestCommittedRescheduleBySessionId.get(session.id)
+      if (!reschedule || reschedule.newScheduledAt.getTime() !== session.scheduledAt.getTime()) return []
+      return [{
+        id: session.id,
+        scheduledAt: session.scheduledAt,
+        previousScheduledAt: reschedule.oldScheduledAt,
+        displayName: displayNameForRescheduledSession(session),
+        topic: session.topic,
+      }]
+    })
+    .sort((left, right) => left.scheduledAt.getTime() - right.scheduledAt.getTime() || left.id.localeCompare(right.id))
 
   const checkoutOpenedUsers = new Set(checkoutOpenedRows.map((row) => row.userId)).size
   const focusPaidUsers = getPaidUsersByProduct(dailyRevenueSnapshot.paidUsersByProduct, 'focus')
@@ -275,6 +387,8 @@ export async function loadDailyCoachBriefingData(now = new Date()): Promise<Dail
     blockedOfferUsers,
     blockedCheckoutUsers,
     productRevenue: monthRevenueSnapshot.revenueByProduct,
+    rescheduledSessions,
+    rescheduledSessionsCount: rescheduledSessions.length,
   }
 }
 

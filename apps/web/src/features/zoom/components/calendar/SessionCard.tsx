@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useActivateFocusSimulationMutation, useGetFocusSimulationQuery } from '@/features/auth/services/accessApi'
 import { openExternalPaymentUrl } from '@/features/subscription/utils/openExternalPaymentUrl'
 
 import {
@@ -66,7 +67,7 @@ export function buildZoomCompletionPayload({
   }
 
   const parsedCount = Number(attendeeCount)
-  if (Number.isFinite(parsedCount) && parsedCount >= 0) {
+  if (attendeeCount.trim() && Number.isFinite(parsedCount) && parsedCount >= 0) {
     const normalizedCount = Math.floor(parsedCount)
     payload.attendeeCount = maxAttendeeCount !== undefined
       ? Math.min(normalizedCount, maxAttendeeCount)
@@ -106,6 +107,7 @@ export function SessionCard({
   onRestrictedGroupAction,
   onAddToCalendar,
   initialCompletionOpen = false,
+  initialCompletionDraft = false,
 }: {
   session: ZoomCalendarSession;
   mode: ZoomCalendarMode;
@@ -121,8 +123,11 @@ export function SessionCard({
   onRestrictedGroupAction?: () => void;
   onAddToCalendar: (session: ZoomCalendarSession) => void;
   initialCompletionOpen?: boolean;
+  initialCompletionDraft?: boolean;
 }) {
   const linkActive = isZoomLinkActive(session.scheduledAt) && !!session.zoomLink;
+  const { data: focusSimulation } = useGetFocusSimulationQuery(undefined, { skip: mode !== 'user' || !isGroupPracticeSession(session) || hasFocusAccess !== false });
+  const [activateFocusSimulation, { isLoading: activatingSimulation, isError: simulationFailed }] = useActivateFocusSimulationMutation();
   const [bookSlot, { isLoading: booking }] = useBookSlotMutation();
   const [unbookSlot, { isLoading: unbooking }] = useUnbookSlotMutation();
   const [bookPrivateSlot, { isLoading: bookingPrivate }] = useBookPrivateSlotMutation();
@@ -133,9 +138,12 @@ export function SessionCard({
   const [loadCompletionDraft, { isFetching: loadingCompletionDraft }] = useLazyGetZoomCompletionDraftQuery();
   const [saveSelfReportedAttendance, { isLoading: savingSelfReportedAttendance }] = useSaveSelfReportedAttendanceMutation();
   const initialActualIds = session.attendees?.filter((attendee) => attendee.attended).map((attendee) => attendee.userId) ?? [];
+  const autoDraftSession = useRef<string | null>(null);
   const [completionOpen, setCompletionOpen] = useState(initialCompletionOpen);
   const [actualParticipantUserIds, setActualParticipantUserIds] = useState<string[]>(initialActualIds);
-  const [attendeeCount, setAttendeeCount] = useState(String(session.actualAttendeeCount ?? initialActualIds.length));
+  const [attendeeCount, setAttendeeCount] = useState(session.actualAttendeeCount != null
+    ? String(session.actualAttendeeCount)
+    : initialActualIds.length > 0 ? String(initialActualIds.length) : '');
   const [outcomeTopic, setOutcomeTopic] = useState(session.outcomeTopic ?? '');
   const [summary, setSummary] = useState(session.summary ?? '');
   const [recordingRef, setRecordingRef] = useState(session.recordingUrl ?? '');
@@ -205,7 +213,7 @@ export function SessionCard({
     && !isCompletedUserGroupPractice
     && session.status === 'COMPLETED'
     && (session.actualAttendeeCount !== undefined || Boolean(session.summary) || Boolean(session.outcomeTopic) || Boolean(session.recordingUrl));
-  const canLoadCompletionDraft = Boolean(session.recordingAvailable || session.recordingUrl || session.audioFileId);
+  const canLoadCompletionDraft = isGroupPractice || Boolean(session.recordingAvailable || session.recordingUrl || session.audioFileId);
   const commercePresentation = getUserZoomCommercePresentation(session);
   const paymentBadgeLabel = isIndividualSlot
     ? null
@@ -329,6 +337,12 @@ export function SessionCard({
       setCompletionDraftMessage('Не вдалося обробити запис');
     }
   };
+
+  useEffect(() => {
+    if (!initialCompletionDraft || !canComplete || !canLoadCompletionDraft || autoDraftSession.current === session.id) return;
+    autoDraftSession.current = session.id;
+    void handleLoadCompletionDraft();
+  }, [initialCompletionDraft, canComplete, canLoadCompletionDraft, session.id]);
 
   const handleComplete = async () => {
     const payload = buildZoomCompletionPayload({
@@ -811,6 +825,7 @@ export function SessionCard({
                 )}
               </div>
             ) : (
+              <div className="flex flex-wrap gap-2">
               <button
                 onClick={() => {
                   if (hasFocusAccess === false) {
@@ -826,6 +841,13 @@ export function SessionCard({
                   ? 'АКТИВУВАТИ ДОСТУП'
                   : booking ? 'Додаємо...' : 'ЗАПИСАТИСЯ НА ПРАКТИКУ'}
               </button>
+              {hasFocusAccess === false && focusSimulation?.available && (
+                <button type="button" disabled={activatingSimulation} onClick={() => void activateFocusSimulation({ sessionId: session.id })} className="rounded-xl border border-sky-300/40 px-3 py-2 text-[12px] text-sky-100 disabled:opacity-50">
+                  {activatingSimulation ? 'АКТИВАЦІЯ…' : 'ТЕСТОВА ОПЛАТА · 1 ГРН'}
+                </button>
+              )}
+              {simulationFailed && <p role="alert" className="text-xs text-rose-300">Не вдалося виконати тестову активацію. Спробуйте ще раз.</p>}
+              </div>
             )
           )}
 
@@ -960,6 +982,7 @@ export function SessionCard({
                 </div>
                 <label className="grid gap-1 text-[12px] text-white/60">
                   Фактично були присутні
+                  {!attendeeCount.trim() && <span>НЕ ПІДТВЕРДЖЕНО</span>}
                   <input
                     type="number"
                     min="0"

@@ -174,7 +174,7 @@ describe('registerCoachBotHandlers /start', () => {
     ])
   })
 
-  it('suppresses an identical weekly digest within ten minutes while preserving the calendar keyboard', async () => {
+  it('suppresses an identical weekly digest within ten minutes without duplicating the dashboard keyboard', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-09-08T12:00:00.000Z'))
     const { registerCoachBotHandlers } = await import(
@@ -188,18 +188,16 @@ describe('registerCoachBotHandlers /start', () => {
     await startHandler(ctx)
     await startHandler(ctx)
 
-    expect(ctx.reply).toHaveBeenCalledTimes(4)
+    expect(ctx.reply).toHaveBeenCalledTimes(3)
     expect(ctx.reply.mock.calls[1]?.[0]).toContain('ТВІЙ РОЗКЛАД НА ЦЕЙ ТИЖДЕНЬ')
-    expect(ctx.reply.mock.calls[3]?.[0]).toBe('Розклад уже оновлено. Відкрий Zoom календар нижче.')
-    expect(ctx.reply.mock.calls[3]?.[1].reply_markup.inline_keyboard[0]).toEqual([
-      expect.objectContaining({ text: 'ZOOM КАЛЕНДАР' }),
-    ])
+    expect(ctx.reply.mock.calls[2]?.[0]).toBe('\u2060')
+    expect(JSON.stringify(ctx.reply.mock.calls)).not.toContain('Розклад уже оновлено')
     expect(vi.mocked(getCoachWeeklyDiary)).toHaveBeenCalledTimes(1)
 
     await vi.advanceTimersByTimeAsync(10 * 60 * 1000 + 1)
     await startHandler(ctx)
 
-    expect(ctx.reply.mock.calls[5]?.[0]).toContain('ТВІЙ РОЗКЛАД НА ЦЕЙ ТИЖДЕНЬ')
+    expect(ctx.reply.mock.calls[4]?.[0]).toContain('ТВІЙ РОЗКЛАД НА ЦЕЙ ТИЖДЕНЬ')
     expect(vi.mocked(getCoachWeeklyDiary)).toHaveBeenCalledTimes(2)
     expect(prisma.user.create).not.toHaveBeenCalled()
     expect(prisma.user.update).not.toHaveBeenCalled()

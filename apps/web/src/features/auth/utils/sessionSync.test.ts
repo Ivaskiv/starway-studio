@@ -89,6 +89,24 @@ describe('syncAuthSession miniapp ownership', () => {
     return vi.mocked(fetch).mock.calls.filter(([input]) => String(input) !== '/api/debug/client-trace')
   }
 
+  it.each([false, true])('handles rejected Telegram data with refresh success=%s', async (refreshSucceeds) => {
+    getTokenMock.mockReturnValue(null)
+    getRefreshTokenMock.mockReturnValue('refresh-fixture')
+    vi.mocked(fetch).mockImplementation((input) => {
+      if (String(input) === '/api/debug/client-trace') return Promise.resolve(new Response(null, { status: 204 }))
+      if (String(input).endsWith('/auth/telegram')) return Promise.resolve(new Response(null, { status: 401 }))
+      if (String(input).endsWith('/auth/refresh')) return Promise.resolve(refreshSucceeds
+        ? jsonResponse({ user: { id: 'user', role: 'USER' }, accessToken: 'access-fixture', refreshToken: 'rotated-fixture' })
+        : new Response(null, { status: 401 }))
+      throw new Error('Unexpected auth request')
+    })
+
+    expect(await syncAuthSession({ dispatch, theme })).toBe(refreshSucceeds)
+    expect(setCredentialsMock).toHaveBeenCalledTimes(refreshSucceeds ? 1 : 0)
+    expect(clearAuthMock).toHaveBeenCalledTimes(refreshSucceeds ? 0 : 1)
+    expect(authRequests()).toHaveLength(2)
+  })
+
   it('restores a NO_ACCESS Telegram user before stale web token restore', async () => {
     const telegramAuthResponse = jsonResponse({
           user: {

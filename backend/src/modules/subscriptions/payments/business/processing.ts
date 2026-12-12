@@ -213,6 +213,46 @@ export async function processEcosystemPayment(
   const isTrialZoom = productId === 'trial_zoom'
   const paymentState = await withLockedUserPaymentScope(db, userId, async (tx) => {
     const now = new Date()
+    if (productId === 'absystem_ai' && planId === '1month_upgrade') {
+      const reference = input.orderReference ?? input.payRef
+      const checkout = reference ? await tx.checkoutSession.findFirst({
+        where: { userId, orderReference: reference, productCode: 'absystem_ai' },
+        select: { payload: true },
+      }) : null
+      const payload = checkout?.payload
+      const operation = payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? payload.operation : undefined
+      if (operation !== 'FOCUS_TO_AI_UPGRADE' && operation !== 'AI_RENEWAL') {
+        throw new Error('AMBIGUOUS_AI_PAYMENT_OPERATION')
+      }
+      if (operation === 'FOCUS_TO_AI_UPGRADE') {
+        const focus = await tx.productSubscription.findFirst({
+          where: { userId, product: { code: { equals: 'focus', mode: 'insensitive' } },
+            status: { in: ['active', 'paid'] }, expiresAt: { gt: now } },
+          select: { id: true },
+        })
+        const paidFocus = await tx.paymentLog.findFirst({
+          where: { userId, status: 'SUCCESS', processedAt: { not: null },
+            OR: [{ orderReference: { startsWith: 'focus_' } }, { metadata: { path: ['productId'], equals: 'focus' } }] },
+          select: { id: true },
+        })
+        // Existing upgrade and renewal history is ambiguous. Only confirmed
+        // Focus payments are safe evidence that no prior AI credit was used.
+        const priorPayments = await tx.paymentLog.findMany({
+          where: { userId, status: 'SUCCESS' },
+          select: { orderReference: true, metadata: true },
+        })
+        const uncertainHistory = priorPayments.some((payment) => {
+          const metadata = payment.metadata
+          const product = metadata && typeof metadata === 'object' && !Array.isArray(metadata)
+            ? metadata.productId : undefined
+          return product !== 'focus' && !(product == null && payment.orderReference?.startsWith('focus_'))
+        })
+        if (!focus || !paidFocus || uncertainHistory || !reference) throw new Error('FOCUS_AI_UPGRADE_INELIGIBLE')
+        const inserted = await tx.$executeRaw`INSERT INTO "FocusAiUpgradeCredit" ("userId", "orderReference") VALUES (${userId}, ${reference}) ON CONFLICT DO NOTHING`
+        if (inserted !== 1) throw new Error('FOCUS_AI_UPGRADE_ALREADY_CONSUMED')
+      }
+    }
     const currentProductSubscription = await tx.productSubscription.findFirst({
       where: {
         userId,
@@ -250,6 +290,8 @@ export async function processEcosystemPayment(
 
     const focusCarryOverMs =
       productId === 'absystem_ai' &&
+      planId !== '1month_upgrade' &&
+      planId !== '1month' &&
       focusSubscription?.expiresAt &&
       focusSubscription.expiresAt > now
         ? focusSubscription.expiresAt.getTime() - now.getTime()

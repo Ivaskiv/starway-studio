@@ -9,8 +9,10 @@ const sessionUpdate = vi.fn()
 const expertFindUnique = vi.fn()
 const requestFindMany = vi.fn()
 const overrideFindUnique = vi.fn()
-const eventCreate = vi.fn()
+const eventFindUnique = vi.fn()
+const eventUpsert = vi.fn()
 const rescheduleGroupPracticeNotifications = vi.fn()
+const events = new Map<string, { state: string; payload: Record<string, unknown> }>()
 
 vi.mock('../../../../src/db/client.js', () => ({
   prisma: {
@@ -80,6 +82,28 @@ const bookedGroupPractice = {
   ],
 }
 
+const paidIndividualBooking = {
+  ...freeSession,
+  id: 'individual-paid-1',
+  requests: {
+    type: 'individual',
+    durationMinutes: 60,
+    zoomLink: 'https://zoom.example/individual',
+  },
+  attendees: [{
+    id: 'attendee-1',
+    userId: 'user-1',
+    attended: false,
+    question: 'Моє питання',
+  }],
+  commerceRequests: [{
+    id: 'request-1',
+    status: 'PAID',
+    checkoutOrderReference: 'zoom_commerce_individual_request-1',
+    paymentStatus: 'PAID',
+  }],
+}
+
 describe('rescheduleCoachManagedSession', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -88,7 +112,15 @@ describe('rescheduleCoachManagedSession', () => {
     sessionFindUnique.mockResolvedValue(freeSession)
     sessionFindMany.mockResolvedValue([])
     requestFindMany.mockResolvedValue([])
-    eventCreate.mockResolvedValue({ id: 'zoom-group-practice-rescheduled:event' })
+    events.clear()
+    eventFindUnique.mockImplementation(async ({ where }: { where: { id: string } }) => events.get(where.id) ?? null)
+    eventUpsert.mockImplementation(async ({ where, create }: { where: { id: string }; create: { state: string; payload: Record<string, unknown> } }) => {
+      const existing = events.get(where.id)
+      if (existing) return existing
+      const event = { state: create.state, payload: create.payload }
+      events.set(where.id, event)
+      return event
+    })
     rescheduleGroupPracticeNotifications.mockResolvedValue(undefined)
     sessionUpdate.mockImplementation(async ({ data }: { data: { scheduledAt: Date } }) => ({
       ...freeSession,
@@ -105,7 +137,10 @@ describe('rescheduleCoachManagedSession', () => {
       },
       zoomCommerceRequest: { findMany: (...args: unknown[]) => requestFindMany(...args) },
       zoomAvailabilityOverride: { findUnique: (...args: unknown[]) => overrideFindUnique(...args) },
-      event: { create: (...args: unknown[]) => eventCreate(...args) },
+      event: {
+        findUnique: (...args: unknown[]) => eventFindUnique(...args),
+        upsert: (...args: unknown[]) => eventUpsert(...args),
+      },
     }))
   })
 
@@ -114,6 +149,7 @@ describe('rescheduleCoachManagedSession', () => {
       sessionId: freeSession.id,
       expertId: freeSession.expertId,
       scheduledAt: targetScheduledAt,
+      occurrenceId: 'free-slot-occurrence',
     })).resolves.toMatchObject({
       idempotent: false,
       session: { id: freeSession.id, scheduledAt: targetScheduledAt },
@@ -122,8 +158,99 @@ describe('rescheduleCoachManagedSession', () => {
     expect(lock).toHaveBeenCalled()
     expect(sessionUpdate).toHaveBeenCalledWith({
       where: { id: freeSession.id },
-      data: { scheduledAt: targetScheduledAt },
+      data: expect.objectContaining({ scheduledAt: targetScheduledAt }),
     })
+    expect(rescheduleGroupPracticeNotifications).not.toHaveBeenCalled()
+    expect(eventUpsert).toHaveBeenCalledWith(expect.objectContaining({
+      create: expect.objectContaining({
+        id: 'zoom-group-practice-rescheduled:free-slot-occurrence',
+        payload: expect.objectContaining({ occurrenceId: 'free-slot-occurrence' }),
+      }),
+    }))
+    expect(sessionUpdate.mock.calls[0][0].data.requests).toMatchObject({
+      rescheduleHistory: [expect.objectContaining({ occurrenceId: 'free-slot-occurrence' })],
+    })
+  })
+
+  it('moves a booked PAID Individual in place without changing its attendee, question, Zoom details, or commerce payment', async () => {
+    sessionFindUnique.mockResolvedValue(paidIndividualBooking)
+    sessionUpdate.mockImplementation(async ({ data }: { data: { scheduledAt: Date } }) => ({
+      ...paidIndividualBooking,
+      scheduledAt: data.scheduledAt,
+    }))
+
+    await expect(rescheduleCoachManagedSession({
+      sessionId: paidIndividualBooking.id,
+      expertId: paidIndividualBooking.expertId,
+      scheduledAt: targetScheduledAt,
+    })).resolves.toMatchObject({
+      idempotent: false,
+      session: {
+        id: paidIndividualBooking.id,
+        status: 'SCHEDULED',
+        scheduledAt: targetScheduledAt,
+        requests: expect.objectContaining({
+          zoomLink: 'https://zoom.example/individual',
+          durationMinutes: 60,
+        }),
+      },
+    })
+
+    expect(sessionUpdate).toHaveBeenCalledWith({
+      where: { id: paidIndividualBooking.id },
+      data: expect.objectContaining({ scheduledAt: targetScheduledAt }),
+    })
+    expect(paidIndividualBooking.attendees).toEqual([expect.objectContaining({
+      id: 'attendee-1', userId: 'user-1', question: 'Моє питання', attended: false,
+    })])
+    expect(paidIndividualBooking.commerceRequests).toEqual([expect.objectContaining({
+      id: 'request-1',
+      checkoutOrderReference: 'zoom_commerce_individual_request-1',
+      paymentStatus: 'PAID',
+    })])
+    expect(rescheduleGroupPracticeNotifications).toHaveBeenCalledWith(expect.objectContaining({
+      attendeeUserIds: ['user-1'],
+      occurrenceId: expect.any(String),
+      session: expect.objectContaining({ id: paidIndividualBooking.id, scheduledAt: targetScheduledAt }),
+    }))
+    expect(eventUpsert).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps an active pending-payment Individual immutable because its lifecycle is not SCHEDULED', async () => {
+    sessionFindUnique.mockResolvedValue({
+      ...paidIndividualBooking,
+      commerceRequests: [{
+        id: 'request-pending',
+        status: 'APPROVED_PENDING_PAYMENT',
+        checkoutOrderReference: 'zoom_commerce_individual_request-pending',
+        paymentDeadline: new Date('2030-09-16T15:00:00.000Z'),
+      }],
+    })
+
+    await expect(rescheduleCoachManagedSession({
+      sessionId: paidIndividualBooking.id,
+      expertId: paidIndividualBooking.expertId,
+      scheduledAt: targetScheduledAt,
+    })).rejects.toThrow('RESCHEDULE_COMMERCE_LOCKED')
+
+    expect(sessionUpdate).not.toHaveBeenCalled()
+    expect(eventUpsert).not.toHaveBeenCalled()
+  })
+
+  it.each(['REJECTED', 'EXPIRED', 'CANCELLED'])('rejects a terminal %s Individual without side effects', async (status) => {
+    sessionFindUnique.mockResolvedValue({
+      ...paidIndividualBooking,
+      commerceRequests: [{ id: `request-${status}`, status }],
+    })
+
+    await expect(rescheduleCoachManagedSession({
+      sessionId: paidIndividualBooking.id,
+      expertId: paidIndividualBooking.expertId,
+      scheduledAt: targetScheduledAt,
+    })).rejects.toThrow('RESCHEDULE_COMMERCE_LOCKED')
+
+    expect(sessionUpdate).not.toHaveBeenCalled()
+    expect(eventUpsert).not.toHaveBeenCalled()
   })
 
   it('moves a future Group Practice in place without losing its attendee records', async () => {
@@ -155,8 +282,8 @@ describe('rescheduleCoachManagedSession', () => {
       where: { id: bookedGroupPractice.id },
       data: expect.objectContaining({ scheduledAt: targetScheduledAt }),
     }))
-    expect(eventCreate).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({
+    expect(eventUpsert).toHaveBeenCalledWith(expect.objectContaining({
+      create: expect.objectContaining({
         type: 'ZOOM_GROUP_PRACTICE_RESCHEDULED',
         payload: expect.objectContaining({
           sessionId: bookedGroupPractice.id,
@@ -171,11 +298,120 @@ describe('rescheduleCoachManagedSession', () => {
     }))
   })
 
+  it('gives each Group Practice reschedule occurrence its own Event identity across A → B → A → B', async () => {
+    let current = { ...bookedGroupPractice, requests: { ...bookedGroupPractice.requests } }
+    sessionFindUnique.mockImplementation(async () => current)
+    sessionUpdate.mockImplementation(async ({ data }: { data: { scheduledAt: Date; requests: unknown } }) => {
+      current = { ...current, scheduledAt: data.scheduledAt, requests: data.requests }
+      return current
+    })
+
+    await rescheduleCoachManagedSession({
+      sessionId: current.id, expertId: current.expertId, scheduledAt: targetScheduledAt, occurrenceId: 'occurrence-1',
+    })
+    await rescheduleCoachManagedSession({
+      sessionId: current.id, expertId: current.expertId, scheduledAt: oldScheduledAt, occurrenceId: 'occurrence-2',
+    })
+    await rescheduleCoachManagedSession({
+      sessionId: current.id, expertId: current.expertId, scheduledAt: targetScheduledAt, occurrenceId: 'occurrence-3',
+    })
+
+    const eventIds = eventUpsert.mock.calls.map(([{ create }]) => create.id)
+    expect(eventIds).toEqual([
+      'zoom-group-practice-rescheduled:occurrence-1',
+      'zoom-group-practice-rescheduled:occurrence-2',
+      'zoom-group-practice-rescheduled:occurrence-3',
+    ])
+    expect((current.requests as { rescheduleHistory: Array<{ occurrenceId: string }> }).rescheduleHistory)
+      .toEqual([
+        expect.objectContaining({ occurrenceId: 'occurrence-1' }),
+        expect.objectContaining({ occurrenceId: 'occurrence-2' }),
+        expect.objectContaining({ occurrenceId: 'occurrence-3' }),
+      ])
+    expect(rescheduleGroupPracticeNotifications).toHaveBeenCalledTimes(3)
+    expect(rescheduleGroupPracticeNotifications.mock.calls.map(([input]) => input.occurrenceId))
+      .toEqual(['occurrence-1', 'occurrence-2', 'occurrence-3'])
+  })
+
+  it('keeps a booked PAID Individual intact across A → B → A while recording each occurrence and announcement', async () => {
+    let current = { ...paidIndividualBooking, requests: { ...paidIndividualBooking.requests } }
+    sessionFindUnique.mockImplementation(async () => current)
+    sessionUpdate.mockImplementation(async ({ data }: { data: { scheduledAt: Date; requests: unknown } }) => {
+      current = { ...current, scheduledAt: data.scheduledAt, requests: data.requests }
+      return current
+    })
+
+    await rescheduleCoachManagedSession({
+      sessionId: current.id, expertId: current.expertId, scheduledAt: targetScheduledAt, occurrenceId: 'individual-occurrence-1',
+    })
+    await rescheduleCoachManagedSession({
+      sessionId: current.id, expertId: current.expertId, scheduledAt: oldScheduledAt, occurrenceId: 'individual-occurrence-2',
+    })
+
+    expect(current).toMatchObject({
+      id: paidIndividualBooking.id,
+      scheduledAt: oldScheduledAt,
+      attendees: [expect.objectContaining({ userId: 'user-1', question: 'Моє питання' })],
+      commerceRequests: [expect.objectContaining({ id: 'request-1', status: 'PAID' })],
+      requests: expect.objectContaining({ zoomLink: 'https://zoom.example/individual' }),
+    })
+    expect((current.requests as { rescheduleHistory: Array<{ occurrenceId: string }> }).rescheduleHistory)
+      .toEqual([
+        expect.objectContaining({ occurrenceId: 'individual-occurrence-1' }),
+        expect.objectContaining({ occurrenceId: 'individual-occurrence-2' }),
+      ])
+    expect(eventUpsert).toHaveBeenCalledTimes(2)
+    expect(rescheduleGroupPracticeNotifications).toHaveBeenCalledTimes(2)
+    expect(rescheduleGroupPracticeNotifications.mock.calls.map(([input]) => input.isIndividual)).toEqual([true, true])
+  })
+
+  it('replays the same occurrence exactly once without another session update, Event, history, or jobs', async () => {
+    let current = { ...bookedGroupPractice, requests: { ...bookedGroupPractice.requests } }
+    sessionFindUnique.mockImplementation(async () => current)
+    sessionUpdate.mockImplementation(async ({ data }: { data: { scheduledAt: Date; requests: unknown } }) => {
+      current = { ...current, scheduledAt: data.scheduledAt, requests: data.requests }
+      return current
+    })
+
+    await expect(rescheduleCoachManagedSession({
+      sessionId: current.id, expertId: current.expertId, scheduledAt: targetScheduledAt, occurrenceId: 'replay-occurrence',
+    })).resolves.toMatchObject({ idempotent: false, occurrenceId: 'replay-occurrence' })
+    await expect(rescheduleCoachManagedSession({
+      sessionId: current.id, expertId: current.expertId, scheduledAt: targetScheduledAt, occurrenceId: 'replay-occurrence',
+    })).resolves.toMatchObject({ idempotent: true, occurrenceId: 'replay-occurrence' })
+
+    expect(sessionUpdate).toHaveBeenCalledTimes(1)
+    expect(eventUpsert).toHaveBeenCalledTimes(1)
+    expect(rescheduleGroupPracticeNotifications).toHaveBeenCalledTimes(1)
+    expect((current.requests as { rescheduleHistory: unknown[] }).rescheduleHistory).toHaveLength(1)
+  })
+
+  it('rejects one occurrenceId with a different target before every side effect', async () => {
+    let current = { ...bookedGroupPractice, requests: { ...bookedGroupPractice.requests } }
+    sessionFindUnique.mockImplementation(async () => current)
+    sessionUpdate.mockImplementation(async ({ data }: { data: { scheduledAt: Date; requests: unknown } }) => {
+      current = { ...current, scheduledAt: data.scheduledAt, requests: data.requests }
+      return current
+    })
+
+    await rescheduleCoachManagedSession({
+      sessionId: current.id, expertId: current.expertId, scheduledAt: targetScheduledAt, occurrenceId: 'conflict-occurrence',
+    })
+    await expect(rescheduleCoachManagedSession({
+      sessionId: current.id, expertId: current.expertId, scheduledAt: oldScheduledAt, occurrenceId: 'conflict-occurrence',
+    })).rejects.toThrow('RESCHEDULE_OCCURRENCE_CONFLICT')
+
+    expect(sessionUpdate).toHaveBeenCalledTimes(1)
+    expect(eventUpsert).toHaveBeenCalledTimes(1)
+    expect(rescheduleGroupPracticeNotifications).toHaveBeenCalledTimes(1)
+    expect((current.requests as { rescheduleHistory: unknown[] }).rescheduleHistory).toHaveLength(1)
+  })
+
   it('rejects moving a past scheduled Group Practice without side effects', async () => {
     sessionFindUnique.mockResolvedValue({ ...bookedGroupPractice, scheduledAt: new Date('2020-01-01T00:00:00Z') })
     await expect(rescheduleCoachManagedSession({ sessionId: bookedGroupPractice.id, expertId: bookedGroupPractice.expertId, scheduledAt: targetScheduledAt })).rejects.toThrow('RESCHEDULE_SESSION_IMMUTABLE')
     expect(sessionUpdate).not.toHaveBeenCalled()
-    expect(eventCreate).not.toHaveBeenCalled()
+    expect(eventUpsert).not.toHaveBeenCalled()
     expect(rescheduleGroupPracticeNotifications).not.toHaveBeenCalled()
   })
 
@@ -183,7 +419,7 @@ describe('rescheduleCoachManagedSession', () => {
     sessionFindUnique.mockResolvedValue({ ...bookedGroupPractice, status })
     await expect(rescheduleCoachManagedSession({ sessionId: bookedGroupPractice.id, expertId: bookedGroupPractice.expertId, scheduledAt: targetScheduledAt })).rejects.toThrow('RESCHEDULE_SESSION_IMMUTABLE')
     expect(sessionUpdate).not.toHaveBeenCalled()
-    expect(eventCreate).not.toHaveBeenCalled()
+    expect(eventUpsert).not.toHaveBeenCalled()
     expect(rescheduleGroupPracticeNotifications).not.toHaveBeenCalled()
   })
 
@@ -192,18 +428,18 @@ describe('rescheduleCoachManagedSession', () => {
     ['partially outside working hours', '2030-09-23T16:30:00.000Z'],
   ])('rejects a Group Practice %s without side effects', async (_label, scheduledAt) => {
     sessionFindUnique.mockResolvedValue(bookedGroupPractice)
-    await expect(rescheduleCoachManagedSession({ sessionId: bookedGroupPractice.id, expertId: bookedGroupPractice.expertId, scheduledAt: new Date(scheduledAt) })).rejects.toThrow('RESCHEDULE_TARGET_UNAVAILABLE')
+    await expect(rescheduleCoachManagedSession({ sessionId: bookedGroupPractice.id, expertId: bookedGroupPractice.expertId, scheduledAt: new Date(scheduledAt) })).rejects.toThrow('RESCHEDULE_OUTSIDE_AVAILABILITY')
     expect(sessionUpdate).not.toHaveBeenCalled()
-    expect(eventCreate).not.toHaveBeenCalled()
+    expect(eventUpsert).not.toHaveBeenCalled()
     expect(rescheduleGroupPracticeNotifications).not.toHaveBeenCalled()
   })
 
   it('rechecks a changed availability override at Group Practice confirmation', async () => {
     sessionFindUnique.mockResolvedValue(bookedGroupPractice)
     overrideFindUnique.mockResolvedValue({ windows: [] })
-    await expect(rescheduleCoachManagedSession({ sessionId: bookedGroupPractice.id, expertId: bookedGroupPractice.expertId, scheduledAt: targetScheduledAt })).rejects.toThrow('RESCHEDULE_TARGET_UNAVAILABLE')
+    await expect(rescheduleCoachManagedSession({ sessionId: bookedGroupPractice.id, expertId: bookedGroupPractice.expertId, scheduledAt: targetScheduledAt })).rejects.toThrow('RESCHEDULE_OUTSIDE_AVAILABILITY')
     expect(sessionUpdate).not.toHaveBeenCalled()
-    expect(eventCreate).not.toHaveBeenCalled()
+    expect(eventUpsert).not.toHaveBeenCalled()
     expect(rescheduleGroupPracticeNotifications).not.toHaveBeenCalled()
     expect(transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
   })
@@ -225,7 +461,7 @@ describe('rescheduleCoachManagedSession', () => {
     if (blocked) {
       await expect(result).rejects.toThrow('RESCHEDULE_TARGET_UNAVAILABLE')
       expect(sessionUpdate).not.toHaveBeenCalled()
-      expect(eventCreate).not.toHaveBeenCalled()
+      expect(eventUpsert).not.toHaveBeenCalled()
       expect(rescheduleGroupPracticeNotifications).not.toHaveBeenCalled()
     } else {
       await expect(result).resolves.toMatchObject({ idempotent: false })
@@ -239,7 +475,6 @@ describe('rescheduleCoachManagedSession', () => {
     ['attendance history', { ...freeSession, attendees: [{ id: 'attendance-1', attended: true }] }, 'RESCHEDULE_ATTENDEES_LOCKED'],
     ['an active request', { ...freeSession, commerceRequests: [{ id: 'request-1', status: 'REQUESTED' }] }, 'RESCHEDULE_COMMERCE_LOCKED'],
     ['pending payment', { ...freeSession, commerceRequests: [{ id: 'request-1', status: 'APPROVED_PENDING_PAYMENT' }] }, 'RESCHEDULE_COMMERCE_LOCKED'],
-    ['a paid booking', { ...freeSession, commerceRequests: [{ id: 'request-1', status: 'PAID' }] }, 'RESCHEDULE_COMMERCE_LOCKED'],
   ])('rejects %s without mutating it', async (_label, session, error) => {
     sessionFindUnique.mockResolvedValue(session)
 

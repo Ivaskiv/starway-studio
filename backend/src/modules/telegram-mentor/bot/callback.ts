@@ -1,4 +1,6 @@
 import { handleCommerceCallback } from '../../zoom/commerce/zoom.commerce-telegram.js'
+import { prisma } from '../../../db/client.js'
+import { ensureMentor } from '../../ai-mentor/helpers.js'
 import { handleUserHomeMessage } from './messages.js'
 import type { Context } from 'telegraf'
 import {
@@ -224,6 +226,96 @@ export function registerCallbackHandler(): void {
             ).catch(() => undefined)
           }
 
+          return
+        }
+
+        if (action.startsWith('zoom:no_show:reason:')) {
+          const sessionId = action.slice('zoom:no_show:reason:'.length)
+          const userId = await resolveLinkedUserIdFromContext(ctx)
+          const chatId = String(ctx.chat?.id ?? '')
+
+          if (!userId || !chatId || !/^[0-9a-f-]{36}$/i.test(sessionId)) {
+            await ctx.answerCbQuery('Сесію не знайдено').catch(() => undefined)
+            return
+          }
+
+          const attendee = await prisma.zoomSessionAttendee.findFirst({
+            where: {
+              sessionId,
+              userId,
+              attended: false,
+              session: {
+                status: { not: 'CANCELLED' },
+                scheduledAt: { lt: new Date() },
+              },
+            },
+            select: { id: true },
+          })
+
+          if (!attendee) {
+            await ctx.answerCbQuery('Ця дія недоступна').catch(() => undefined)
+            return
+          }
+
+          const completed = await prisma.aiMentorSession.findUnique({
+            where: { userId },
+            select: { data: true },
+          })
+
+          const saved = completed?.data &&
+            typeof completed.data === 'object' &&
+            !Array.isArray(completed.data) &&
+            'zoomNoShowLastReason' in completed.data
+              ? completed.data.zoomNoShowLastReason
+              : null
+
+          if (
+            saved &&
+            typeof saved === 'object' &&
+            !Array.isArray(saved) &&
+            saved.sessionId === sessionId
+          ) {
+            await ctx.answerCbQuery('Причину вже збережено').catch(() => undefined)
+            return
+          }
+
+          const mentor = await ensureMentor(userId)
+          await prisma.$transaction(async tx => {
+            await tx.aiMentorSession.upsert({
+              where: { userId },
+              create: {
+                userId,
+                chatId,
+                state: 'idle',
+                step: 0,
+                data: {},
+                userMentorId: mentor.id,
+              },
+              update: {},
+            })
+
+            await tx.$executeRaw`
+              UPDATE "mentor_sessions"
+              SET data = jsonb_set(
+                COALESCE(data, '{}'::jsonb),
+                '{zoomNoShowPending}',
+                jsonb_build_object('sessionId', ${sessionId}::text)
+              )
+              WHERE "userId" = ${userId}
+                AND NOT (
+                  COALESCE(data, '{}'::jsonb)->'zoomNoShowLastReason'
+                  @> jsonb_build_object('sessionId', ${sessionId}::text)
+                )
+            `
+          })
+
+          await ctx.answerCbQuery().catch(() => undefined)
+          await planMessage(
+            ctx,
+            'ctx.reply',
+            'zoom_no_show_reason_prompt',
+            'Напиши, чому не вдалося прийти на Zoom. Я збережу твою відповідь.',
+          )
           return
         }
 

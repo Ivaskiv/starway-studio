@@ -3,6 +3,7 @@ import { ROUTES } from '@/config/routes'
 import { useSystemState } from '@/features/auth/hooks/useSystemState'
 import { useNextStep } from '@/features/app/useAppFlowStore'
 import { useGetWheelHistoryQuery } from '@/features/wheel/api'
+import { useDownloadWheelPdfMutation } from '@/features/wheel/services/wheel.api'
 import { WHEEL_TEXTS } from '@/features/wheel/constants/texts'
 import {
   useWheelActions,
@@ -40,7 +41,7 @@ export type WheelDialogState = {
 export function useWheelPageController() {
   const navigate = useNavigate()
   const userId = useAppSelector((state) => state.auth.user?.id ?? '')
-  const accessToken = useAppSelector((state) => state.auth.accessToken)
+  const [downloadWheelPdf] = useDownloadWheelPdfMutation()
   const { trial, trialActive } = useSystemState()
   const currentFlowStep = useNextStep()
   const { isOpen: isPaywallOpen, open: openPaywall, close: closePaywall } = usePaywallStore()
@@ -222,26 +223,11 @@ export function useWheelPageController() {
 
   const handleDownloadPdf = useCallback(async (wheelId: string, createdAt: string) => {
     try {
-      const headers: Record<string, string> = {}
-      if (accessToken) headers.Authorization = `Bearer ${accessToken}`
-
-      const response = await fetch(`/api/wheel/${wheelId}/pdf`, {
-        headers,
-        credentials: 'include',
-      })
-      if (!response.ok) throw new Error('pdf_failed')
-
-      const blob = await response.blob()
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = `wheel-report-${new Date(createdAt).toISOString().slice(0, 10)}.pdf`
-      anchor.click()
-      setTimeout(() => URL.revokeObjectURL(url), 5000)
+      await downloadWheelPdf({ wheelId, createdAt }).unwrap()
     } catch (error) {
       console.error('[Wheel] pdf failed:', error)
     }
-  }, [accessToken])
+  }, [downloadWheelPdf])
 
   useEffect(() => {
     if (!pendingFocusKey) return

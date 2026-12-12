@@ -1,10 +1,17 @@
 import type { Response } from 'express'
+import { prisma } from '../../db/client.js'
+import { bot } from '../../lib/telegram.js'
+import { createWebMapReplyRequest, setWebMapQuestionMessage } from '../../bot/handlers/coach/web-map-reply.js'
 import type { AuthenticatedRequest } from '../../types/globalTypes.js'
 import {
   createWebMapFromAI,
+  createWebMapGoal,
+  confirmMonthPlan,
+  generateMonthPlanAiDraft,
   getDailyAlignmentQuestion,
   getWebMap,
   runMonthlyAnalysis,
+  setPrimaryGoal,
   updateGoalProgress,
 } from './web-map.service.js'
 import { toMonthPlan, toWebMap } from './utils/mappers.js'
@@ -20,7 +27,45 @@ export async function getWebMapHandler(req: AuthenticatedRequest, res: Response)
     return res.status(200).json({ map: map ? toWebMap(map) : null })
   } catch (error) {
     console.error('[web-map]', error)
-    return res.status(200).json({ map: null })
+    return res.status(500).json({ error: 'server_error' })
+  }
+}
+
+export async function createWebMapGoalHandler(req: AuthenticatedRequest, res: Response) {
+  try {
+    const userId = req.user?.id
+    const requestId = typeof req.body?.requestId === 'string' ? req.body.requestId : ''
+    const title = typeof req.body?.title === 'string' ? req.body.title : ''
+    const actions = Array.isArray(req.body?.actions) ? req.body.actions.filter((item: unknown): item is string => typeof item === 'string') : []
+    if (!userId) return res.status(401).json({ error: 'unauthorized' })
+    const goal = await createWebMapGoal(userId, { requestId, title, actions })
+    return res.status(201).json({ goal })
+  } catch (error) {
+    const code = error instanceof Error ? error.message : 'server_error'
+    const status = code === 'GOAL_LIMIT_REACHED' || code === 'MAP_NOT_EDITABLE'
+      ? 409
+      : code === 'GOAL_NOT_FOUND'
+        ? 404
+        : code === 'INVALID_GOAL'
+          ? 400
+          : 500
+    return res.status(status).json({ error: code })
+  }
+}
+
+export async function setPrimaryGoalHandler(req: AuthenticatedRequest, res: Response) {
+  try {
+    const userId = req.user?.id
+    const goalId = typeof req.body?.goalId === 'string' ? req.body.goalId : ''
+    if (!userId) return res.status(401).json({ error: 'unauthorized' })
+    if (!goalId) return res.status(400).json({ error: 'invalid_goal' })
+
+    const map = await setPrimaryGoal(userId, goalId)
+    if (!map) return res.status(404).json({ error: 'goal_not_found' })
+    return res.status(200).json({ map: toWebMap(map) })
+  } catch (error) {
+    console.error('[web-map] setPrimaryGoalHandler', error)
+    return res.status(500).json({ error: 'server_error' })
   }
 }
 
@@ -62,7 +107,8 @@ export async function updateGoalProgressHandler(req: AuthenticatedRequest, res: 
       return res.status(400).json({ error: 'invalid_goal_update' })
     }
 
-    const goal = await updateGoalProgress(goalId, progress, status)
+    const goal = await updateGoalProgress(userId, goalId, progress, status)
+    if (!goal) return res.status(404).json({ error: 'goal_not_found' })
     return res.status(200).json({
       goal: {
         id: goal.id,
@@ -100,6 +146,48 @@ export async function runMonthlyAnalysisHandler(req: AuthenticatedRequest, res: 
   }
 }
 
+export async function confirmMonthPlanHandler(req: AuthenticatedRequest, res: Response) {
+  try {
+    const userId = req.user?.id
+    if (!userId) return res.status(401).json({ error: 'unauthorized' })
+    const month = Number(req.params.month)
+    const year = Number(req.params.year)
+    const focus = typeof req.body?.focus === 'string' ? req.body.focus : ''
+    const goalId = typeof req.body?.goalId === 'string' ? req.body.goalId : ''
+    const actions = Array.isArray(req.body?.actions) ? req.body.actions.filter((item: unknown): item is string => typeof item === 'string') : []
+    const monthPlan = await confirmMonthPlan(userId, { month, year, focus, actions, goalId })
+    return res.status(200).json({ monthPlan: toMonthPlan(monthPlan) })
+  } catch (error) {
+    const code = error instanceof Error ? error.message : 'server_error'
+    const status = code === 'MONTH_PLAN_GOAL_NOT_FOUND' ? 404 : code === 'INVALID_MONTH_PLAN' ? 400 : code === 'MAP_NOT_EDITABLE' || code === 'MONTH_PLAN_NOT_EDITABLE' ? 409 : 500
+    return res.status(status).json({ error: code })
+  }
+}
+
+export async function generateMonthPlanAiDraftHandler(req: AuthenticatedRequest, res: Response) {
+  try {
+    const userId = req.user?.id
+    if (!userId) return res.status(401).json({ error: 'unauthorized' })
+    const month = Number(req.params.month)
+    const year = Number(req.params.year)
+    const goalId = typeof req.body?.goalId === 'string' ? req.body.goalId : ''
+    const draft = await generateMonthPlanAiDraft(userId, { month, year, goalId, consent: req.body?.consent === true })
+    return res.status(200).json({ draft })
+  } catch (error) {
+    const code = error instanceof Error ? error.message : 'server_error'
+    const status = code === 'MONTH_PLAN_GOAL_NOT_FOUND'
+      ? 404
+      : code === 'INVALID_MONTH_PLAN_DRAFT_REQUEST' || code === 'MONTH_PLAN_AI_CONSENT_REQUIRED'
+        ? 400
+        : code === 'MAP_NOT_EDITABLE' || code === 'MONTH_PLAN_NOT_EDITABLE'
+          ? 409
+          : code === 'MONTH_PLAN_AI_AUTHORIZATION_PENDING'
+            ? 423
+            : 500
+    return res.status(status).json({ error: code })
+  }
+}
+
 export async function getDailyQuestionHandler(req: AuthenticatedRequest, res: Response) {
   try {
     const userId = req.user?.id
@@ -112,5 +200,48 @@ export async function getDailyQuestionHandler(req: AuthenticatedRequest, res: Re
   } catch (error) {
     console.error('[web-map] getDailyQuestionHandler', error)
     return res.status(500).json({ error: error instanceof Error ? error.message : 'unknown_error' })
+  }
+}
+
+// The authenticated user's persisted expertId is the only recipient scope.
+const coachQuestionsInFlight = new Set<string>()
+export async function sendCoachQuestionHandler(req: AuthenticatedRequest, res: Response) {
+  const userId = req.user?.id
+  if (!userId) return res.status(401).json({ error: 'unauthorized' })
+  const message = typeof req.body?.message === 'string' ? req.body.message.trim() : ''
+  if (!message || message.length > 2000) return res.status(400).json({ error: 'invalid_message' })
+  if (coachQuestionsInFlight.has(userId)) return res.status(409).json({ error: 'send_in_progress' })
+  coachQuestionsInFlight.add(userId)
+  try {
+    const sender = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { expertId: true, firstName: true, lastName: true },
+    })
+    if (!sender?.expertId) return res.status(404).json({ error: 'coach_unavailable' })
+    const recipients = await prisma.user.findMany({
+      where: { expertId: sender.expertId, role: 'EXPERT', deletedAt: null, telegramEnabled: true },
+      select: { id: true, telegramLinks: { where: { isActive: true, chatId: { not: null } }, orderBy: { updatedAt: 'desc' }, take: 1, select: { chatId: true } } },
+      take: 2,
+    })
+    if (recipients.length !== 1) return res.status(404).json({ error: 'coach_unavailable' })
+    const recipient = recipients[0]
+    const chatId = recipient.telegramLinks[0]?.chatId?.trim()
+    if (!chatId) return res.status(404).json({ error: 'coach_unavailable' })
+    const name = [sender.firstName, sender.lastName].filter(Boolean).join(' ').trim() || 'Користувач'
+    const aiConsent = req.body?.aiConsent === true
+    const token = await createWebMapReplyRequest({ userId, expertId: sender.expertId, coachId: recipient.id, chatId, question: message, aiConsent })
+    try {
+      const sent = await bot.telegram.sendMessage(chatId, `Запитання з WEB-Карти\nВід: ${name} (ID: ${userId})\n\n${message}`, { reply_markup: { inline_keyboard: [[{ text: 'ВІДПОВІСТИ', callback_data: `wmr:${token}` }, ...(aiConsent ? [{ text: 'AI-ЧЕРНЕТКА', callback_data: `wma:${token}` }] : [])]] } })
+      await setWebMapQuestionMessage(token, sent.message_id)
+    } catch (error) {
+      const code = (error as { response?: { error_code?: unknown } } | null)?.response?.error_code
+      console.error('[web-map] coach question Telegram send failed', { errorCode: typeof code === 'number' && Number.isInteger(code) && code >= 100 && code <= 599 ? code : null })
+      throw error
+    }
+    return res.status(200).json({ success: true })
+  } catch {
+    return res.status(502).json({ error: 'coach_delivery_failed' })
+  } finally {
+    coachQuestionsInFlight.delete(userId)
   }
 }

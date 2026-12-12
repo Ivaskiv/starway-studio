@@ -52,6 +52,9 @@ import { AB_TEST_ACTIONS } from '@/packages/abTestActions.js'
 import { testOrchestrator } from '../../../core/orchestrator/testOrchestrator.js'
 import { normalizeAbTestProgress } from '../../../core/state-machine/abTestFoundation.js'
 import { sendTelegramMessage } from '../../../lib/telegram/messageFormatter.js'
+import { buildHomeScreen } from '../../../modules/telegram-mentor/handlers/homeScreen.builder.js'
+import { sendStateMenu } from '../../../modules/telegram-mentor/handlers/start.menu.js'
+import { getUserAccessState } from '../../../modules/subscriptions/payments/focus-access.js'
 
 // ============================================================================
 // ANSWER HANDLER (MAIN LOGIC)
@@ -522,7 +525,6 @@ export async function handleShowResult(
   userId: string
 ): Promise<boolean> {
   if (ctx.callbackQuery) {
-    await deactivateCallbackMarkup(ctx)
     await ctx.answerCbQuery().catch(() => null)
   }
   const chatId = ctx.chat?.id ?? ctx.from?.id
@@ -530,10 +532,11 @@ export async function handleShowResult(
 
   const userRecord = await prisma.user.findUnique({
     where: { id: userId },
-    select: { testResultType: true, telegramUserName: true, firstName: true, lifecycleState: true },
+    select: { id: true, role: true, activeRole: true, lifecycleState: true, testStartedAt: true, testCompletedAt: true, offerShownAt: true, testResultType: true, updatedAt: true, telegramUserName: true, firstName: true },
   })
   const resultKey = (userRecord?.testResultType ?? null) as string | null
   if (!resultKey) {
+    if (ctx.callbackQuery) await deactivateCallbackMarkup(ctx)
     await sendTelegramMessage(
       ctx,
       chatId,
@@ -571,14 +574,35 @@ export async function handleShowResult(
   }
 
   if (alreadyConverted) {
-    const { sendResultSnapshot } = await import('./views.js')
-    await sendResultSnapshot(ctx, {
-      chatId,
-      userId,
-      resultKey: resultKey as AbTestResultKey,
-      firstName: resolveFirstName(userRecord, ctx, userId),
+    const { buildResultSnapshotPayload } = await import('./views.js')
+    const accessState = await getUserAccessState(userId).catch(() => null)
+    const [snapshot, home] = await Promise.all([
+      buildResultSnapshotPayload({
+        chatId,
+        userId,
+        resultKey: resultKey as AbTestResultKey,
+        firstName: resolveFirstName(userRecord, ctx, userId),
+      }),
+      buildHomeScreen(userRecord!, ctx, { accessState }),
+    ])
+    const programButtons = snapshot.replyMarkup.inline_keyboard.flat().flatMap((button) => (
+      'callback_data' in button && button.callback_data === `show_inside_${resultKey.toUpperCase()}`
+        ? [{ text: button.text, callback_data: button.callback_data }]
+        : []
+    ))
+    await sendStateMenu(ctx, userId, {
+      text: snapshot.text,
+      parseMode: 'HTML',
+      lifecycleState: userRecord!.lifecycleState,
+      replyMarkup: { inline_keyboard: [
+        ...home.reply_markup.inline_keyboard.map((row) => row.filter(
+          (button) => !('callback_data' in button && button.callback_data === 'trial_zoom'),
+        )).filter((row) => row.length > 0),
+        ...programButtons.map((button) => [button]),
+      ] },
     })
   } else {
+    await deactivateCallbackMarkup(ctx)
     const progress = await loadAbTestProgress(userId)
     if (progress.status === 'completed' && progress.result_key) {
       await renderCurrentView(ctx, userId, progress)

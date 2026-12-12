@@ -76,7 +76,7 @@ describe('requireVerifiedDatabaseTls', () => {
     ).toThrow('certificate validation must be strict')
   })
 
-  it('uses Prisma’s connector-scoped local certificate override while requiring TLS', () => {
+  it('preserves unspecified certificate policy while requiring TLS', () => {
     const normalized = requireVerifiedDatabaseTls(
       'postgresql://user:password@db.example.test:5432/app?sslmode=require',
       { NODE_ENV: 'development' },
@@ -84,7 +84,7 @@ describe('requireVerifiedDatabaseTls', () => {
     const url = new URL(normalized)
 
     expect(url.searchParams.get('sslmode')).toBe('require')
-    expect(url.searchParams.get('sslaccept')).toBe('accept_invalid_certs')
+    expect(url.searchParams.get('sslaccept')).toBeNull()
   })
 
   it('uses Prisma system trust with strict validation while preserving the target', () => {
@@ -97,18 +97,18 @@ describe('requireVerifiedDatabaseTls', () => {
     expect(url.hostname).toBe('db.example.test')
     expect(url.port).toBe('5432')
     expect(url.searchParams.get('sslmode')).toBe('require')
-    expect(url.searchParams.get('sslaccept')).toBe('strict')
+    expect(url.searchParams.get('sslaccept')).toBeNull()
     expect(url.searchParams.has('sslcert')).toBe(false)
     expect(url.searchParams.get('connection_limit')).toBe('3')
   })
 
-  it('removes an inherited certificate override so Prisma uses system trust', () => {
+  it('preserves an explicitly configured certificate override', () => {
     const normalized = requireVerifiedDatabaseTls(
       'postgresql://user:password@db.example.test:5432/app?sslmode=require&sslcert=/stale-ca.pem',
       { NODE_ENV: 'production' },
     )
 
-    expect(new URL(normalized).searchParams.has('sslcert')).toBe(false)
+    expect(new URL(normalized).searchParams.get('sslcert')).toBe('/stale-ca.pem')
   })
 
   it('uses the strict direct URL for local development instead of the pooler', async () => {
@@ -124,7 +124,7 @@ describe('requireVerifiedDatabaseTls', () => {
     const runtimeUrl = new URL(prismaClientOptions.at(-1)?.datasources?.db?.url)
     expect(runtimeUrl.hostname).toBe('db.chshznqddpynpufuxbmt.supabase.co')
     expect(runtimeUrl.searchParams.get('connection_limit')).toBe('1')
-    expect(runtimeUrl.searchParams.get('sslaccept')).toBe('strict')
+    expect(runtimeUrl.searchParams.get('sslaccept')).toBeNull()
     expect(getRuntimePrismaDatasourceTarget()).toEqual({
       configured: true,
       source: 'direct',

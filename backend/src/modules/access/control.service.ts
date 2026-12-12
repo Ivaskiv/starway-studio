@@ -13,6 +13,7 @@ export async function getAccessControlState(userId: string): Promise<AccessContr
   const now = new Date()
   const trial = await getTrialStatus(userId)
   const isSuperAdmin = user.role === 'SUPERADMIN'
+  const isServerAdmin = isSuperAdmin || user.role === 'ADMIN'
   const subscription = user.subscription
   const leadEnrollment = user.fivePointsEnrollment
   const isPaidActive =
@@ -26,7 +27,7 @@ export async function getAccessControlState(userId: string): Promise<AccessContr
   const hasAbsystemAiEntitlement = hasActiveAbsystemAiEntitlement(user, now)
   const isUserTrialActive = trial.isActive
   const hasSubscription =
-    isSuperAdmin ||
+    isServerAdmin ||
     isPaidActive ||
     isSubscriptionTrialActive ||
     isUserTrialActive ||

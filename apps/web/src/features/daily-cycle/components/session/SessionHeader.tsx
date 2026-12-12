@@ -28,11 +28,11 @@ export function SessionHeader({ session, dayNumber, displayDate, current, total,
   const widthClass = PROGRESS_WIDTH[Math.max(0, Math.min(10, Math.round(progress / 10)))]
 
   return (
-    <div className="glass-card p-4">
+    <div className="glass-card min-w-0 break-words p-4">
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+        <div className="min-w-0 flex-1">
           <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-[rgb(var(--accent-soft-rgb))]">
-            {session === 'morning' ? '🌅 Ранок' : '🌙 Вечір'} · День {dayNumber}
+            {session === 'morning' ? 'Ранок' : 'Вечір'} · День {dayNumber}
             {recoveryLabel ? ` · ${recoveryLabel}` : ''}
           </p>
           <h2 className="mt-2 text-xl font-semibold text-white">

@@ -129,8 +129,7 @@ export function useAccessActions(input: Input) {
       const response = await createProductPayment({
         productId: 'focus',
         planCode: '1month',
-        source: 'web',
-        targetPath: '/miniapp/zoom-calendar?zoomRole=user&payment=success',
+        source: 'telegram',
       }).unwrap()
 
       if (response.status === 'already_active') {

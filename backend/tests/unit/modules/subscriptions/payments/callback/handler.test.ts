@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mockProductSubscriptionUpdate = vi.fn()
 const mockProductSubscriptionUpdateMany = vi.fn()
 const mockProductSubscriptionFindUnique = vi.fn()
+const mockPaymentLogFindFirst = vi.fn()
 const mockSendTelegramMessage = vi.fn()
 const mockEnqueueOnce = vi.fn()
 
@@ -13,6 +14,9 @@ vi.mock('../../../../db/client.ts', () => ({
       updateMany: (...args: unknown[]) => mockProductSubscriptionUpdateMany(...args),
       findUnique: (...args: unknown[]) => mockProductSubscriptionFindUnique(...args),
     },
+    paymentLog: {
+      findFirst: (...args: unknown[]) => mockPaymentLogFindFirst(...args),
+    },
   },
 }))
 
@@ -22,6 +26,9 @@ vi.mock('/Users/viravira/Documents/starway-studio/backend/src/db/client.js', () 
       update: (...args: unknown[]) => mockProductSubscriptionUpdate(...args),
       updateMany: (...args: unknown[]) => mockProductSubscriptionUpdateMany(...args),
       findUnique: (...args: unknown[]) => mockProductSubscriptionFindUnique(...args),
+    },
+    paymentLog: {
+      findFirst: (...args: unknown[]) => mockPaymentLogFindFirst(...args),
     },
   },
 }))
@@ -146,6 +153,7 @@ import {
   deliverFocusPaymentOnboardingJob,
   FOCUS_PAYMENT_ONBOARDING_JOB_KIND,
   isFocusPaymentOnboardingJobPayload,
+  resolveFirstConfirmedFocusActivation,
 } from '@/modules/subscriptions/payments/callback/focus-onboarding.ts'
 
 describe('callback.handler — Focus onboarding idempotency', () => {
@@ -156,6 +164,7 @@ describe('callback.handler — Focus onboarding idempotency', () => {
     mockProductSubscriptionUpdate.mockResolvedValue(undefined)
     mockProductSubscriptionUpdateMany.mockResolvedValue({ count: 1 })
     mockProductSubscriptionFindUnique.mockResolvedValue({ focusWelcomedAt: null })
+    mockPaymentLogFindFirst.mockResolvedValue(null)
     mockSendTelegramMessage.mockResolvedValue(true)
     mockEnqueueOnce.mockResolvedValue({ id: 'focus-welcome-job' })
     process.env.PUBLIC_FRONTEND_URL = 'https://app.starway.test'
@@ -362,4 +371,59 @@ describe('callback.handler — Focus onboarding idempotency', () => {
     expect(mockProductSubscriptionUpdateMany).not.toHaveBeenCalled()
   })
 
+})
+
+describe('resolveFirstConfirmedFocusActivation', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('selects the first confirmed Focus payment instead of a renewal', async () => {
+    const firstActivation = new Date('2026-03-02T08:15:00.000Z')
+    mockPaymentLogFindFirst.mockResolvedValue({ processedAt: firstActivation })
+
+    await expect(resolveFirstConfirmedFocusActivation('user-1')).resolves.toEqual(firstActivation)
+    expect(mockPaymentLogFindFirst).toHaveBeenCalledWith({
+      where: {
+        userId: 'user-1',
+        status: 'SUCCESS',
+        processedAt: { not: null },
+        OR: [
+          { orderReference: { startsWith: 'focus_' } },
+          { metadata: { path: ['productId'], equals: 'focus' } },
+        ],
+      },
+      select: { id: true, processedAt: true },
+      orderBy: [{ processedAt: 'asc' }, { id: 'asc' }],
+    })
+  })
+
+  it('returns the same initial payment timestamp across a duplicate callback lookup', async () => {
+    const firstActivation = new Date('2026-03-02T08:15:00.000Z')
+    mockPaymentLogFindFirst.mockResolvedValue({ processedAt: firstActivation })
+
+    await expect(Promise.all([
+      resolveFirstConfirmedFocusActivation('user-1'),
+      resolveFirstConfirmedFocusActivation('user-1'),
+    ])).resolves.toEqual([firstActivation, firstActivation])
+    expect(mockPaymentLogFindFirst).toHaveBeenCalledTimes(2)
+  })
+
+  it('returns null when no confirmed Focus payment history exists', async () => {
+    mockPaymentLogFindFirst.mockResolvedValue(null)
+
+    await expect(resolveFirstConfirmedFocusActivation('user-1')).resolves.toBeNull()
+  })
+
+  it('does not accept an unconfirmed payment record without processedAt', async () => {
+    mockPaymentLogFindFirst.mockResolvedValue(null)
+
+    await expect(resolveFirstConfirmedFocusActivation('user-1')).resolves.toBeNull()
+    expect(mockPaymentLogFindFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        status: 'SUCCESS',
+        processedAt: { not: null },
+      }),
+    }))
+  })
 })

@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mockFindUniqueOrThrow = vi.fn()
 const mockUserUpdate = vi.fn()
+const mockFocusSubscription = vi.fn()
+const mockFocusPayment = vi.fn()
+const mockFocusCheckout = vi.fn()
 const mockZoomSessionAttendeeFindUnique = vi.fn()
 const mockGetUserAccessState = vi.fn()
 const mockHasActiveFocusSubscription = vi.fn()
@@ -10,6 +13,7 @@ const mockGetUpcomingZoomBookingView = vi.fn()
 const mockGetOrCreateFocusInviteLink = vi.fn()
 const mockLoadAbTestProgress = vi.fn()
 const mockPlanMessage = vi.fn()
+const mockSendStateMenu = vi.fn()
 const mockRenderCurrentView = vi.fn()
 const mockSendResultSnapshot = vi.fn()
 
@@ -19,6 +23,9 @@ vi.mock('../../../../../src/db/client.js', () => ({
       findUniqueOrThrow: (...args: unknown[]) => mockFindUniqueOrThrow(...args),
       update: (...args: unknown[]) => mockUserUpdate(...args),
     },
+    productSubscription: { findFirst: (...args: unknown[]) => mockFocusSubscription(...args) },
+    paymentLog: { findFirst: (...args: unknown[]) => mockFocusPayment(...args) },
+    checkoutSession: { findFirst: (...args: unknown[]) => mockFocusCheckout(...args) },
     zoomSessionAttendee: {
       findUnique: (...args: unknown[]) => mockZoomSessionAttendeeFindUnique(...args),
       count: vi.fn().mockResolvedValue(0),
@@ -59,6 +66,10 @@ vi.mock('../../../../../src/modules/deeplinks/service.js', () => ({
 
 vi.mock('../../../../../src/modules/telegram-mentor/conversation/delivery/planDelivery.js', () => ({
   planMessage: (...args: unknown[]) => mockPlanMessage(...args),
+}))
+
+vi.mock('../../../../../src/modules/telegram-mentor/handlers/start.menu.js', () => ({
+  sendStateMenu: (...args: unknown[]) => mockSendStateMenu(...args),
 }))
 
 vi.mock('../../../../../src/modules/user/resolveOrCreateUser.js', () => ({
@@ -115,6 +126,7 @@ function makeFakeCtx(overrides: Partial<{
 }> = {}) {
   const reply = vi.fn().mockResolvedValue({ message_id: 1 })
   const sendMessage = vi.fn().mockResolvedValue({ message_id: 2 })
+  const sendPhoto = vi.fn().mockResolvedValue({ message_id: 3 })
 
   const ctx = {
     chat: { id: overrides.chatId ?? 111 },
@@ -126,10 +138,10 @@ function makeFakeCtx(overrides: Partial<{
     update: { update_id: overrides.updateId ?? 1000 },
     state: {},
     reply,
-    telegram: { sendMessage },
+    telegram: { sendMessage, sendPhoto },
   }
 
-  return { ctx: ctx as any, reply, sendMessage }
+  return { ctx: ctx as any, reply, sendMessage, sendPhoto }
 }
 
 function expectLegacyReplyKeyboardRemoved(reply: ReturnType<typeof vi.fn>) {
@@ -144,7 +156,20 @@ function expectLegacyReplyKeyboardRemoved(reply: ReturnType<typeof vi.fn>) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockFocusSubscription.mockResolvedValue(null)
+  mockFocusPayment.mockResolvedValue(null)
+  mockFocusCheckout.mockResolvedValue(null)
   mockPlanMessage.mockResolvedValue({ message_id: 1 })
+  mockSendStateMenu.mockImplementation(async (_ctx, _userId, presentation) =>
+    mockPlanMessage(
+      _ctx,
+      'ctx.reply',
+      'start_home_screen',
+      presentation.text,
+      presentation.replyMarkup,
+      presentation.parseMode,
+    ),
+  )
   mockRenderCurrentView.mockResolvedValue(undefined)
   mockSendResultSnapshot.mockResolvedValue(undefined)
   mockUserUpdate.mockResolvedValue(undefined)
@@ -198,16 +223,24 @@ describe('handleStart — targeted home screen routing', () => {
     expect(mockPlanMessage).toHaveBeenCalledTimes(1)
     const [, , transition, text, replyMarkup] = mockPlanMessage.mock.calls[0]
     expect(transition).toBe('start_home_screen')
-    expect(text).toContain('Тестова\n\n<b>ТВІЙ ZOOM-КАЛЕНДАР</b>')
+    expect(text).toContain('Тестова\n\n<b>STARWAY — ТВІЙ РОБОЧИЙ ПРОСТІР</b>')
     expect(text).not.toContain('\n\n\n')
     expect(mockPlanMessage.mock.calls[0][5]).toBe('HTML')
-    expect(text).toContain('Щоб записатися на Zoom-сесію, активуй доступ.')
-    expect(JSON.stringify(replyMarkup)).toMatch(/ZOOM КАЛЕНДАР/)
+    expect(text).toContain('Минулого разу твій тест показав <b>СТАН</b>:')
+    expect(text).toContain('Твій результат тесту збережено. Щоб розпочати програму «ФОКУС», обери формат участі.')
+    expect(text).not.toContain('Найближча групова Zoom-практика')
+    expect(JSON.stringify(replyMarkup)).not.toMatch(/ZOOM КАЛЕНДАР/)
     expect(JSON.stringify(replyMarkup)).toMatch(/ОБРАТИ ФОРМАТ У ФОКУСІ/)
     expect(JSON.stringify(replyMarkup)).toMatch(/show_inside_STATE/)
     expect(JSON.stringify(replyMarkup)).not.toContain('ЗАГЛЯНУТИ')
     expect(JSON.stringify(replyMarkup)).not.toContain('ЗАПИСАТИСЯ НА ZOOM')
-    expect(JSON.stringify(replyMarkup)).toContain('zoom-calendar?zoomRole=user')
+    expect(JSON.stringify(replyMarkup)).not.toContain('zoom-calendar?zoomRole=user')
+    expect(mockSendStateMenu).toHaveBeenCalledTimes(1)
+    expect(mockSendStateMenu).toHaveBeenCalledWith(
+      ctx,
+      'user-state',
+      expect.objectContaining({ replyMarkup }),
+    )
     expect(mockSyncAccessAwareChatEntryPoints).toHaveBeenCalledWith('113', 'user-state')
   })
 
@@ -240,12 +273,14 @@ describe('handleStart — targeted home screen routing', () => {
     expect(mockSendResultSnapshot).not.toHaveBeenCalled()
     const [, , transition, text, replyMarkup] = mockPlanMessage.mock.calls[0]
     expect(transition).toBe('start_home_screen')
-    expect(text).toContain('<b>ТВІЙ ZOOM-КАЛЕНДАР</b>')
-    expect(text).toContain('Щоб записатися на Zoom-сесію, активуй доступ.')
+    expect(text).toContain('<b>STARWAY — ТВІЙ РОБОЧИЙ ПРОСТІР</b>')
+    expect(text).toContain('Минулого разу твій тест показав <b>ДІЯ</b>:')
+    expect(text).toContain('Твій результат тесту збережено. Щоб розпочати програму «ФОКУС», обери формат участі.')
+    expect(text).not.toContain('Найближча групова Zoom-практика')
     expect(JSON.stringify(replyMarkup)).toMatch(/ОБРАТИ ФОРМАТ У ФОКУСІ/)
   })
 
-  it('FOCUS_PAID + completed progress + plain start uses calendar home', async () => {
+  it('active Focus and completed 8Q deliver the cards and canonical navigation', async () => {
     mockResolveLinkedUserId.mockResolvedValue('user-focus-1')
     mockLoadAbTestProgress.mockResolvedValue({
       status: 'completed',
@@ -279,23 +314,96 @@ describe('handleStart — targeted home screen routing', () => {
       attendeesCount: 0,
     })
 
-    const { ctx, reply } = makeFakeCtx({ chatId: 120, fromId: 120, updateId: 1007 })
+    const { ctx, reply, sendPhoto } = makeFakeCtx({ chatId: 120, fromId: 120, updateId: 1007 })
     await handleStart(ctx)
 
     expectLegacyReplyKeyboardRemoved(reply)
     expect(mockRenderCurrentView).not.toHaveBeenCalled()
     expect(mockPlanMessage).toHaveBeenCalledTimes(1)
+    expect(mockSendStateMenu).toHaveBeenCalledTimes(1)
+    const presentation = mockSendStateMenu.mock.calls[0][2]
+    expect(presentation.text).toContain('Минулого разу твій тест показав <b>РІШЕННЯ</b>')
+    expect(JSON.stringify(presentation.replyMarkup)).toContain('miniapp/profile?panel=journey')
+    expect(JSON.stringify(presentation.replyMarkup)).toContain('ab_test:show_result')
+    expect(JSON.stringify(presentation.replyMarkup)).not.toContain('open_focus_payment')
     expect(mockSendResultSnapshot).not.toHaveBeenCalled()
-    const [, , transition, text, options] = mockPlanMessage.mock.calls[0]
-    expect(transition).toBe('start_home_screen')
-    expect(text).toContain('Фокус, рада бачити тебе знову.')
-    expect(text).toContain('Минулого разу твій тест показав <b>РІШЕННЯ</b>:')
-    expect(text).toContain('Ти вже перейшла від результату до Zoom-практики і зараз можеш обрати найближчу зустріч.')
-    expect(text).toContain('Зараз у тебе активна підписка ФОКУС до 15 листопада 2026 р.')
-    expect(text).toContain('Найближча групова Zoom-практика — 3 серпня о 19:00 за Києвом.')
-    expect(JSON.stringify(options)).toMatch(/ZOOM КАЛЕНДАР/)
-    expect(JSON.stringify(options)).toMatch(/ПРО ПРОГРАМУ/)
+    expect(sendPhoto).toHaveBeenCalledTimes(2)
+    expect(sendPhoto).toHaveBeenNthCalledWith(
+      1,
+      120,
+      expect.stringMatching(/\/images\/telegram-start\/starway-zoom-calendar\.png$/),
+      expect.objectContaining({
+        reply_markup: {
+          inline_keyboard: [[{
+            text: 'ВІДКРИТИ ZOOM-КАЛЕНДАР',
+            web_app: { url: expect.stringMatching(/\/miniapp\/zoom-calendar\?zoomRole=user$/) },
+          }]],
+        },
+      }),
+    )
+    expect(sendPhoto).toHaveBeenNthCalledWith(
+      2,
+      120,
+      expect.stringMatching(/\/images\/telegram-start\/starway-ai-coach\.png$/),
+      expect.objectContaining({
+        reply_markup: {
+          inline_keyboard: [[{
+            text: 'ПРОДОВЖИТИ В TELEGRAM',
+            callback_data: 'continue_ai_mentor',
+          }]],
+        },
+      }),
+    )
     expect(mockSyncAccessAwareChatEntryPoints).toHaveBeenCalledWith('120', 'user-focus-1')
+    const repeated = makeFakeCtx({ chatId: 120, fromId: 120, updateId: 1107 })
+    await handleStart(repeated.ctx)
+    expect(mockSendStateMenu).toHaveBeenCalledTimes(2)
+    expect(mockSendStateMenu.mock.calls[1][1]).toBe('user-focus-1')
+  })
+
+  it('falls back to the existing text delivery when a card asset cannot be delivered', async () => {
+    mockResolveLinkedUserId.mockResolvedValue('user-card-fallback')
+    mockFindUniqueOrThrow.mockResolvedValue({
+      id: 'user-card-fallback',
+      role: 'USER',
+      activeRole: 'USER',
+      lifecycleState: 'FOCUS_PAID',
+      testStartedAt: null,
+      testCompletedAt: new Date('2026-07-20T10:00:00Z'),
+      offerShownAt: null,
+      testResultType: 'decision',
+      updatedAt: new Date('2026-07-20T10:00:00Z'),
+      firstName: 'Фокус',
+    })
+    mockGetUserAccessState.mockResolvedValue({
+      state: 'FOCUS_ACTIVE',
+      isActive: true,
+      hasFocus: true,
+      expiresAt: new Date('2026-11-15T00:00:00Z'),
+    })
+    mockGetUpcomingZoomBookingView.mockResolvedValue(null)
+
+    const fetchMock = vi.fn().mockResolvedValue(new Response('', {
+      status: 404,
+      statusText: 'Not Found',
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { ctx, sendPhoto } = makeFakeCtx({ chatId: 129, fromId: 129, updateId: 1019 })
+    sendPhoto.mockRejectedValue(new Error('failed to get HTTP URL content'))
+
+    try {
+      await handleStart(ctx)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(mockPlanMessage).toHaveBeenCalledTimes(3)
+    expect(mockPlanMessage.mock.calls.map((call) => call[2])).toEqual([
+      'start_verified_entry_fallback',
+      'start_verified_entry_fallback',
+      'start_home_screen',
+    ])
   })
 
   it('completed returning USER with current NO_ACCESS renders expired state and no booking CTA', async () => {
@@ -324,6 +432,7 @@ describe('handleStart — targeted home screen routing', () => {
       expiresAt: new Date('2026-07-01T00:00:00Z'),
     })
     mockGetUpcomingZoomBookingView.mockResolvedValue(null)
+    mockFocusSubscription.mockResolvedValue({ status: 'expired', paidAt: new Date('2026-06-01T00:00:00Z'), expiresAt: new Date('2026-07-01T00:00:00Z'), amount: 490 })
 
     const { ctx, reply } = makeFakeCtx({ chatId: 121, fromId: 121, updateId: 1011 })
     await handleStart(ctx)
@@ -332,10 +441,50 @@ describe('handleStart — targeted home screen routing', () => {
     expect(mockPlanMessage).toHaveBeenCalledTimes(1)
     const [, , transition, text, options] = mockPlanMessage.mock.calls[0]
     expect(transition).toBe('start_home_screen')
-    expect(text).toContain('<b>ТВІЙ ZOOM-КАЛЕНДАР</b>')
-    expect(text).toContain('Щоб записатися на Zoom-сесію, активуй доступ.')
-    expect(JSON.stringify(options)).toMatch(/ОБРАТИ ФОРМАТ У ФОКУСІ/)
+    expect(text).toContain('<b>STARWAY — ТВІЙ РОБОЧИЙ ПРОСТІР</b>')
+    expect(text).toContain('Твій доступ до ФОКУС завершився')
+    expect(text).not.toContain('Після активації ФОКУСУ')
+    expect(JSON.stringify(options)).toContain('ПРОДОВЖИТИ ПІДПИСКУ')
+    expect(JSON.stringify(options)).toContain('miniapp/profile?panel=journey')
     expect(JSON.stringify(options)).not.toMatch(/ОБРАТИ ZOOM-ПРАКТИКУ/)
+  })
+
+  it.each([
+    ['confirmed payment awaiting activation', { status: 'SUCCESS', processedAt: new Date('2026-07-03T00:00:00Z'), createdAt: new Date('2026-07-03T00:00:00Z') }, null, 'Оплату підтверджено. Доступ ще активується.'],
+    ['unresolved payment', { status: 'PENDING', processedAt: null, createdAt: new Date('2026-07-03T00:00:00Z') }, null, 'Статус оплати уточнюється.'],
+    ['open checkout', null, { status: 'OPENED', createdAt: new Date('2026-07-03T00:00:00Z') }, 'Статус оплати уточнюється.'],
+  ])('does not offer another payment for %s', async (_name, payment, checkout, expectedText) => {
+    mockResolveLinkedUserId.mockResolvedValue('user-payment-status')
+    mockFindUniqueOrThrow.mockResolvedValue({
+      id: 'user-payment-status', role: 'USER', activeRole: 'USER', lifecycleState: 'FOCUS_PAID',
+      testStartedAt: null, testCompletedAt: new Date('2026-06-01T00:00:00Z'), offerShownAt: null,
+      testResultType: 'state', updatedAt: new Date('2026-06-01T00:00:00Z'), firstName: 'Тестова',
+    })
+    mockLoadAbTestProgress.mockResolvedValue({ status: 'completed', result_key: 'state' })
+    mockGetUserAccessState.mockResolvedValue({ state: 'NO_ACCESS', isActive: false, hasFocus: false, expiresAt: new Date('2026-07-01T00:00:00Z') })
+    mockFocusSubscription.mockResolvedValue({ status: 'expired', paidAt: new Date('2026-06-01T00:00:00Z'), expiresAt: new Date('2026-07-01T00:00:00Z'), amount: 490 })
+    mockFocusPayment.mockResolvedValue(payment)
+    mockFocusCheckout.mockResolvedValue(checkout)
+
+    const updateId = _name === 'confirmed payment awaiting activation' ? 8808 : _name === 'unresolved payment' ? 8810 : 8811
+    const { ctx } = makeFakeCtx({ chatId: updateId, fromId: updateId, updateId })
+    await handleStart(ctx)
+    const [, , , text, markup] = mockPlanMessage.mock.calls[0]
+    expect(text).toContain(expectedText)
+    expect(JSON.stringify(markup)).not.toContain('open_focus_payment')
+    expect(JSON.stringify(markup)).toContain('miniapp/profile?panel=journey')
+  })
+
+  it('does not make an offer when entitlement lookup is unavailable', async () => {
+    mockResolveLinkedUserId.mockResolvedValue('user-unknown-access')
+    mockFindUniqueOrThrow.mockResolvedValue({ id: 'user-unknown-access', role: 'USER', activeRole: 'USER', lifecycleState: 'FOCUS_PAID', testStartedAt: null, testCompletedAt: new Date('2026-06-01T00:00:00Z'), offerShownAt: null, testResultType: 'state', updatedAt: new Date('2026-06-01T00:00:00Z'), firstName: 'Тестова' })
+    mockLoadAbTestProgress.mockResolvedValue({ status: 'completed', result_key: 'state' })
+    mockGetUserAccessState.mockRejectedValue(new Error('unavailable'))
+    const { ctx } = makeFakeCtx({ chatId: 809, fromId: 809, updateId: 8809 })
+    await handleStart(ctx)
+    const [, , , text, markup] = mockPlanMessage.mock.calls[0]
+    expect(text).toContain('Зараз не вдалося перевірити стан доступу.')
+    expect(JSON.stringify(markup)).not.toContain('open_focus_payment')
   })
 
   it('completed returning USER reflects the fresh canonical access state after payment activation', async () => {
@@ -373,12 +522,7 @@ describe('handleStart — targeted home screen routing', () => {
         hasFocus: false,
         expiresAt: new Date('2026-07-01T00:00:00Z'),
       })
-      .mockResolvedValueOnce({
-        state: 'NO_ACCESS',
-        isActive: false,
-        hasFocus: false,
-        expiresAt: new Date('2026-07-01T00:00:00Z'),
-      })
+
       .mockResolvedValueOnce({
         state: 'FOCUS_ACTIVE',
         isActive: true,
@@ -401,11 +545,10 @@ describe('handleStart — targeted home screen routing', () => {
     expect(mockPlanMessage).toHaveBeenCalledTimes(2)
 
     const firstCall = mockPlanMessage.mock.calls[0]
-    expect(firstCall[3]).toContain('Щоб записатися на Zoom-сесію, активуй доступ.')
+    expect(firstCall[3]).toContain('Твій результат тесту збережено. Щоб розпочати програму «ФОКУС», обери формат участі.')
 
-    const secondCall = mockPlanMessage.mock.calls[1]
-    expect(secondCall[3]).toContain('Зараз у тебе активна підписка ФОКУС до 15 листопада 2026 р.')
-    expect(JSON.stringify(secondCall[4])).toMatch(/ZOOM КАЛЕНДАР/)
+    expect(secondCtx.sendPhoto).toHaveBeenCalledTimes(2)
+    expect(secondCtx.sendPhoto.mock.calls[0][1]).toMatch(/starway-zoom-calendar\.png$/)
   })
 
   it('completed test without access does not fall back to intro', async () => {
@@ -436,7 +579,7 @@ describe('handleStart — targeted home screen routing', () => {
     expect(mockSendResultSnapshot).not.toHaveBeenCalled()
     const [, , transition, text] = mockPlanMessage.mock.calls[0]
     expect(transition).toBe('start_home_screen')
-    expect(text).toContain('<b>ТВІЙ ZOOM-КАЛЕНДАР</b>')
+    expect(text).toContain('<b>STARWAY — ТВІЙ РОБОЧИЙ ПРОСТІР</b>')
   })
 
   it('completed test with magic-link payload keeps payload route priority', async () => {
@@ -506,18 +649,16 @@ describe('handleStart — targeted home screen routing', () => {
       attendeesCount: 0,
     })
 
-    const { ctx, reply } = makeFakeCtx({ chatId: 202, fromId: 202, updateId: 1002 })
+    const { ctx, reply, sendPhoto } = makeFakeCtx({ chatId: 202, fromId: 202, updateId: 1002 })
     await handleStart(ctx)
 
     expectLegacyReplyKeyboardRemoved(reply)
     expect(mockRenderCurrentView).not.toHaveBeenCalled()
     expect(mockSendResultSnapshot).not.toHaveBeenCalled()
-    const [, , , text, options] = mockPlanMessage.mock.calls[0]
-    expect(text).toContain('Фокус, рада бачити тебе знову.')
-    expect(text).toContain('Минулого разу твій тест показав <b>РІШЕННЯ</b>:')
-    expect(text).toContain('Зараз у тебе активна підписка ФОКУС до 15 листопада 2026 р.')
-    const flat = JSON.stringify(options)
-    expect(flat).toMatch(/ZOOM КАЛЕНДАР/)
+    expect(mockPlanMessage).toHaveBeenCalledTimes(1)
+    expect(mockSendStateMenu).toHaveBeenCalledTimes(1)
+    expect(sendPhoto).toHaveBeenCalledTimes(2)
+    expect(sendPhoto.mock.calls[0][1]).toMatch(/starway-zoom-calendar\.png$/)
   })
 
   it('new user without first_name asks for name first', async () => {
@@ -602,5 +743,6 @@ describe('handleStart — targeted home screen routing', () => {
     expect(resolveOrCreateUser).toHaveBeenCalledTimes(1)
     expect(mockFindUniqueOrThrow).toHaveBeenCalledTimes(1)
     expect(mockPlanMessage).toHaveBeenCalledTimes(1)
+    expect(mockSendStateMenu).toHaveBeenCalledTimes(1)
   })
 })

@@ -55,13 +55,16 @@ export default function MiniAppCalendarRoute() {
           <CoachZoomPanel
             expertId={user?.expertId ?? null}
             requestId={searchParams.get('requestId')}
+            targetSessionId={searchParams.get('sessionId')}
+            targetScheduledAt={searchParams.get('scheduledAt')}
+            targetCompletionMode={searchParams.get('completion') === 'manual' ? 'manual' : searchParams.get('completion') === 'auto' ? 'auto' : null}
             activeScreen={({ '#participants': 'participants', '#battle': 'battle', '#analytics': 'analytics', '#more': 'more' } as const)[location.hash] ?? 'calendar'}
           />
         </main>
       ) : user ? (
         <main className="mx-auto w-full max-w-6xl px-4 py-4 pb-28">
           {roleSwitch}
-          <UserZoomPanel userId={user.id} />
+          <UserZoomPanel userId={user.id} targetSessionId={searchParams.get('sessionId')} />
         </main>
       ) : isRestoringSession ? (
         <main className="mx-auto w-full max-w-6xl px-4 py-4 pb-28 text-sm text-white/55">

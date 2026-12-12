@@ -31,6 +31,11 @@ export default function InfoPage() {
         <p className="text-[color:var(--text-secondary)] mt-3 leading-relaxed">
           {data.description}
         </p>
+        {location.pathname === '/privacy' && (
+          <p className="text-[color:var(--text-secondary)] mt-3 leading-relaxed">
+            Інформацію про AI-планування місяця буде опубліковано після затвердження умов приватності.
+          </p>
+        )}
 
         <div className="mt-8 flex flex-wrap gap-3">
           <button

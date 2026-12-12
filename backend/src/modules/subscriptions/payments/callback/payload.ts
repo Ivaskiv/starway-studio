@@ -21,6 +21,14 @@ export type WayForPayPayload = {
   reasonCode?: string
 }
 
+function preserveAmount(payload: WayForPayPayload, source?: string): WayForPayPayload {
+  if (typeof payload.amount !== 'number') return payload
+  if (!source) return { ...payload, amount: undefined }
+  const matches = [...source.matchAll(/"amount"\s*:\s*(-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])/g)]
+  if (matches.length !== 1 || Number(matches[0][1]) !== payload.amount) return { ...payload, amount: undefined }
+  return { ...payload, amount: matches[0][1] }
+}
+
 function parseSerializedPayload(value: unknown): WayForPayPayload | null {
   if (typeof value !== 'string') return null
 
@@ -41,7 +49,7 @@ function parseSerializedPayload(value: unknown): WayForPayPayload | null {
       const parsed = JSON.parse(candidate.slice(start, end + 1)) as unknown
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         const payload = parsed as WayForPayPayload
-        if (payload.orderReference || payload.order_reference) return payload
+        if (payload.orderReference || payload.order_reference) return preserveAmount(payload, candidate)
       }
     } catch {
       // Try the next raw/decoded candidate.
@@ -51,11 +59,11 @@ function parseSerializedPayload(value: unknown): WayForPayPayload | null {
   return null
 }
 
-export function parseWayForPayPayload(body: unknown): WayForPayPayload | null {
+export function parseWayForPayPayload(body: unknown, rawJson?: string): WayForPayPayload | null {
   if (body && typeof body === 'object' && !Array.isArray(body)) {
     const payload = body as WayForPayPayload
     if (payload.orderReference || payload.order_reference) {
-      return payload
+      return preserveAmount(payload, rawJson)
     }
   }
 

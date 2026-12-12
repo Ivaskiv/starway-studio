@@ -1,4 +1,5 @@
 import { openai } from '../../lib/openai.js'
+import { SPHERE_LABELS } from './types.js'
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions/completions.js'
 import { runGuardedAiTask, stableHash } from '../../services/aiGuard.service.js'
 import type {
@@ -57,8 +58,8 @@ function formatScoreSummary(scores: WheelScore[]): string {
 
 function buildWheelFallbackInsights(weakest: WheelScore, focus: WheelScore): WheelInsights {
   return {
-    analysis: `Фокус на сфері ${focus.categoryId}. Слабка сфера ${weakest.categoryId} потребує системної уваги.`,
-    diagnosis: `Дисбаланс концентрується навколо ${weakest.categoryId}, і він тягне інші сфери вниз.`,
+    analysis: `Сфера фокусу — ${SPHERE_LABELS[focus.categoryId]}. Більше уваги варто приділити сфері «${SPHERE_LABELS[weakest.categoryId]}».`,
+    diagnosis: `Найнижчу оцінку має сфера «${SPHERE_LABELS[weakest.categoryId]}». Це напрям для поступових змін.`,
     personalityProfile: {
       decisionStyle: 'зважений',
       motivationType: 'мета',
@@ -72,15 +73,15 @@ function buildWheelFallbackInsights(weakest: WheelScore, focus: WheelScore): Whe
     },
     actionPlan: Array.from({ length: 7 }, (_, index) => ({
       day: index + 1,
-      action: `Зробити один крок у сфері ${weakest.categoryId}`,
+      action: `Зробити один невеликий крок у сфері «${SPHERE_LABELS[weakest.categoryId]}»`,
     })),
     adaptiveMissions: [
       {
-        mission: `Стабілізувати ${weakest.categoryId}`,
+        mission: `Підтримати сферу «${SPHERE_LABELS[weakest.categoryId]}»`,
         rationale: 'Це зменшить основний перекіс колеса.',
       },
       {
-        mission: `Підтримати ${focus.categoryId}`,
+        mission: `Розвивати сферу «${SPHERE_LABELS[focus.categoryId]}»`,
         rationale: 'Сильна сфера допомагає утримати ритм.',
       },
       {

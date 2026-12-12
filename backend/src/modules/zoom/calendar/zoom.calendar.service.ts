@@ -148,7 +148,7 @@ export async function getCalendarSessions(args: {
   }
 
   const zoomAccess = await getUserAccessState(userId)
-  const userIsSubscriber = zoomAccess.state === 'FOCUS_ACTIVE'
+  const userIsSubscriber = zoomAccess.state === 'FOCUS_ACTIVE' || zoomAccess.state === 'TEST_FOCUS_ACTIVE'
 
   if (zoomAccess.state === 'PREMIUM') {
     const sessions = selectCanonicalMondayGroupPracticeSessions(await prisma.zoomSession.findMany({

@@ -6,6 +6,7 @@ export type ZoomCompletionDraftUnavailableReason =
   | 'forbidden'
   | 'recording_missing'
   | 'transcript_missing'
+  | 'session_ineligible'
 
 export type ZoomCompletionDraftResult =
   | {
@@ -14,6 +15,10 @@ export type ZoomCompletionDraftResult =
       summary: string | null
       keyPoints: string[]
       recordingUrl: string | null
+      scheduledAt: string
+      durationMinutes: number | null
+      bookingCount: number
+      verifiedAttendanceCount: number | null
     }
   | {
       available: false
@@ -29,7 +34,7 @@ export type ZoomCompletionDraftActor = {
 function isCoachAuthorized(actor: ZoomCompletionDraftActor, session: { expertId: string | null }) {
   const role = String(actor.role ?? '').toUpperCase()
   if (role === 'ADMIN' || role === 'SUPERADMIN') return true
-  return Boolean(actor.expertId && actor.expertId === session.expertId)
+  return Boolean(role === 'EXPERT' && actor.expertId && actor.expertId === session.expertId)
 }
 
 function normalizeText(value: unknown): string | null {
@@ -49,7 +54,10 @@ export async function getZoomCompletionDraft(input: {
       topic: true,
       type: true,
       scheduledAt: true,
+      status: true,
       postSessionReport: true,
+      requests: true,
+      attendees: { select: { userId: true, attended: true } },
     },
   })
 
@@ -61,14 +69,17 @@ export async function getZoomCompletionDraft(input: {
     return { available: false, reason: 'forbidden' }
   }
 
-  const report = parseZoomPostReport(session.postSessionReport)
-  const transcript = normalizeText(report?.transcript)
-  if (!transcript) {
-    return {
-      available: false,
-      reason: report?.audioUrl || report?.audioFileId ? 'transcript_missing' : 'recording_missing',
-    }
+  const requests = session.requests && typeof session.requests === 'object' && !Array.isArray(session.requests)
+    ? session.requests as Record<string, unknown> : null
+  const requestType = typeof requests?.type === 'string' ? requests.type.trim().toLowerCase() : null
+  if (session.status === 'CANCELLED' || session.status === 'COMPLETED' ||
+      session.type !== 'GROUP' || (requestType !== null && requestType !== 'group_practice')) {
+    return { available: false, reason: 'session_ineligible' }
   }
+
+  const report = parseZoomPostReport(session.postSessionReport)
+  const meta = requests ?? {}
+  const durationMinutes = typeof meta.durationMinutes === 'number' && Number.isFinite(meta.durationMinutes) && meta.durationMinutes > 0 ? meta.durationMinutes : null
 
   return {
     available: true,
@@ -76,5 +87,9 @@ export async function getZoomCompletionDraft(input: {
     summary: normalizeText(report?.summary),
     keyPoints: report?.insights ?? [],
     recordingUrl: normalizeText(report?.audioUrl),
+    scheduledAt: session.scheduledAt.toISOString(),
+    durationMinutes,
+    bookingCount: session.attendees.length,
+    verifiedAttendanceCount: typeof report?.actualAttendeeCount === 'number' ? report.actualAttendeeCount : null,
   }
 }

@@ -21,6 +21,45 @@ import {
 import { getRecoveryPolicy } from './recoveryPolicy.js';
 import { rewardEngine } from '../gamification/reward.engine.js';
 import { ensureUserExpertId } from '../ai-mentor/helpers.js';
+import { prisma } from '../../db/client.js';
+import { getSessionMeta } from './helpers.js';
+import { generateMicroTasksFromEntry } from '../microTask/service.js';
+
+export async function retryMorningMicroTasks(req: AuthenticatedRequest, res: Response) {
+  if (!req.user) return res.status(401).json({ error: 'Unauthorized' })
+
+  try {
+    const userId = req.user.id
+    const entryId = req.params.entryId
+    const entry = await prisma.dailyEntry.findFirst({
+      where: { id: entryId, userId },
+      select: { content: true },
+    })
+    if (!entry) return res.status(404).json({ error: 'entry_not_found' })
+
+    const completedAt = getSessionMeta(entry.content, 'morning').completedAt
+    if (typeof completedAt !== 'string' || !completedAt.trim()) {
+      return res.status(409).json({ error: 'morning_not_finalized' })
+    }
+
+    const where = { userId, generatedFromEntryId: entryId, status: { not: 'manual' } }
+    if (await prisma.microTask.findFirst({ where, select: { id: true } })) {
+      return res.json({ result: 'already_existing' })
+    }
+
+    let alreadyExisting = false
+    await generateMicroTasksFromEntry(userId, entryId, {
+      replaceExisting: false,
+      onExisting: () => { alreadyExisting = true },
+    })
+    const exists = await prisma.microTask.findFirst({ where, select: { id: true } })
+    if (!exists) return res.status(500).json({ result: 'failed' })
+    return res.json({ result: alreadyExisting ? 'already_existing' : 'completed' })
+  } catch (error) {
+    console.error('[daily-cycle] microtask retry failed', error)
+    return res.status(500).json({ result: 'failed' })
+  }
+}
 
 function isDailySessionPayload(
   payload: DailyEntryInput | { session?: 'morning' | 'evening'; answers?: unknown; date?: unknown; regenerateMicroTasks?: unknown; finalize?: unknown; channel?: unknown },

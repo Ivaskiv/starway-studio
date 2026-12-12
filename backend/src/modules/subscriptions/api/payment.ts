@@ -122,6 +122,25 @@ export async function initiateSubscriptionPaymentHandler(req: AuthenticatedReque
       })
     }
 
+    if (productId === 'absystem_ai') {
+      if (planCode !== '1month_upgrade') return res.status(400).json({ error: 'invalid_plan' })
+      const plan = resolveEcosystemPaymentPlan('absystem_ai', '1month_upgrade')
+      if (!plan) return res.status(503).json({ error: 'payment_not_configured' })
+      try {
+        const checkout = await buildEcosystemPaymentCheckoutSession('absystem_ai', '1month_upgrade', userId, {
+          source, targetPath: targetPath || undefined, focusAiUpgrade: true,
+        })
+        return res.json({ ok: true, productId: 'absystem_ai', planCode: '1month_upgrade',
+          amount: plan.amount, currency: 'UAH', checkoutUrl: checkout.checkoutUrl,
+          paymentUrl: checkout.checkoutUrl, orderReference: checkout.orderReference })
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : ''
+        if (reason === 'FOCUS_AI_UPGRADE_INELIGIBLE') return res.status(403).json({ error: reason })
+        if (reason === 'UPGRADE_CHECKOUT_CONFLICT') return res.status(409).json({ error: reason })
+        throw err
+      }
+    }
+
     if (productId === stankeyManifest.productId) {
       const selectedPlan = stankeyManifest.pricing.plans.find(plan => plan.id === planCode)
       if (!selectedPlan) {

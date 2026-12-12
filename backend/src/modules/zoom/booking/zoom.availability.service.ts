@@ -2,6 +2,7 @@
 // Recurring availability slots + session generation for Expert
 
 import { Prisma, ZoomSessionType as PrismaZoomSessionType, ZoomStatus } from '@starway/db/prisma-client';
+import { randomUUID } from 'node:crypto';
 import { prisma } from '../../../db/client.js';
 import {
   createFullSession,
@@ -584,6 +585,7 @@ export type CoachRescheduleResult = {
     updatedAt: Date;
   };
   idempotent: boolean;
+  occurrenceId: string;
 };
 
 function isIndividualSession(session: {
@@ -608,6 +610,7 @@ function withRescheduleHistory(
   oldScheduledAt: Date,
   newScheduledAt: Date,
   actorUserId: string | null,
+  occurrenceId: string,
 ): Prisma.InputJsonValue {
   const current = requests && !Array.isArray(requests) && typeof requests === 'object'
     ? requests as Prisma.JsonObject
@@ -625,6 +628,7 @@ function withRescheduleHistory(
         oldScheduledAt: oldScheduledAt.toISOString(),
         newScheduledAt: newScheduledAt.toISOString(),
         actorUserId,
+        occurrenceId,
         occurredAt: new Date().toISOString(),
       },
     ],
@@ -642,173 +646,236 @@ function rescheduleError(code: string): Error {
   return new Error(code);
 }
 
+function isCompletedRescheduleEventFor(
+  event: { state: string | null; payload: Prisma.JsonValue },
+  occurrenceId: string,
+  sessionId: string,
+  scheduledAt: Date,
+): boolean {
+  const payload = event.payload && !Array.isArray(event.payload) && typeof event.payload === 'object'
+    ? event.payload as Record<string, unknown>
+    : {}
+  return event.state === 'COMPLETED'
+    && payload.occurrenceId === occurrenceId
+    && payload.sessionId === sessionId
+    && payload.newScheduledAt === scheduledAt.toISOString()
+}
+
+type CoachRescheduleInput = {
+  sessionId: string;
+  expertId: string;
+  scheduledAt: Date;
+  actorUserId?: string | null;
+  occurrenceId?: string;
+};
+
+export type LockedRescheduleSession = {
+  id: string;
+  expertId: string | null;
+  scheduledAt: Date;
+  topic: string;
+  status: ZoomStatus;
+  type: PrismaZoomSessionType;
+  capacity: number;
+  requests: Prisma.JsonValue;
+  postSessionReport: Prisma.JsonValue | null;
+  createdAt: Date;
+  updatedAt: Date;
+  attendees: Array<{ id: string; userId: string; attended: boolean }>;
+  commerceRequests: Array<{ id: string; status: string }>;
+  swapRequestsFrom: Array<{ id: string }>;
+};
+
+export type ReschedulePostCommitEffect = {
+  session: { id: string; scheduledAt: Date; topic: string; requests: unknown };
+  attendeeUserIds: string[];
+  oldScheduledAt: Date;
+  occurrenceId: string;
+  isIndividual?: boolean;
+};
+
+export async function lockAndLoadCoachManagedRescheduleSession(
+  tx: Prisma.TransactionClient,
+  input: CoachRescheduleInput,
+): Promise<LockedRescheduleSession> {
+  const original = await tx.zoomSession.findUnique({
+    where: { id: input.sessionId },
+    select: { scheduledAt: true },
+  });
+  if (!original) throw rescheduleError('RESCHEDULE_SESSION_NOT_FOUND');
+
+  for (const key of rescheduleLockKeys(input.expertId, [original.scheduledAt, input.scheduledAt])) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+  }
+  await tx.$queryRaw`SELECT id FROM "Expert" WHERE id = ${input.expertId} FOR UPDATE`;
+  await tx.$queryRaw`SELECT id FROM "ZoomSession" WHERE id = ${input.sessionId} FOR UPDATE`;
+
+  const session = await tx.zoomSession.findUnique({
+    where: { id: input.sessionId },
+    include: {
+      attendees: { select: { id: true, userId: true, attended: true } },
+      commerceRequests: { select: { id: true, status: true } },
+      swapRequestsFrom: { select: { id: true } },
+    },
+  });
+  if (!session) throw rescheduleError('RESCHEDULE_SESSION_NOT_FOUND');
+  return session;
+}
+
+export async function validateCoachManagedSessionReschedule(
+  tx: Prisma.TransactionClient,
+  input: CoachRescheduleInput,
+  session: LockedRescheduleSession,
+): Promise<{ isIndividual: boolean }> {
+  if (session.expertId !== input.expertId) throw rescheduleError('RESCHEDULE_FORBIDDEN');
+  if (session.status !== ZoomStatus.SCHEDULED || session.postSessionReport !== null) {
+    throw rescheduleError('RESCHEDULE_SESSION_IMMUTABLE');
+  }
+
+  const isIndividual = isIndividualSession(session);
+  if (isIndividual) {
+    if (session.attendees.some((attendee) => attendee.attended)) throw rescheduleError('RESCHEDULE_ATTENDEES_LOCKED');
+    if (session.commerceRequests.some((request) => request.status !== 'PAID')) throw rescheduleError('RESCHEDULE_COMMERCE_LOCKED');
+    if (session.swapRequestsFrom.length > 0) throw rescheduleError('RESCHEDULE_SWAP_LOCKED');
+    if (sessionDurationMinutes(session.requests) !== INDIVIDUAL_DURATION_MINUTES) throw rescheduleError('RESCHEDULE_DURATION_UNSUPPORTED');
+
+    const availability = await getIndividualAvailabilityForScheduledAt({
+      expertId: input.expertId,
+      scheduledAt: input.scheduledAt,
+      db: tx,
+      excludeSessionId: session.id,
+    });
+    if (!availability.candidate.available) throw rescheduleError('RESCHEDULE_TARGET_UNAVAILABLE');
+    return { isIndividual };
+  }
+
+  if (!isGroupPracticeSession(session)) throw rescheduleError('RESCHEDULE_SESSION_IMMUTABLE');
+  if (session.scheduledAt <= new Date()) throw rescheduleError('RESCHEDULE_SESSION_IMMUTABLE');
+  if (session.attendees.some((attendee) => attendee.attended)) throw rescheduleError('RESCHEDULE_ATTENDEES_LOCKED');
+  if (session.commerceRequests.length > 0) throw rescheduleError('RESCHEDULE_COMMERCE_LOCKED');
+  if (session.swapRequestsFrom.length > 0) throw rescheduleError('RESCHEDULE_SWAP_LOCKED');
+
+  const targetEnd = new Date(input.scheduledAt.getTime() + sessionDurationMinutes(session.requests) * 60_000);
+  const date = getKyivDateKey(input.scheduledAt);
+  const effectiveAvailability = await loadEffectiveAvailabilityForDate(tx, input.expertId, date);
+  const workingWindows = windowsForDate(effectiveAvailability.slots, date, effectiveAvailability.source, true);
+  if (!workingWindows.some((window) => input.scheduledAt >= window.start && targetEnd <= window.end)) {
+    throw rescheduleError('RESCHEDULE_OUTSIDE_AVAILABILITY');
+  }
+  const conflicts = await tx.zoomSession.findMany({
+    where: {
+      expertId: input.expertId,
+      id: { not: session.id },
+      status: { not: ZoomStatus.CANCELLED },
+      scheduledAt: { lt: targetEnd },
+    },
+    select: { scheduledAt: true, requests: true },
+  });
+  if (conflicts.some((candidate) => intervalOverlaps(
+    input.scheduledAt,
+    targetEnd,
+    candidate.scheduledAt,
+    new Date(candidate.scheduledAt.getTime() + sessionDurationMinutes(candidate.requests) * 60_000),
+  ))) {
+    throw rescheduleError('RESCHEDULE_TARGET_UNAVAILABLE');
+  }
+  return { isIndividual };
+}
+
 /**
  * Canonical coach command for moving disposable individual inventory and a
  * future Group Practice in place. Commerce, reports and swaps remain
  * immutable; Group Practice keeps its existing attendee records atomically.
  */
-export async function rescheduleCoachManagedSession(input: {
-  sessionId: string;
-  expertId: string;
-  scheduledAt: Date;
-  actorUserId?: string | null;
-}): Promise<CoachRescheduleResult> {
+export async function rescheduleCoachManagedSessionInTransaction(
+  tx: Prisma.TransactionClient,
+  input: CoachRescheduleInput,
+  options?: { beforeReschedule?: (session: LockedRescheduleSession) => Promise<void> | void },
+): Promise<{ result: CoachRescheduleResult; postCommitEffect: ReschedulePostCommitEffect | null }> {
   if (!Number.isFinite(input.scheduledAt.getTime()) || input.scheduledAt <= new Date()) {
     throw rescheduleError('RESCHEDULE_INVALID_TIME');
   }
+  const occurrenceId = input.occurrenceId ?? randomUUID();
+  const eventId = `zoom-group-practice-rescheduled:${occurrenceId}`;
+  const session = await lockAndLoadCoachManagedRescheduleSession(tx, input);
+  if (session.expertId !== input.expertId) throw rescheduleError('RESCHEDULE_FORBIDDEN');
+  await options?.beforeReschedule?.(session);
 
-  try {
-    let groupPracticeNotification: {
-      session: { id: string; scheduledAt: Date; topic: string; requests: unknown }
-      attendeeUserIds: string[]
-      oldScheduledAt: Date
-    } | null = null
-    const result = await prisma.$transaction(async (tx) => {
-      const original = await tx.zoomSession.findUnique({
-        where: { id: input.sessionId },
-        select: { scheduledAt: true },
-      });
-      if (!original) throw rescheduleError('RESCHEDULE_SESSION_NOT_FOUND');
-
-      for (const key of rescheduleLockKeys(input.expertId, [original.scheduledAt, input.scheduledAt])) {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
-      }
-      // The availability definition and the moving row are protected in the
-      // same order used by commerce approval: coach first, then session.
-      await tx.$queryRaw`SELECT id FROM "Expert" WHERE id = ${input.expertId} FOR UPDATE`;
-      await tx.$queryRaw`SELECT id FROM "ZoomSession" WHERE id = ${input.sessionId} FOR UPDATE`;
-
-      const session = await tx.zoomSession.findUnique({
-        where: { id: input.sessionId },
-        include: {
-          attendees: { select: { id: true, userId: true, attended: true } },
-          commerceRequests: { select: { id: true, status: true } },
-          swapRequestsFrom: { select: { id: true } },
-        },
-      });
-      if (!session) throw rescheduleError('RESCHEDULE_SESSION_NOT_FOUND');
-      if (session.expertId !== input.expertId) throw rescheduleError('RESCHEDULE_FORBIDDEN');
-
-      if (session.scheduledAt.getTime() === input.scheduledAt.getTime()) {
-        return { session, idempotent: true };
-      }
-      if (session.status !== ZoomStatus.SCHEDULED
-        || session.postSessionReport !== null) {
-        throw rescheduleError('RESCHEDULE_SESSION_IMMUTABLE');
-      }
-      if (isIndividualSession(session)) {
-        if (session.attendees.length > 0 || session.attendees.some((attendee) => attendee.attended)) {
-          throw rescheduleError('RESCHEDULE_ATTENDEES_LOCKED');
-        }
-        if (session.commerceRequests.length > 0) {
-          throw rescheduleError('RESCHEDULE_COMMERCE_LOCKED');
-        }
-        if (session.swapRequestsFrom.length > 0) {
-          throw rescheduleError('RESCHEDULE_SWAP_LOCKED');
-        }
-        if (sessionDurationMinutes(session.requests) !== INDIVIDUAL_DURATION_MINUTES) {
-          throw rescheduleError('RESCHEDULE_DURATION_UNSUPPORTED');
-        }
-
-        const availability = await getIndividualAvailabilityForScheduledAt({
-          expertId: input.expertId,
-          scheduledAt: input.scheduledAt,
-          db: tx,
-          excludeSessionId: session.id,
-        });
-        if (!availability.candidate.available) {
-          throw rescheduleError('RESCHEDULE_TARGET_UNAVAILABLE');
-        }
-
-        const updated = await tx.zoomSession.update({
-          where: { id: session.id },
-          data: { scheduledAt: input.scheduledAt },
-        });
-        return { session: updated, idempotent: false };
-      }
-
-      if (!isGroupPracticeSession(session)) {
-        throw rescheduleError('RESCHEDULE_SESSION_IMMUTABLE');
-      }
-      if (session.scheduledAt <= new Date()) {
-        throw rescheduleError('RESCHEDULE_SESSION_IMMUTABLE');
-      }
-      if (session.attendees.some((attendee) => attendee.attended)) {
-        throw rescheduleError('RESCHEDULE_ATTENDEES_LOCKED');
-      }
-      if (session.commerceRequests.length > 0) {
-        throw rescheduleError('RESCHEDULE_COMMERCE_LOCKED');
-      }
-      if (session.swapRequestsFrom.length > 0) {
-        throw rescheduleError('RESCHEDULE_SWAP_LOCKED');
-      }
-
-      const targetEnd = new Date(input.scheduledAt.getTime() + sessionDurationMinutes(session.requests) * 60_000);
-      const date = getKyivDateKey(input.scheduledAt);
-      const effectiveAvailability = await loadEffectiveAvailabilityForDate(tx, input.expertId, date);
-      const workingWindows = windowsForDate(effectiveAvailability.slots, date, effectiveAvailability.source, true);
-      if (!workingWindows.some((window) => input.scheduledAt >= window.start && targetEnd <= window.end)) {
-        throw rescheduleError('RESCHEDULE_TARGET_UNAVAILABLE');
-      }
-      const conflicts = await tx.zoomSession.findMany({
-        where: {
-          expertId: input.expertId,
-          id: { not: session.id },
-          status: { not: ZoomStatus.CANCELLED },
-          scheduledAt: { lt: targetEnd },
-        },
-        select: { scheduledAt: true, requests: true },
-      });
-      if (conflicts.some((candidate) => intervalOverlaps(
-        input.scheduledAt,
-        targetEnd,
-        candidate.scheduledAt,
-        new Date(candidate.scheduledAt.getTime() + sessionDurationMinutes(candidate.requests) * 60_000),
-      ))) {
-        throw rescheduleError('RESCHEDULE_TARGET_UNAVAILABLE');
-      }
-
-      const updated = await tx.zoomSession.update({
-        where: { id: session.id },
-        data: {
-          scheduledAt: input.scheduledAt,
-          requests: withRescheduleHistory(
-            session.requests,
-            session.scheduledAt,
-            input.scheduledAt,
-            input.actorUserId ?? null,
-          ),
-        },
-      });
-      await tx.event.create({
-        data: {
-          id: `zoom-group-practice-rescheduled:${session.id}:${session.scheduledAt.getTime()}:${input.scheduledAt.getTime()}`,
-          userId: input.actorUserId ?? null,
-          type: 'ZOOM_GROUP_PRACTICE_RESCHEDULED',
-          source: 'zoom',
-          state: 'COMPLETED',
-          payload: {
-            actorUserId: input.actorUserId ?? null,
-            sessionId: session.id,
-            oldScheduledAt: session.scheduledAt.toISOString(),
-            newScheduledAt: input.scheduledAt.toISOString(),
-            attendeesCount: session.attendees.length,
-          },
-        },
-      });
-      groupPracticeNotification = {
-        session: updated,
-        attendeeUserIds: session.attendees.map((attendee) => attendee.userId),
-        oldScheduledAt: session.scheduledAt,
-      }
-      return { session: updated, idempotent: false };
-    }, {
-      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-    });
-    if (groupPracticeNotification) {
-      await rescheduleGroupPracticeNotifications(groupPracticeNotification)
+  const existingEvent = await tx.event.findUnique({
+    where: { id: eventId },
+    select: { state: true, payload: true },
+  });
+  if (existingEvent) {
+    if (isCompletedRescheduleEventFor(existingEvent, occurrenceId, session.id, input.scheduledAt)) {
+      return { result: { session, idempotent: true, occurrenceId }, postCommitEffect: null };
     }
-    return result
+    throw rescheduleError('RESCHEDULE_OCCURRENCE_CONFLICT');
+  }
+  if (session.scheduledAt.getTime() === input.scheduledAt.getTime()) {
+    return { result: { session, idempotent: true, occurrenceId }, postCommitEffect: null };
+  }
+
+  const { isIndividual } = await validateCoachManagedSessionReschedule(tx, input, session);
+  const updated = await tx.zoomSession.update({
+    where: { id: session.id },
+    data: {
+      scheduledAt: input.scheduledAt,
+      requests: withRescheduleHistory(
+        session.requests,
+        session.scheduledAt,
+        input.scheduledAt,
+        input.actorUserId ?? null,
+        occurrenceId,
+      ),
+    },
+  });
+  const event = await tx.event.upsert({
+    where: { id: eventId },
+    update: {},
+    create: {
+      id: eventId,
+      userId: input.actorUserId ?? null,
+      type: 'ZOOM_GROUP_PRACTICE_RESCHEDULED',
+      source: 'zoom',
+      state: 'COMPLETED',
+      payload: {
+        actorUserId: input.actorUserId ?? null,
+        occurrenceId,
+        sessionId: session.id,
+        oldScheduledAt: session.scheduledAt.toISOString(),
+        newScheduledAt: input.scheduledAt.toISOString(),
+        attendeesCount: session.attendees.length,
+      },
+    },
+  });
+  if (!isCompletedRescheduleEventFor(event, occurrenceId, session.id, input.scheduledAt)) {
+    throw rescheduleError('RESCHEDULE_OCCURRENCE_CONFLICT');
+  }
+  const postCommitEffect = session.attendees.length > 0
+    ? {
+      session: updated,
+      attendeeUserIds: session.attendees.map((attendee) => attendee.userId),
+      oldScheduledAt: session.scheduledAt,
+      occurrenceId,
+      ...(isIndividual ? { isIndividual: true } : {}),
+    }
+    : null;
+  return {
+    result: { session: updated, idempotent: false, occurrenceId },
+    postCommitEffect,
+  };
+}
+
+export async function rescheduleCoachManagedSession(input: CoachRescheduleInput): Promise<CoachRescheduleResult> {
+  try {
+    let postCommitEffect: ReschedulePostCommitEffect | null = null;
+    const result = await prisma.$transaction(async (tx) => {
+      const outcome = await rescheduleCoachManagedSessionInTransaction(tx, input);
+      postCommitEffect = outcome.postCommitEffect;
+      return outcome.result;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    if (postCommitEffect) await rescheduleGroupPracticeNotifications(postCommitEffect);
+    return result;
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
       throw rescheduleError('RESCHEDULE_CONCURRENT_MODIFICATION');

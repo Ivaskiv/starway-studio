@@ -7,6 +7,85 @@ import { notificationJobService } from '../../../../services/notifications/servi
 export const FOCUS_PAYMENT_ONBOARDING_EVENT = 'FOCUS_PAYMENT_ONBOARDING'
 export const FOCUS_PAYMENT_ONBOARDING_JOB_KIND = 'FOCUS_PAYMENT_ONBOARDING'
 
+/** Return the first-lead instant using local Kyiv calendar days, including DST. */
+export function resolveFocusFirstLeadAt(activation: Date): Date {
+  if (!Number.isFinite(activation.getTime())) throw new Error('invalid_focus_activation')
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short',
+  }).formatToParts(activation)
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]))
+  const weekdays: Record<string, number> = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 }
+  const weekday = weekdays[values.weekday]
+  if (weekday === undefined) throw new Error('invalid_kyiv_weekday')
+  const localTarget = new Date(Date.UTC(Number(values.year), Number(values.month) - 1, Number(values.day) + ((7 - weekday) % 7) + 8, 10))
+  const offsetParts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Kyiv', timeZoneName: 'shortOffset',
+  }).formatToParts(localTarget)
+  const offset = offsetParts.find((part) => part.type === 'timeZoneName')?.value
+  const match = /^GMT([+-])(\d{1,2})(?::(\d{2}))?$/.exec(offset ?? '')
+  if (!match) throw new Error('invalid_kyiv_offset')
+  const minutes = (Number(match[2]) * 60 + Number(match[3] ?? 0)) * (match[1] === '+' ? 1 : -1)
+  return new Date(localTarget.getTime() - minutes * 60_000)
+}
+
+export async function resolveFirstConfirmedFocusPayment(userId: string) {
+  return prisma.paymentLog.findFirst({
+    where: {
+      userId, status: 'SUCCESS', processedAt: { not: null },
+      OR: [
+        { orderReference: { startsWith: 'focus_' } },
+        { metadata: { path: ['productId'], equals: 'focus' } },
+      ],
+    },
+    select: { id: true, processedAt: true },
+    orderBy: [{ processedAt: 'asc' }, { id: 'asc' }],
+  })
+}
+
+/** Recovered on both an initial confirmed callback and an authenticated replay. */
+export async function enqueueFocusFirstLeadForPayment(orderReference: string): Promise<void> {
+  const payment = await prisma.paymentLog.findUnique({
+    where: { orderReference },
+    select: { userId: true, status: true, processedAt: true, metadata: true },
+  })
+  const metadata = payment?.metadata
+  const productId = metadata && typeof metadata === 'object' && !Array.isArray(metadata)
+    ? metadata.productId : undefined
+  if (!payment || payment.status !== 'SUCCESS' || !payment.processedAt ||
+      (productId !== 'focus' && !(productId == null && orderReference.startsWith('focus_')))) return
+
+  const first = await resolveFirstConfirmedFocusPayment(payment.userId)
+  if (!first?.processedAt || !Number.isFinite(first.processedAt.getTime())) throw new Error('focus_first_lead_activation_missing')
+  const subscription = await prisma.productSubscription.findFirst({
+    where: { userId: payment.userId, product: { code: { equals: 'focus', mode: 'insensitive' } } },
+    select: { id: true },
+  })
+  if (!subscription) throw new Error('focus_first_lead_subscription_missing')
+  if (!await notificationJobService.isQueueAvailable()) throw new Error('focus_first_lead_queue_unavailable')
+  const idempotencyKey = `focus-to-ai-first-lead:${first.id}`
+  await notificationJobService.enqueueOnce(NotificationType.AI_REMINDER, {
+    event: 'FOCUS_TO_AI_FIRST_LEAD', userId: payment.userId,
+    payload: {
+      acquisition_context: 'focus_weekly_lifecycle',
+      first_focus_payment_id: first.id,
+      first_focus_activation_at: first.processedAt.toISOString(),
+      focus_subscription_id: subscription.id,
+      idempotencyKey,
+    },
+  }, resolveFocusFirstLeadAt(first.processedAt), idempotencyKey)
+}
+
+/**
+ * PaymentLog is append-only per WayForPay order reference. Unlike
+ * ProductSubscription.paidAt, its first successful `processedAt` survives
+ * FOCUS renewals and is therefore the only existing activation timestamp
+ * suitable for a lifecycle calculation.
+ */
+export async function resolveFirstConfirmedFocusActivation(userId: string): Promise<Date | null> {
+  const payment = await resolveFirstConfirmedFocusPayment(userId)
+  return payment?.processedAt ?? null
+}
+
 type FocusPaymentOnboardingJobPayload = {
   kind: typeof FOCUS_PAYMENT_ONBOARDING_JOB_KIND
   subscriptionId: string

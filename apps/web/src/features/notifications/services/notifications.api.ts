@@ -6,7 +6,7 @@ export const notificationsApi = api.injectEndpoints({
   endpoints: builder => ({
     getNotifications: builder.query<
       Notification[],
-      { limit?: number; unreadOnly?: boolean } | void
+      { limit?: number; unreadOnly?: boolean; channels?: 'all' | 'IN_APP' | 'TELEGRAM' | 'EMAIL' } | void
     >({
       query: (args) => ({
         url: '/notifications/me',

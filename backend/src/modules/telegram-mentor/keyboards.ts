@@ -11,12 +11,6 @@ type InlineKeyboardButton =
 
 const miniAppVersion = process.env.MINIAPP_VERSION?.trim() || 'dev'
 const isDevRuntime = process.env.NODE_ENV !== 'production'
-const isTestPaymentEnabled = isDevRuntime && process.env.TEST_PAYMENT_ENABLED?.trim() === 'true'
-const DEV_TEST_PAYMENT_URL = 'https://secure.wayforpay.com/button/bcd1a02457187'
-const DEV_TEST_PAYMENT_BUTTON = {
-  text: 'ТЕСТ 1 ГРН',
-  url: DEV_TEST_PAYMENT_URL,
-} as const
 const LEGACY_TELEGRAM_MINIAPP_PATH = '/miniapp'
 const CANONICAL_TELEGRAM_MINIAPP_PATH = '/miniapp/zoom-calendar'
 
@@ -103,37 +97,16 @@ function appButton(
   }
 }
 
-function isPaymentButton(button: InlineKeyboardButton): boolean {
-  if ('callback_data' in button) {
-    return button.callback_data === 'open_paid_checkout'
-      || button.callback_data.startsWith('pay_stankey_')
-      || button.callback_data.startsWith('open_focus_payment')
-  }
-
-  if ('url' in button) {
-    return button.url.includes('wayforpay.com')
-      || button.url.includes('/payments/wayforpay/checkout/')
-  }
-
-  return false
-}
-
-// TEMP DEV(18.05.2026): test payment button — Codex
+// This legacy builder has no authenticated recipient or purchase identity.
+// It must not attach an external real-payment link as a test operation.
 export function withDevTestPaymentButton<T extends InlineKeyboardButton>(
   rows: T[][],
-): Array<Array<T | typeof DEV_TEST_PAYMENT_BUTTON>> {
-  if (!isTestPaymentEnabled || !rows.some((row) => row.some(isPaymentButton))) {
-    return rows
-  }
-
-  return [
-    ...rows,
-    [DEV_TEST_PAYMENT_BUTTON],
-  ]
+): T[][] {
+  return rows
 }
 
-export function getDevTestPaymentButton(): typeof DEV_TEST_PAYMENT_BUTTON | null {
-  return isTestPaymentEnabled ? DEV_TEST_PAYMENT_BUTTON : null
+export function getDevTestPaymentButton(): { text: string; url: string } | null {
+  return null
 }
 
 export const supportMenuKeyboard: InlineKeyboard = Markup.inlineKeyboard([

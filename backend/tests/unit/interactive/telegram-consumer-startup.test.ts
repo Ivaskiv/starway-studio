@@ -25,6 +25,7 @@ vi.mock('../../../src/db/client.ts', () => ({
 
 import {
   registerZoomMenuAfterHandlerEnforcement,
+  startCoachTelegramConsumer,
   startInteractiveTelegramConsumers,
   verifyPersistentZoomCalendarMenu,
 } from '../../../src/interactive/telegramConsumerStartup.ts'
@@ -37,7 +38,7 @@ describe('persistent Zoom Calendar bot menu', () => {
   it('rewrites a stale default menu to the current host before accepting its readback', async () => {
     const expectedMenu = {
       type: 'web_app' as const,
-      text: 'ZOOM КАЛЕНДАР' as const,
+      text: 'КАЛЕНДАР' as const,
       web_app: { url: 'https://current.trycloudflare.com/miniapp/zoom-calendar?zoomRole=user' },
     }
     const getChatMenuButton = vi.fn()
@@ -66,7 +67,7 @@ describe('persistent Zoom Calendar bot menu', () => {
     })
     const getChatMenuButton = vi.fn(async () => ({
       type: 'web_app',
-      text: 'ZOOM КАЛЕНДАР',
+      text: 'КАЛЕНДАР',
       web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=user' },
     }))
     const logger = { log: vi.fn(), warn: vi.fn(), error: vi.fn() }
@@ -97,14 +98,14 @@ describe('persistent Zoom Calendar bot menu', () => {
       chatId: 123456,
       menuButton: {
         type: 'web_app',
-        text: 'ZOOM КАЛЕНДАР',
+        text: 'КАЛЕНДАР',
         web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=user' },
       },
     })
     expect(getChatMenuButton).toHaveBeenCalledWith({ chatId: 123456 })
     expect(logger.log).toHaveBeenCalledWith('[ZOOM_MENU_VERIFY]', {
       type: 'web_app',
-      text: 'ZOOM КАЛЕНДАР',
+      text: 'КАЛЕНДАР',
       urlHost: 'miniapp.example',
       matchesExpectedMenu: true,
     })
@@ -115,7 +116,7 @@ describe('persistent Zoom Calendar bot menu', () => {
     const setChatMenuButton = vi.fn(async () => undefined)
     const getChatMenuButton = vi.fn(async () => ({
       type: 'web_app',
-      text: 'ZOOM КАЛЕНДАР',
+      text: 'КАЛЕНДАР',
       web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=user' },
     }))
     const bot = { use, telegram: { setChatMenuButton, getChatMenuButton } } as never
@@ -135,7 +136,7 @@ describe('persistent Zoom Calendar bot menu', () => {
       chatId: 123456,
       menuButton: {
         type: 'web_app',
-        text: 'ZOOM КАЛЕНДАР',
+        text: 'КАЛЕНДАР',
         web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=user' },
       },
     })
@@ -146,7 +147,7 @@ describe('persistent Zoom Calendar bot menu', () => {
     const use = vi.fn()
     const expectedMenu = {
       type: 'web_app',
-      text: 'ZOOM КАЛЕНДАР',
+      text: 'КАЛЕНДАР',
       web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=user' },
     }
     const setChatMenuButton = vi.fn(async () => undefined)
@@ -175,7 +176,7 @@ describe('persistent Zoom Calendar bot menu', () => {
     buildZoomCalendarUrl.mockReturnValueOnce('https://current.trycloudflare.com/miniapp/zoom-calendar')
     const expectedMenu = {
       type: 'web_app',
-      text: 'ZOOM КАЛЕНДАР',
+      text: role === 'user' ? 'КАЛЕНДАР' : 'ZOOM КАЛЕНДАР',
       web_app: { url: `https://current.trycloudflare.com/miniapp/zoom-calendar?zoomRole=${expectedRole}` },
     }
     const staleMenu = {
@@ -205,7 +206,7 @@ describe('persistent Zoom Calendar bot menu', () => {
     expect(getChatMenuButton).toHaveBeenCalledTimes(2)
     expect(logger.log).toHaveBeenCalledWith('[ZOOM_MENU_VERIFY]', {
       type: 'web_app',
-      text: 'ZOOM КАЛЕНДАР',
+      text: role === 'user' ? 'КАЛЕНДАР' : 'ZOOM КАЛЕНДАР',
       urlHost: 'current.trycloudflare.com',
       matchesExpectedMenu: true,
     })
@@ -218,7 +219,7 @@ describe('persistent Zoom Calendar bot menu', () => {
     const coachSetChatMenuButton = vi.fn(async () => undefined)
     const mainGetChatMenuButton = vi.fn(async () => ({
       type: 'web_app',
-      text: 'ZOOM КАЛЕНДАР',
+      text: 'КАЛЕНДАР',
       web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=user' },
     }))
     const coachGetChatMenuButton = vi.fn(async () => ({
@@ -277,11 +278,10 @@ describe('persistent Zoom Calendar bot menu', () => {
       await startInteractiveTelegramConsumers(input)
 
       expect(mainSetChatMenuButton).toHaveBeenCalledTimes(4)
-      expect(coachSetChatMenuButton).toHaveBeenCalledTimes(2)
       expect(mainSetChatMenuButton).toHaveBeenCalledWith({
         menuButton: {
           type: 'web_app',
-          text: 'ZOOM КАЛЕНДАР',
+          text: 'КАЛЕНДАР',
           web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=user' },
         },
       })
@@ -298,21 +298,221 @@ describe('persistent Zoom Calendar bot menu', () => {
           chatId: 123456,
           menuButton: {
             type: 'web_app',
-            text: 'ZOOM КАЛЕНДАР',
+            text: 'КАЛЕНДАР',
             web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=user' },
           },
         }],
       ]))
-      expect(coachSetChatMenuButton.mock.calls).toEqual(expect.arrayContaining([
-        [{ menuButton: expect.objectContaining({ type: 'web_app', web_app: expect.any(Object) }) }],
-      ]))
+      expect(coachSetChatMenuButton.mock.calls).toEqual([
+        [{ menuButton: expect.objectContaining({
+          type: 'web_app',
+          web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=coach' },
+        }) }],
+        [{
+          chatId: 123456,
+          menuButton: {
+            type: 'web_app',
+            text: 'ZOOM КАЛЕНДАР',
+            web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=coach' },
+          },
+        }],
+        [{ menuButton: expect.objectContaining({
+          type: 'web_app',
+          web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=coach' },
+        }) }],
+        [{
+          chatId: 123456,
+          menuButton: {
+            type: 'web_app',
+            text: 'ZOOM КАЛЕНДАР',
+            web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=coach' },
+          },
+        }],
+      ])
       expect(mainGetChatMenuButton).toHaveBeenCalledTimes(4)
       expect(mainGetChatMenuButton).toHaveBeenCalledWith({ chatId: 123456 })
-      expect(coachGetChatMenuButton).toHaveBeenCalledTimes(2)
-      expect(findMany).toHaveBeenCalledTimes(2)
+      expect(coachGetChatMenuButton).toHaveBeenCalledTimes(4)
+      expect(coachGetChatMenuButton).toHaveBeenNthCalledWith(1)
+      expect(coachGetChatMenuButton).toHaveBeenNthCalledWith(2, { chatId: 123456 })
+      expect(coachGetChatMenuButton).toHaveBeenNthCalledWith(3)
+      expect(coachGetChatMenuButton).toHaveBeenNthCalledWith(4, { chatId: 123456 })
+      expect(findMany).toHaveBeenCalledTimes(4)
     } finally {
       vi.unstubAllEnvs()
     }
+  })
+
+  it('refreshes stale persisted COACH private-chat scopes to the current URL on startup', async () => {
+    vi.useFakeTimers()
+    findMany.mockResolvedValue([
+      { telegramChatId: '654321', telegramLinks: [{ chatId: '987654' }] },
+    ])
+    const logger = { log: vi.fn(), warn: vi.fn(), error: vi.fn() }
+    const expectedMenu = {
+      type: 'web_app' as const,
+      text: 'ZOOM КАЛЕНДАР' as const,
+      web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=coach' },
+    }
+    const coachMenus = new Map<number | 'default', typeof expectedMenu>([
+      ['default', {
+        type: 'web_app',
+        text: 'ZOOM КАЛЕНДАР',
+        web_app: { url: 'https://stale.trycloudflare.com/miniapp/zoom-calendar?zoomRole=coach' },
+      }],
+      [654321, {
+        type: 'web_app',
+        text: 'ZOOM КАЛЕНДАР',
+        web_app: { url: 'https://stale.trycloudflare.com/miniapp/zoom-calendar?zoomRole=coach' },
+      }],
+      [987654, {
+        type: 'web_app',
+        text: 'ZOOM КАЛЕНДАР',
+        web_app: { url: 'https://stale.trycloudflare.com/miniapp/zoom-calendar?zoomRole=coach' },
+      }],
+    ])
+    const coachSetChatMenuButton = vi.fn(async ({
+      chatId,
+      menuButton,
+    }: { chatId?: number; menuButton: typeof expectedMenu }) => {
+      coachMenus.set(chatId ?? 'default', menuButton)
+    })
+    const coachGetChatMenuButton = vi.fn(async ({ chatId }: { chatId?: number } = {}) => (
+      coachMenus.get(chatId ?? 'default')
+    ))
+    const coachLaunchBotFn = vi.fn(async () => undefined)
+
+    const startup = startInteractiveTelegramConsumers({
+      main: {
+        bot: {
+          telegram: {
+            getMe: vi.fn(async () => ({ username: 'Test_ABsystem_bot' })),
+            setChatMenuButton: vi.fn(async () => undefined),
+            getChatMenuButton: vi.fn(async () => ({
+              type: 'web_app',
+              text: 'КАЛЕНДАР',
+              web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=user' },
+            })),
+            setMyCommands: vi.fn(async () => undefined),
+            deleteWebhook: vi.fn(async () => undefined),
+          },
+        } as never,
+        botName: 'Starway Main',
+        telegramBotConfig: { token: 'test-token', username: 'Test_ABsystem_bot' },
+        expectedUsername: 'Test_ABsystem_bot',
+        deliveryMode: 'polling',
+        buildSha: 'build-menu',
+        webhookUrl: '',
+        webhookSecret: '',
+        setRunningMode: vi.fn(),
+        launchBotFn: vi.fn(async () => undefined),
+        logger,
+      },
+      coach: {
+        coachToken: 'coach-token',
+        coachBot: {
+          telegram: {
+            getMe: vi.fn(async () => ({ username: 'Test_Coach_bot' })),
+            setChatMenuButton: coachSetChatMenuButton,
+            getChatMenuButton: coachGetChatMenuButton,
+          },
+        } as never,
+        botName: 'Coach',
+        webhookUrl: '',
+        webhookSecret: '',
+        setRunningMode: vi.fn(),
+        launchBotFn: coachLaunchBotFn,
+        logger,
+      },
+      setMainRunningMode: vi.fn(),
+      logger,
+    })
+
+    await vi.runAllTimersAsync()
+    await startup
+
+    expect(coachSetChatMenuButton).toHaveBeenCalledWith({ menuButton: expectedMenu })
+    expect(coachSetChatMenuButton).toHaveBeenCalledWith({ chatId: 654321, menuButton: expectedMenu })
+    expect(coachSetChatMenuButton).toHaveBeenCalledWith({ chatId: 987654, menuButton: expectedMenu })
+    expect(coachGetChatMenuButton).toHaveBeenNthCalledWith(1)
+    expect(coachGetChatMenuButton).toHaveBeenCalledWith({ chatId: 654321 })
+    expect(coachGetChatMenuButton).toHaveBeenCalledWith({ chatId: 987654 })
+    expect(coachMenus.get(654321)).toEqual(expectedMenu)
+    expect(coachMenus.get(987654)).toEqual(expectedMenu)
+    expect(coachLaunchBotFn).toHaveBeenCalledOnce()
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        role: { in: ['ADMIN', 'EXPERT', 'SUPERADMIN'] },
+      }),
+    }))
+    vi.useRealTimers()
+  })
+
+  it('updates each valid persisted COACH chat once when bindings contain duplicate IDs', async () => {
+    findMany.mockResolvedValue([
+      { telegramChatId: '654321', telegramLinks: [{ chatId: '654321' }, { chatId: 'not-a-chat' }] },
+      { telegramChatId: 'invalid', telegramLinks: [{ chatId: '654321' }] },
+    ])
+    const logger = { log: vi.fn(), warn: vi.fn(), error: vi.fn() }
+    const coachSetChatMenuButton = vi.fn(async () => undefined)
+
+    await startCoachTelegramConsumer({
+      coachToken: 'coach-token',
+      coachBot: {
+        telegram: {
+          getMe: vi.fn(async () => ({ username: 'Test_Coach_bot' })),
+          setChatMenuButton: coachSetChatMenuButton,
+          getChatMenuButton: vi.fn(async () => ({
+            type: 'web_app',
+            text: 'ZOOM КАЛЕНДАР',
+            web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=coach' },
+          })),
+        },
+      } as never,
+      botName: 'Coach',
+      webhookUrl: '',
+      webhookSecret: '',
+      setRunningMode: vi.fn(),
+      launchBotFn: vi.fn(async () => undefined),
+      logger,
+    })
+
+    expect(coachSetChatMenuButton.mock.calls.filter(([input]) => input.chatId === 654321)).toHaveLength(1)
+  })
+
+  it('keeps inaccessible persisted COACH chats non-fatal and does not report them synchronized', async () => {
+    findMany.mockResolvedValue([{ telegramChatId: '654321', telegramLinks: [] }])
+    const logger = { log: vi.fn(), warn: vi.fn(), error: vi.fn() }
+    const coachLaunchBotFn = vi.fn(async () => undefined)
+
+    await expect(startCoachTelegramConsumer({
+      coachToken: 'coach-token',
+      coachBot: {
+        telegram: {
+          getMe: vi.fn(async () => ({ username: 'Test_Coach_bot' })),
+          setChatMenuButton: vi.fn(async ({ chatId }) => {
+            if (chatId === 654321) throw new Error('403: chat not found')
+          }),
+          getChatMenuButton: vi.fn(async () => ({
+            type: 'web_app',
+            text: 'ZOOM КАЛЕНДАР',
+            web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=coach' },
+          })),
+        },
+      } as never,
+      botName: 'Coach',
+      webhookUrl: '',
+      webhookSecret: '',
+      setRunningMode: vi.fn(),
+      launchBotFn: coachLaunchBotFn,
+      logger,
+    })).resolves.toBeUndefined()
+
+    expect(logger.warn).toHaveBeenCalledWith('[TELEGRAM_ZOOM_MENU_CHAT_REFRESH_FAILED]', {
+      chatId: '654321',
+      error: '403: chat not found',
+    })
+    expect(logger.log).not.toHaveBeenCalledWith('[ZOOM_MENU_VERIFY]', expect.any(Object))
+    expect(coachLaunchBotFn).toHaveBeenCalledOnce()
   })
 
   it('surfaces a rejected default menu configuration', async () => {
@@ -348,7 +548,7 @@ describe('persistent Zoom Calendar bot menu', () => {
     })
   })
 
-  it('continues development startup when Telegram still reads back an old Cloudflare host', async () => {
+  it('does not launch Coach when its default menu still reads back an old Cloudflare host', async () => {
     vi.stubEnv('NODE_ENV', 'development')
     vi.useFakeTimers()
     buildZoomCalendarUrl.mockReturnValue('https://current.trycloudflare.com/miniapp/zoom-calendar')
@@ -358,6 +558,8 @@ describe('persistent Zoom Calendar bot menu', () => {
       text: 'ZOOM КАЛЕНДАР',
       web_app: { url: 'https://stale.trycloudflare.com/miniapp/zoom-calendar?zoomRole=user' },
     }))
+    const coachLaunchBotFn = vi.fn(async () => undefined)
+    const coachSetRunningMode = vi.fn()
 
     try {
       const startup = startInteractiveTelegramConsumers({
@@ -398,8 +600,8 @@ describe('persistent Zoom Calendar bot menu', () => {
           botName: 'Starway Coach',
           webhookUrl: '',
           webhookSecret: '',
-          setRunningMode: vi.fn(),
-          launchBotFn: vi.fn(async () => undefined),
+          setRunningMode: coachSetRunningMode,
+          launchBotFn: coachLaunchBotFn,
           logger,
         },
         setMainRunningMode: vi.fn(),
@@ -418,9 +620,12 @@ describe('persistent Zoom Calendar bot menu', () => {
       expect(logger.log).toHaveBeenCalledWith('[TELEGRAM_MAIN_READY]', expect.objectContaining({
         deliveryMode: 'polling',
       }))
-      expect(logger.log).toHaveBeenCalledWith('[TELEGRAM_COACH_READY]', expect.objectContaining({
-        deliveryMode: 'polling',
-      }))
+      expect(coachLaunchBotFn).not.toHaveBeenCalled()
+      expect(coachSetRunningMode).not.toHaveBeenCalled()
+      expect(logger.log).not.toHaveBeenCalledWith('[TELEGRAM_COACH_READY]', expect.any(Object))
+      expect(logger.error).toHaveBeenCalledWith('[TELEGRAM_COACH_STARTUP_ERROR]', {
+        error: expect.stringContaining('stale.trycloudflare.com'),
+      })
     } finally {
       vi.useRealTimers()
       vi.unstubAllEnvs()

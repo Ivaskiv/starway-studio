@@ -204,7 +204,7 @@ export const getMicroTasks = safeHandler(async (req, res) => {
   const userId = requireUser(req, res)
   if (!userId) return
 
-  const tasks = await listMicroTasksForUser(userId, 'all')
+  const tasks = await listMicroTasksForUser(userId, 'all', { readOnly: true, includeActivityDate: true })
   res.json(tasks)
 })
 

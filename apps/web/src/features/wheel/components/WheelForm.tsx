@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { toast } from 'react-hot-toast'
 
 import { useAppSelector } from '@/app/hooks'
@@ -27,6 +27,9 @@ interface WheelFormProps {
   onComplete?: (assessmentId: string) => void
   onCancel?: () => void
   freshStart?: boolean
+  onUnconfirmed?: () => void
+  retryDisabled?: boolean
+  responsive?: boolean
 }
 
 const progressWidthClassMap = {
@@ -66,11 +69,15 @@ export const WheelForm = ({
   onComplete,
   onCancel,
   freshStart = false,
+  onUnconfirmed,
+  retryDisabled = false,
+  responsive = false,
 }: WheelFormProps) => {
   const authUserId = useAppSelector((state) => state.auth.user?.id)
   const completeWheel = useAppFlowStore((state) => state.completeWheel)
   const resolvedUserId = userId || authUserId || ''
   const [confirmZeroScore, setConfirmZeroScore] = useState<number | null>(null)
+  const submitting = useRef(false)
   const [infoModal, setInfoModal] = useState<{
     title: string
     text: string
@@ -108,6 +115,7 @@ export const WheelForm = ({
   )
 
   const handleNext = useCallback(async () => {
+    if (submitting.current || retryDisabled) return
     if (activeSphere?.score == null || !canProceed) {
       toast.error('Спочатку обери оцінку')
       return
@@ -132,6 +140,7 @@ export const WheelForm = ({
       return
     }
 
+    submitting.current = true
     try {
       const scores: WheelScore[] = spheres.map((sphere) => ({
         categoryId: sphere.categoryId,
@@ -166,17 +175,18 @@ export const WheelForm = ({
               typeof Reflect.get(error, 'error') === 'string'
             ? String(Reflect.get(error, 'error'))
             : 'Не вдалося зберегти колесо'
-      if (message === 'WHEEL_QUOTA_EXCEEDED') {
-        console.warn('quota soft-limit')
-        localStorage.setItem('wheel_last_completed', Date.now().toString())
-        clearDraft()
-        completeWheel()
-        onComplete?.('quota-soft-limit')
+      const status = typeof error === 'object' && error !== null ? Reflect.get(error, 'status') : undefined
+      const reason = typeof errorData === 'object' && errorData !== null ? Reflect.get(errorData, 'reason') : undefined
+      if (message === 'WHEEL_QUOTA_EXCEEDED' || (typeof error === 'object' && error !== null && Reflect.get(error, 'message') === 'INVALID_WHEEL_RESPONSE') || status === 'FETCH_ERROR' || status === 'TIMEOUT_ERROR' || status === 'PARSING_ERROR' || (typeof status === 'number' && status >= 500) || (status === 403 && reason === 'SUBSCRIPTION_REQUIRED')) {
+        if (onUnconfirmed) onUnconfirmed()
+        else toast.error('Не вдалося підтвердити збереження')
         return
       }
       toast.error(
         message,
       )
+    } finally {
+      submitting.current = false
     }
   }, [
     activeSphere?.score,
@@ -187,6 +197,8 @@ export const WheelForm = ({
     isLastStep,
     nextStep,
     onComplete,
+    onUnconfirmed,
+    retryDisabled,
     resolvedUserId,
     saveWheel,
     spheres,
@@ -302,6 +314,7 @@ export const WheelForm = ({
           }))}
           activeCategoryId={category?.id ?? null}
           size={360}
+          responsive={responsive}
           showInsights={allScoresFilled}
         />
 
@@ -346,11 +359,11 @@ export const WheelForm = ({
         onNoteChange={setNote}
       /> */}
 
-      <div className="flex items-center justify-between gap-3">
+      <div className="grid min-w-0 grid-cols-2 items-center gap-3">
         <Button
           onClick={handleBack}
           variant="ghost"
-          className="glass-button min-w-[160px]"
+          className="glass-button col-span-2 min-h-11 min-w-0 w-full"
         >
           <span className="flex items-center gap-2">
             <ChevronLeft className="h-4 w-4" />
@@ -358,29 +371,32 @@ export const WheelForm = ({
           </span>
         </Button>
 
-        <div className="flex items-center gap-2">
+        <div className="order-first col-span-2 grid min-w-0 w-full grid-cols-4">
           {WHEEL_CATEGORIES.map((item, index) => (
             <button
               key={item.id}
               type="button"
               title={`Перейти до ${item.nameUk}`}
               onClick={() => goToStep(index + 1)}
-              className={[
+              className="flex h-11 min-w-0 items-center justify-center"
+            >
+              <span aria-hidden="true" className={[
                 'h-3 w-3 rounded-full transition-all duration-200',
                 index === activeSphereIndex
                   ? 'bg-[rgb(var(--accent-rgb))]'
                   : index < activeSphereIndex
                   ? 'bg-[rgb(29,158,117)]'
                   : 'bg-white/15',
-              ].join(' ')}
-            />
+              ].join(' ')} />
+            </button>
           ))}
         </div>
 
         <Button
           onClick={handleNext}
+          disabled={isLoading || retryDisabled}
           variant="solid"
-          className="hero-cta-primary min-w-[220px]"
+          className="hero-cta-primary col-span-2 min-h-11 min-w-0 w-full"
         >
           <span className="flex items-center gap-2">
             {isLastStep ? 'Завершити діагностику' : 'Далі'}

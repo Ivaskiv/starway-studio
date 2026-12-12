@@ -7,6 +7,52 @@ import { runWeeklyAnalysis } from '../../../modules/ai-mentor/weekly-analysis/se
 import { NotificationEvent } from '../../notifications/NotificationEvent.js'
 import { notificationService } from '../../notifications/NotificationService.js'
 import { ensureNotificationPreferenceTableAvailability,getMinutesInTimezone,getStartOfUtcDay,getWeekdayInTimezone,hasActiveSchedulerProductEntitlement,hasMentorNotificationAccess,isWithinScheduledMinute } from '../common.js'
+import { withRuntimeAdvisoryLock } from '../../../core/runtime/idempotency.js'
+import { getAccessControlState } from '../../../modules/access/control.service.js'
+
+function getLocalDateKey(now: Date, timezone: string): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now)
+  const value = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value
+  return `${value('year')}-${value('month')}-${value('day')}`
+}
+
+async function dispatchDailyCycleNotification(input: {
+  event: NotificationEvent.DAILY_MORNING_DUE | NotificationEvent.DAILY_EVENING_DUE
+  userId: string
+  timezone: string
+  now: Date
+}): Promise<boolean> {
+  const localDate = getLocalDateKey(input.now, input.timezone)
+  const dailyDeliveryKey = `${input.event}:${localDate}`
+  const lock = await withRuntimeAdvisoryLock({
+    scope: 'daily_cycle_notification',
+    type: input.event,
+    source: 'scheduler',
+    userId: input.userId,
+    requestFingerprint: dailyDeliveryKey,
+    runtimeStage: 'daily_cycle',
+    orchestrationPath: ['scheduler', 'daily_cycle', input.event],
+  }, async () => {
+    const existing = await prisma.notification.findFirst({
+      where: {
+        userId: input.userId,
+        data: { path: ['dailyDeliveryKey'], equals: dailyDeliveryKey },
+      },
+      select: { id: true },
+    })
+    if (existing) return false
+
+    await notificationService.scheduleDailyCycleOnce(input.event, input.userId, input.now, localDate, input.timezone)
+    return true
+  })
+
+  return lock.acquired && lock.value === true
+}
 
 export async function dailyMorningCron(): Promise<void> {
   if (!(await ensureNotificationPreferenceTableAvailability())) return
@@ -24,15 +70,21 @@ export async function dailyMorningCron(): Promise<void> {
   }))
 
   await Promise.all(preferences.map(async (preference) => {
-    if (!isWithinScheduledMinute(now, preference.timezone, preference.dailyMorningTime)) return
-    if (!(await hasActiveSchedulerProductEntitlement(preference.userId, ['stankey', 'absystem']))) return
+    if (!isWithinScheduledMinute(now, preference.timezone, preference.dailyMorningTime, 0)) return
+    if (!(await hasActiveSchedulerProductEntitlement(preference.userId, ['stankey', 'absystem'])) && !(await getAccessControlState(preference.userId)).hasSubscription) return
     console.info('[scheduler] morning telegram matched', {
       userId: preference.userId,
       timezone: preference.timezone,
       localMinutes: getMinutesInTimezone(now, preference.timezone),
       scheduledMinutes: preference.dailyMorningTime,
     })
-    await notificationService.emit(NotificationEvent.DAILY_MORNING_DUE, preference.userId)
+    const dispatched = await dispatchDailyCycleNotification({
+      event: NotificationEvent.DAILY_MORNING_DUE,
+      userId: preference.userId,
+      timezone: preference.timezone,
+      now,
+    })
+    if (!dispatched) return
     console.info('[scheduler] morning telegram dispatched', {
       userId: preference.userId,
     })
@@ -55,15 +107,21 @@ export async function dailyEveningCron(): Promise<void> {
   }))
 
   await Promise.all(preferences.map(async (preference) => {
-    if (!isWithinScheduledMinute(now, preference.timezone, preference.dailyEveningTime)) return
-    if (!(await hasActiveSchedulerProductEntitlement(preference.userId, ['stankey', 'absystem']))) return
+    if (!isWithinScheduledMinute(now, preference.timezone, preference.dailyEveningTime, 0)) return
+    if (!(await hasActiveSchedulerProductEntitlement(preference.userId, ['stankey', 'absystem'])) && !(await getAccessControlState(preference.userId)).hasSubscription) return
     console.info('[scheduler] evening telegram matched', {
       userId: preference.userId,
       timezone: preference.timezone,
       localMinutes: getMinutesInTimezone(now, preference.timezone),
       scheduledMinutes: preference.dailyEveningTime,
     })
-    await notificationService.emit(NotificationEvent.DAILY_EVENING_DUE, preference.userId)
+    const dispatched = await dispatchDailyCycleNotification({
+      event: NotificationEvent.DAILY_EVENING_DUE,
+      userId: preference.userId,
+      timezone: preference.timezone,
+      now,
+    })
+    if (!dispatched) return
     console.info('[scheduler] evening telegram dispatched', {
       userId: preference.userId,
     })

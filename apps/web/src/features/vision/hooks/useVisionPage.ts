@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import { useSessionOrchestrator } from '@/features/auth/context/SessionOrchestratorContext'
 import { useAuth } from '@/features/auth/hooks/useAuth'
@@ -24,7 +24,7 @@ export function useVisionPage() {
   const hardPaywallLocked = coreProgress.cycleDays >= 3 && !subscriptionActive
   const locked = hardPaywallLocked
 
-  const { data: webMap, isLoading } = useGetWebMapQuery(undefined, {
+  const { data: webMap, isLoading, isError, refetch } = useGetWebMapQuery(undefined, {
     skip: shouldSkipProtectedQueries || locked,
   })
   const { data: latestWheel } = useGetLatestWheelAssessmentQuery(user?.id ?? '', {
@@ -32,13 +32,24 @@ export function useVisionPage() {
   })
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('goals')
+  const [selectedMonthKey, setSelectedMonthKey] = useState<string | null>(null)
   const isDraft = !webMap || webMap.status === 'draft'
   const mainGoal = webMap?.goals.find((goal) => goal.id === webMap.mainGoalId) ?? webMap?.goals.find((goal) => goal.isMain)
   const currentMonth = getCurrentMonth(webMap ?? null)
+  const selectedMonth = useMemo(() => {
+    if (selectedMonthKey) {
+      const [year, month] = selectedMonthKey.split('-').map(Number)
+      return webMap?.months.find((item) => item.year === year && item.month === month) ?? { month, year }
+    }
+
+    return currentMonth
+  }, [currentMonth, selectedMonthKey, webMap?.months])
 
   return {
     locked,
     loading: isLoading,
+    webMapError: isError,
+    refetchWebMap: refetch,
     webMap,
     latestWheel,
     isDraft,
@@ -54,7 +65,11 @@ export function useVisionPage() {
       mainGoal,
     },
     goals: { goals: webMap?.goals ?? [] },
-    months: { months: webMap?.months ?? [] },
+    months: {
+      months: webMap?.months ?? [],
+      selectedMonth,
+      selectMonth: (month: number, year: number) => setSelectedMonthKey(`${year}-${month}`),
+    },
     analysis: {
       months: webMap?.months ?? [],
       currentMonth,

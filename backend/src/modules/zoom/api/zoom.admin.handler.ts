@@ -718,7 +718,8 @@ export async function handleRescheduleCoachSession(
       scheduledAt,
       actorUserId: userId,
     })
-    return res.status(200).json(result)
+    const { occurrenceId: _occurrenceId, ...response } = result
+    return res.status(200).json(response)
   } catch (error) {
     const code = error instanceof Error ? error.message : 'RESCHEDULE_FAILED'
     const statusByCode: Record<string, number> = {
@@ -730,6 +731,7 @@ export async function handleRescheduleCoachSession(
       RESCHEDULE_COMMERCE_LOCKED: 409,
       RESCHEDULE_SWAP_LOCKED: 409,
       RESCHEDULE_DURATION_UNSUPPORTED: 409,
+      RESCHEDULE_OUTSIDE_AVAILABILITY: 409,
       RESCHEDULE_TARGET_UNAVAILABLE: 409,
       RESCHEDULE_CONCURRENT_MODIFICATION: 409,
     }
@@ -752,7 +754,7 @@ export async function handleGetCompletionDraft(
 
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { role: true, expertId: true },
+      select: { role: true, activeRole: true, expertId: true },
     })
     if (!user) return res.status(401).json({ error: 'Unauthorized' })
 
@@ -760,7 +762,7 @@ export async function handleGetCompletionDraft(
       sessionId: id,
       actor: {
         userId,
-        role: user.role,
+        role: user.activeRole ?? user.role,
         expertId: user.expertId,
       },
     })
@@ -790,7 +792,7 @@ export async function handleCompleteSession(
 
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { role: true, expertId: true },
+      select: { role: true, activeRole: true, expertId: true },
     })
     if (!user) return res.status(401).json({ error: 'Unauthorized' })
 
@@ -798,7 +800,7 @@ export async function handleCompleteSession(
       sessionId: id,
       actor: {
         userId,
-        role: user.role,
+        role: user.activeRole ?? user.role,
         expertId: user.expertId,
       },
       source: 'manual',
@@ -930,7 +932,8 @@ export async function handleGetCalendarSessions(
   next: NextFunction,
 ) {
   try {
-    const userId = req.user?.id;
+    const authenticatedUser = req.user
+    const userId = authenticatedUser?.id;
     if (!userId) return res.status(401).json({ error: 'Unauthorized' });
 
     const { from, to, role } = req.query as { from: string; to: string; role: string };
@@ -947,19 +950,25 @@ export async function handleGetCalendarSessions(
       select: { expertId: true },
     });
 
-    if (role === 'coach' && !user?.expertId) return res.status(403).json({ error: 'forbidden' });
+    const calendarRole = role === 'coach' ? 'coach' : 'user'
+    const activeRole = authenticatedUser.activeRole ?? authenticatedUser.role
+    const canUseCoachProjection = ['EXPERT', 'ADMIN', 'SUPERADMIN'].includes(activeRole)
+
+    if (calendarRole === 'coach' && (!canUseCoachProjection || !user?.expertId)) {
+      return res.status(403).json({ error: 'forbidden' })
+    }
+
     const calendarSessions = await getCalendarSessions({
       from: fromDate,
       to: toDate,
-      role: (role as 'coach' | 'user') ?? 'user',
+      role: calendarRole,
       userId,
       expertId: user?.expertId ?? undefined,
     });
-    const sessions = role === 'coach'
+    const sessions = calendarRole === 'coach'
       ? calendarSessions.filter((session) => session.expertId === user?.expertId)
       : calendarSessions;
 
-    const calendarRole = role === 'coach' ? 'coach' : 'user';
     const commerceRequests = calendarRole === 'user'
       ? await getUserCalendarRequestsForWindow({
           requesterUserId: userId,
@@ -1015,11 +1024,25 @@ export async function handleGetCalendarSessions(
       sessions.map((session) => session.id),
       calendarRole === 'user' ? userId : undefined,
     );
-    const rescheduleEventIds = calendarRole === 'coach' ? sessions.flatMap((session) => {
+    const rescheduleEventIdForSession = (session: typeof sessions[number]): string | null => {
       const meta = session.requests && typeof session.requests === 'object' && !Array.isArray(session.requests) ? session.requests as Record<string, unknown> : {};
       const previous = typeof meta.previousScheduledAt === 'string' ? new Date(meta.previousScheduledAt) : null;
-      return session.expertId === user?.expertId && meta.type === 'group_practice' && previous && Number.isFinite(previous.getTime())
-        ? [`zoom-group-practice-rescheduled:${session.id}:${previous.getTime()}:${session.scheduledAt.getTime()}`] : [];
+      if (session.expertId !== user?.expertId || meta.type !== 'group_practice' || !previous || !Number.isFinite(previous.getTime())) return null;
+      const history = Array.isArray(meta.rescheduleHistory) ? meta.rescheduleHistory : [];
+      const latest = history.at(-1);
+      if (latest && typeof latest === 'object' && !Array.isArray(latest)) {
+        const transition = latest as Record<string, unknown>;
+        if (typeof transition.occurrenceId === 'string' && transition.occurrenceId
+          && transition.oldScheduledAt === previous.toISOString()
+          && transition.newScheduledAt === session.scheduledAt.toISOString()) {
+          return `zoom-group-practice-rescheduled:${transition.occurrenceId}`;
+        }
+      }
+      return `zoom-group-practice-rescheduled:${session.id}:${previous.getTime()}:${session.scheduledAt.getTime()}`;
+    };
+    const rescheduleEventIds = calendarRole === 'coach' ? sessions.flatMap((session) => {
+      const eventId = rescheduleEventIdForSession(session);
+      return eventId ? [eventId] : [];
     }) : [];
     const rescheduleEvents = rescheduleEventIds.length ? await prisma.event.findMany({
       where: { id: { in: rescheduleEventIds }, type: 'ZOOM_GROUP_PRACTICE_RESCHEDULED' },
@@ -1084,6 +1107,8 @@ export async function handleGetCalendarSessions(
       const individualPaid = !(isIndividual || commerceRequest?.kind === 'BATTLE') || (commerceRequest?.requesterUserId === userId && commerceRequest.status === 'PAID');
       const canViewRecording = (role === 'coach' || individualPaid) && Boolean(recordingUrl) && (role === 'coach' || Boolean((s as { isMyBooking?: boolean }).isMyBooking));
       const isGroupPractice = sessionType === 'group_practice';
+      const verifiedActualAttendeeCount = report?.actualAttendeeCount
+        ?? (isGroupPractice && !isIndividual && actualAttendeeCount === 0 ? null : actualAttendeeCount);
       const isOwningCoach = calendarRole === 'coach' && Boolean(user?.expertId && s.expertId === user.expertId);
       // The immediate predecessor is visible only to the session's coach or
       // an enrolled user; public inventory must not expose its history.
@@ -1114,7 +1139,7 @@ export async function handleGetCalendarSessions(
         scheduledAt: s.scheduledAt.toISOString(),
         ...(previousScheduledAt ? { previousScheduledAt } : {}),
         ...(previousScheduledAt && isOwningCoach ? {
-          rescheduledAt: rescheduleEventTimes.get(`zoom-group-practice-rescheduled:${s.id}:${new Date(previousScheduledAt).getTime()}:${s.scheduledAt.getTime()}`) ?? null,
+          rescheduledAt: rescheduleEventTimes.get(rescheduleEventIdForSession(s) ?? '') ?? null,
         } : {}),
         topic: s.topic,
         status: s.status,
@@ -1153,7 +1178,7 @@ export async function handleGetCalendarSessions(
               selfReportedAt: ownAttendee?.selfReportedAt?.toISOString() ?? null,
               ...(canViewCompletedGroupOutcome
                 ? {
-                    actualAttendeeCount: report?.actualAttendeeCount ?? actualAttendeeCount,
+                    ...(verifiedActualAttendeeCount === null ? {} : { actualAttendeeCount: verifiedActualAttendeeCount }),
                     completedAt: report?.completedAt ?? null,
                     completionSource: report?.source ?? null,
                     actualStartedAt: report?.actualStartedAt ?? null,
@@ -1166,7 +1191,7 @@ export async function handleGetCalendarSessions(
               recordingAvailable: Boolean(visibleRecordingUrl),
             }
           : {
-              actualAttendeeCount: report?.actualAttendeeCount ?? actualAttendeeCount,
+              ...(verifiedActualAttendeeCount === null ? {} : { actualAttendeeCount: verifiedActualAttendeeCount }),
               completedAt: report?.completedAt ?? null,
               completionSource: report?.source ?? null,
               actualStartedAt: report?.actualStartedAt ?? null,

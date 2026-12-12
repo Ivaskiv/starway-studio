@@ -63,7 +63,7 @@ function assertManualCompletionAuthorized(input: CompleteZoomSessionInput, sessi
 
   const role = String(input.actor?.role ?? '').toUpperCase()
   if (role === 'ADMIN' || role === 'SUPERADMIN') return
-  if (input.actor?.expertId && input.actor.expertId === session.expertId) return
+  if (role === 'EXPERT' && input.actor?.expertId && input.actor.expertId === session.expertId) return
 
   throw new Error('FORBIDDEN')
 }
@@ -169,13 +169,11 @@ export async function saveSelfReportedAttendance(input: {
 
 export async function completeZoomSession(input: CompleteZoomSessionInput): Promise<ZoomSession> {
   return prisma.$transaction(async (tx) => {
+    // Serialize concurrent confirmations before checking completion state.
+    await tx.$queryRaw`SELECT id FROM "ZoomSession" WHERE id = ${input.sessionId} FOR UPDATE`
     const session = await tx.zoomSession.findUnique({
       where: { id: input.sessionId },
-      select: {
-        id: true,
-        expertId: true,
-        status: true,
-        postSessionReport: true,
+      include: {
         attendees: {
           select: { userId: true, attended: true },
         },
@@ -192,6 +190,10 @@ export async function completeZoomSession(input: CompleteZoomSessionInput): Prom
 
     assertManualCompletionAuthorized(input, session)
 
+    if (input.source === 'manual' && session.status === ZoomStatus.COMPLETED) {
+      return session
+    }
+
     const completedAt = new Date(normalizeDateIso(input.completedAt) ?? Date.now())
     const actualParticipantUserIds = normalizeUserIds(input.actualParticipantUserIds)
     const persistedAttendeeCount = await persistActualAttendance({
@@ -200,10 +202,9 @@ export async function completeZoomSession(input: CompleteZoomSessionInput): Prom
       actualParticipantUserIds,
       completedAt,
     })
-    const attendedCount = session.attendees.filter((attendee) => attendee.attended).length
     const attendeeCount = typeof input.attendeeCount === 'number' && Number.isFinite(input.attendeeCount)
       ? Math.max(0, Math.floor(input.attendeeCount))
-      : persistedAttendeeCount ?? attendedCount
+      : persistedAttendeeCount
 
     const existingReport = readReport(session.postSessionReport)
     const recordingRef = normalizeString(input.recordingRef)
@@ -212,11 +213,11 @@ export async function completeZoomSession(input: CompleteZoomSessionInput): Prom
       ...readReport(input.reportPatch),
       source: input.source,
       completedAt: completedAt.toISOString(),
-      actualAttendeeCount: attendeeCount,
-      actualParticipantUserIds,
+      ...(attendeeCount === null ? {} : { actualAttendeeCount: attendeeCount }),
+      ...(Array.isArray(input.actualParticipantUserIds) ? { actualParticipantUserIds } : {}),
       actualStartedAt: normalizeDateIso(input.startedAt) ?? existingReport.actualStartedAt ?? null,
       actualEndedAt: normalizeDateIso(input.endedAt) ?? existingReport.actualEndedAt ?? null,
-      recordingAvailable: Boolean(recordingRef ?? existingReport.audioUrl),
+      recordingAvailable: Boolean(recordingRef || existingReport.audioUrl || existingReport.audioFileId || existingReport.recordingAvailable === true),
     }
 
     const topic = normalizeString(input.topic)

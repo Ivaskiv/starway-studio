@@ -9,7 +9,6 @@ import { useGenerateDeepLinkMutation } from '@/features/auth/services/deeplinks.
 import { useGetDailyHistoryQuery, useGetTodayEntryQuery, useSkipPreviousDayMutation } from '@/features/daily-cycle/services/daily.api'
 import type { DailyHistoryProgress, DashboardUser } from '@/features/daily-cycle/utils/dashboard.types'
 import {
-  TRIAL_PROGRESS_CLASS,
   buildJournalDayUrl,
   formatRemainingDaysLabel,
   getDailyDraftProgress,
@@ -130,7 +129,16 @@ export default function JourneySection({
   const currentDay = journeyDay || Math.min(7, Math.max(1, trial?.currentDay ?? 1))
   const trialDaysLeft = trial?.isActive ? getTrialDaysLeft(currentDay) : 0
   const isJustStarted = currentDay === 1 && (trial?.progress ?? 0) < 5
-  const progressClass = TRIAL_PROGRESS_CLASS[currentDay] ?? 'w-full'
+  const dailyProgress = todayEntry
+    ? getDailyHistoryProgress(todayEntry, getEntryTaskStats(todayEntry, microTasks))
+    : null
+  const cycleSteps = [
+    dailyProgress?.morningDone,
+    dailyProgress?.tasksDone,
+    dailyProgress?.eveningDone,
+    dailyProgress?.eveningDone && dailyProgress.analysisDone,
+  ]
+  const progressPercent = Math.round((cycleSteps.filter(Boolean).length / cycleSteps.length) * 100)
   const timelineAnchorDate = useMemo(() => new Date(), [])
   const timelineStartDate = useMemo(() => {
     const start = new Date(timelineAnchorDate)
@@ -281,60 +289,6 @@ export default function JourneySection({
     return 'На сьогодні нових задач ще немає'
   })()
 
-  if (isLoading) {
-    return (
-      <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] p-6 text-center">
-        <p className="text-sm text-[var(--text-muted)]">Завантажуємо твій шлях...</p>
-      </div>
-    )
-  }
-
-  if (hasNoTrial) {
-    return (
-      <div className="dashboard-liquid-card--soft">
-        <div className="bg-[linear-gradient(180deg,rgba(var(--accent-rgb),0.12),rgba(255,255,255,0.02))] p-5">
-          <p className="mb-1 text-[10px] font-semibold uppercase tracking-widest text-[var(--accent)]">
-            МІЙ ШЛЯХ
-          </p>
-          <h2 className="text-xl font-bold text-[var(--text-primary)]">
-            Розпочни свій шлях ✦
-          </h2>
-          <p className="mt-2 text-sm text-[var(--text-muted)]">
-            7 днів безкоштовно — ранкові питання, вечірня рефлексія,
-            колесо балансу та аналіз стану.
-          </p>
-        </div>
-        <div className="p-4">
-          <div className="mb-4 grid grid-cols-3 gap-3">
-            {[
-              { icon: '🌞', label: 'Ранкові питання', sub: 'щодня о 09:00' },
-              { icon: '🌙', label: 'Вечірня рефлексія', sub: 'щодня о 21:00' },
-              { icon: '⚖️', label: 'Колесо балансу', sub: 'раз на місяць' },
-            ].map(item => (
-              <div
-                key={item.label}
-                className="rounded-xl border border-[var(--border-primary)] bg-[rgba(255,255,255,0.03)] p-3 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
-              >
-                <span className="text-xl">{item.icon}</span>
-                <p className="mt-2 text-xs font-medium text-[var(--text-primary)]">{item.label}</p>
-                <p className="mt-0.5 text-[10px] text-[var(--text-muted)]">{item.sub}</p>
-              </div>
-            ))}
-          </div>
-          <div className="dashboard-liquid-edge">
-            <button
-              type="button"
-              className="btn-liquid-dashboard btn-liquid-dashboard--primary"
-              onClick={() => navigate('/dashboard/ai-mentor')}
-            >
-              ▶ Розпочати 7 днів безкоштовно
-            </button>
-          </div>
-        </div>
-      </div>
-    )
-  }
-
   const tasks: TaskItem[] = [
     {
       icon: '🌞',
@@ -430,7 +384,7 @@ export default function JourneySection({
       : null
 
   useEffect(() => {
-    if (!userId || !telegramStatus?.botActive || !telegramSessionTarget || isLocked) return
+    if (isLoading || hasNoTrial || !userId || !telegramStatus?.botActive || !telegramSessionTarget || isLocked) return
 
     const syncKey = `${userId}:${telegramSessionTarget}:${todayDateKey}:session-tab`
     if (sessionSyncKeyRef.current === syncKey) return
@@ -449,6 +403,8 @@ export default function JourneySection({
     })
   }, [
     eveningDraft.step,
+    hasNoTrial,
+    isLoading,
     isLocked,
     morningDraft.step,
     sendSessionHandoff,
@@ -457,6 +413,60 @@ export default function JourneySection({
     todayDateKey,
     userId,
   ])
+
+  if (isLoading) {
+    return (
+      <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] p-6 text-center">
+        <p className="text-sm text-[var(--text-muted)]">Завантажуємо твій шлях...</p>
+      </div>
+    )
+  }
+
+  if (hasNoTrial) {
+    return (
+      <div className="dashboard-liquid-card--soft">
+        <div className="bg-[linear-gradient(180deg,rgba(var(--accent-rgb),0.12),rgba(255,255,255,0.02))] p-5">
+          <p className="mb-1 text-[10px] font-semibold uppercase tracking-widest text-[var(--accent)]">
+            МІЙ ШЛЯХ
+          </p>
+          <h2 className="text-xl font-bold text-[var(--text-primary)]">
+            Розпочни свій шлях ✦
+          </h2>
+          <p className="mt-2 text-sm text-[var(--text-muted)]">
+            7 днів безкоштовно — ранкові питання, вечірня рефлексія,
+            колесо балансу та аналіз стану.
+          </p>
+        </div>
+        <div className="p-4">
+          <div className="mb-4 grid grid-cols-3 gap-3">
+            {[
+              { icon: '🌞', label: 'Ранкові питання', sub: 'щодня о 09:00' },
+              { icon: '🌙', label: 'Вечірня рефлексія', sub: 'щодня о 21:00' },
+              { icon: '⚖️', label: 'Колесо балансу', sub: 'раз на місяць' },
+            ].map(item => (
+              <div
+                key={item.label}
+                className="rounded-xl border border-[var(--border-primary)] bg-[rgba(255,255,255,0.03)] p-3 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+              >
+                <span className="text-xl">{item.icon}</span>
+                <p className="mt-2 text-xs font-medium text-[var(--text-primary)]">{item.label}</p>
+                <p className="mt-0.5 text-[10px] text-[var(--text-muted)]">{item.sub}</p>
+              </div>
+            ))}
+          </div>
+          <div className="dashboard-liquid-edge">
+            <button
+              type="button"
+              className="btn-liquid-dashboard btn-liquid-dashboard--primary"
+              onClick={() => navigate('/dashboard/ai-mentor')}
+            >
+              ▶ Розпочати 7 днів безкоштовно
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   const handleOpenTelegramSession = async () => {
     if (!telegramSessionTarget) return
@@ -699,13 +709,19 @@ export default function JourneySection({
           <p className="mt-1 text-sm text-[var(--text-muted)]">
             Зафіксуй стан та отримай мікрозавдання на день
           </p>
-          <div className="mt-3 h-1 rounded-full bg-[var(--border)]">
+          <div
+            className="mt-3 h-1 rounded-full bg-[var(--border)]"
+            role="progressbar"
+            aria-label="Прогрес циклу"
+            aria-valuenow={progressPercent}
+          >
             <div
-              className={['h-full rounded-full bg-[var(--accent)] transition-all', progressClass].join(' ')}
+              className="h-full rounded-full bg-[var(--accent)] transition-all"
+              style={{ width: `${progressPercent}%` }}
             />
           </div>
           <p className="mt-1 text-[10px] text-[var(--text-muted)]">
-            Прогрес {Math.round((currentDay / totalDays) * 100)}%
+            Прогрес {progressPercent}%
           </p>
         </div>
         <div className="divide-y divide-[var(--border)] p-4">

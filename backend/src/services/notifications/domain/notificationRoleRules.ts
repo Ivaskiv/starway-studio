@@ -18,19 +18,32 @@ const USER_NOTIFICATION_EVENTS = new Set<NotificationEvent>([
   NotificationEvent.SUBSCRIPTION_EXPIRED,
   NotificationEvent.POST_TRIAL_REPORTS,
   NotificationEvent.AB_TEST_FOLLOWUP,
+  NotificationEvent.FOCUS_TO_AI_FIRST_LEAD,
 ])
 
 export function isNotificationRoleAllowed(
   event: NotificationEvent,
   role: string | null | undefined,
   activeRole?: string | null | undefined,
+  allowedDeveloper = false,
 ): boolean {
+  if (allowedDeveloper && (event === NotificationEvent.DAILY_MORNING_DUE || event === NotificationEvent.DAILY_EVENING_DUE)) return true
   if (event === NotificationEvent.AB_TEST_FOLLOWUP) {
     return true
   }
 
   const normalizedRole = String(role ?? '').toUpperCase() as NotificationRole
   const normalizedActiveRole = String(activeRole ?? '').toUpperCase() as NotificationRole
+
+  if (event === NotificationEvent.COACH_GROUP_REPORT_REMINDER) {
+    const effectiveRole = normalizedActiveRole || normalizedRole
+    return effectiveRole === 'EXPERT' || effectiveRole === 'SUPERADMIN'
+  }
+
+  if (event === NotificationEvent.FOCUS_TO_AI_FIRST_LEAD) {
+    const effectiveRole = normalizedActiveRole || normalizedRole
+    return effectiveRole === 'USER' || effectiveRole === 'TRIAL'
+  }
 
   if (!USER_NOTIFICATION_EVENTS.has(event)) {
     return true

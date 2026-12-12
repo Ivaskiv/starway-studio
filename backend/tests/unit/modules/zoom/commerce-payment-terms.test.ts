@@ -387,6 +387,10 @@ describe('Zoom Individual payment terms', () => {
       zoomCommerceRequestId: 'request-1',
       zoomSessionId: 'session-1',
       userId: 'user-1',
+      operationIdentity: 'FOCUS_TO_AI_UPGRADE',
+      internalMetadata: { secret: 'internal-only' },
+      returnUrl: 'https://starway.test/return',
+      clientEmail: 'test@example.test',
     })
     const formInputs = buildHostedWayForPayFormInputs(payment)
     const html = buildHostedWayForPayCheckoutHtml(payment)
@@ -407,6 +411,16 @@ describe('Zoom Individual payment terms', () => {
     }
 
     expect(html).toContain('action="https://secure.wayforpay.com/pay"')
+    expect(html).toContain('method="post"')
+    expect(formInputs).not.toMatch(/name="(?:operationIdentity|internalMetadata|paymentKind|zoomCommerceRequestId|zoomSessionId|userId)"/)
+    expect(payment).toMatchObject({ operationIdentity: 'FOCUS_TO_AI_UPGRADE', zoomCommerceRequestId: 'request-1' })
+    const excluded = new Set(['transactionType', 'paymentKind', 'zoomCommerceRequestId', 'zoomSessionId', 'userId', 'operationIdentity', 'internalMetadata'])
+    const expectedFields = Object.entries(payment).filter(([key]) => !excluded.has(key)).flatMap(([key, value]) => {
+      const name = ['productName', 'productCount', 'productPrice'].includes(key) ? `${key}[]` : key
+      return (Array.isArray(value) ? value : [value]).map(item => [name, String(item)])
+    })
+    const actualFields = Array.from(formInputs.matchAll(/name="([^"]*)" value="([^"]*)"/g), match => [match[1], match[2]])
+    expect(actualFields).toEqual(expectedFields)
     expect(formInputs).not.toContain('transactionType')
     expect(formInputs).toContain('name="merchantTransactionSecureType" value="AUTO"')
     expect(formInputs).toContain('name="merchantAccount" value="merchant-account"')
@@ -419,6 +433,21 @@ describe('Zoom Individual payment terms', () => {
     expect(formInputs).toContain('name="productCount[]" value="1"')
     expect(formInputs).toContain('name="productPrice[]" value="1"')
     expect(generatePaymentSignatureFromPayload(postedPayload)).toBe(payment.merchantSignature)
+  })
+
+  it('preserves legacy bracketed product fields and excludes unknown metadata', () => {
+    const inputs = buildHostedWayForPayFormInputs({
+      'productName[]': ['One', 'Two'],
+      'productCount[]': [1, 2],
+      'productPrice[]': [10, 20],
+      merchantSignature: 'signed-value',
+      operationIdentity: 'AI_RENEWAL',
+    })
+    expect(inputs.match(/name="productName\[\]"/g)).toHaveLength(2)
+    expect(inputs).toContain('name="productCount[]" value="2"')
+    expect(inputs).toContain('name="productPrice[]" value="20"')
+    expect(inputs).toContain('name="merchantSignature" value="signed-value"')
+    expect(inputs).not.toContain('operationIdentity')
   })
 
   it('keeps the calendar commerce projection read-only', async () => {

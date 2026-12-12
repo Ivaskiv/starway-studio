@@ -21,6 +21,8 @@ import { useGetTrialStatusQuery } from '@/features/trial/services/trial.api'
 import { useTrackFrontendEventMutation } from '@/features/analytics/services/events.api'
 import type { MiniAppLibraryItem, MiniAppPageId } from '@/features/social/types/miniapp'
 import { useGetLatestWheelAssessmentQuery } from '@/features/wheel/services/wheel.api'
+import { DailyCycleFlow } from '@/features/daily-cycle/pages/DailyCyclePage'
+import { ROUTES } from '@/config/routes'
 
 const LIBRARY_ITEMS: MiniAppLibraryItem[] = [
   { title: '5 точок опори', sub: 'Безкоштовно', locked: false },
@@ -33,6 +35,7 @@ const LIBRARY_ITEMS: MiniAppLibraryItem[] = [
 export default function MiniAppPage() {
   const location = useLocation()
   const navigate = useNavigate()
+  const isDailyCycle = location.pathname === '/miniapp/daily-cycle'
 
   const page = useMemo<MiniAppPageId>(() => {
     if (location.pathname.startsWith('/miniapp/library')) return 'library'
@@ -55,7 +58,7 @@ export default function MiniAppPage() {
   const profilePanel = useMemo(() => {
     const search = new URLSearchParams(location.search)
     const panel = search.get('panel')
-    if (panel === 'subscription' || panel === 'settings' || panel === 'profile' || panel === 'level_up') {
+    if (panel === 'subscription' || panel === 'settings' || panel === 'profile' || panel === 'level_up' || panel === 'journey') {
       return panel
     }
     return null
@@ -66,8 +69,9 @@ export default function MiniAppPage() {
   const { appState: sessionStatus } = useSessionOrchestrator()
   const shouldSkipProtectedQueries = sessionStatus !== 'authenticated'
   const userName = user?.firstName ?? user?.name ?? 'Учень'
-  const { subscription, getModuleAccess } = useSystemState()
+  const { subscription, getModuleAccess, state: systemState, isLoading: isSystemLoading, isError: isSystemError } = useSystemState()
   const mentorAccess = getModuleAccess('AI_MENTOR')
+  const hasMentorAccessState = systemState?.aiModules?.some((item) => item.moduleId === 'AI_MENTOR' && typeof item.isLocked === 'boolean') ?? false
   const { data: trial } = useGetTrialStatusQuery(undefined, { skip: shouldSkipProtectedQueries || !userId })
   const { data: summary } = useGetSummaryQuery(undefined, { skip: shouldSkipProtectedQueries || !userId })
   const { data: latestWheel } = useGetLatestWheelAssessmentQuery(userId, {
@@ -197,6 +201,23 @@ export default function MiniAppPage() {
     )
   }
 
+  if (isDailyCycle) {
+    const closeCycle = () => navigate('/miniapp/tracker?panel=web-map', { state: { webMapReturn: location.state?.webMapReturn } })
+    const openTasks = (dateKey?: string) => {
+      const params = new URLSearchParams({ section: 'microtasks' })
+      if (dateKey) params.set('date', dateKey)
+      navigate(`${ROUTES.AI_MENTOR}?${params.toString()}`)
+    }
+    return (
+      <MiniAppLayout activeTab="tracker">
+        <button type="button" onClick={closeCycle} className="mx-4 mt-3 min-h-11 text-sm font-semibold text-[var(--text-secondary)]">← НАЗАД</button>
+        {!isBootstrappingAuth && sessionStatus === 'authenticated' ? (
+          <div className="[&_[aria-label='Закрити_сесію']]:hidden"><DailyCycleFlow embedded onClose={closeCycle} onComplete={closeCycle} onOpenMicroTasks={openTasks} onOpenProgress={() => navigate('/miniapp/tracker')} /></div>
+        ) : <p role="status">Синхронізуємо вхід…</p>}
+      </MiniAppLayout>
+    )
+  }
+
   if (page === 'home') {
     return <Navigate to={`/miniapp/zoom-calendar${location.search}`} replace />
   }
@@ -214,7 +235,13 @@ export default function MiniAppPage() {
           </div>
         ) : null}
 
-        {!isBootstrappingAuth && page === 'mentor' && mentorAccess.isLocked && (
+        {!isBootstrappingAuth && page === 'mentor' && !hasMentorAccessState && (
+          <p role={isSystemError || (systemState && !isSystemLoading) ? 'alert' : 'status'} className="px-4 pt-6 text-sm text-white/75">
+            {isSystemError || (systemState && !isSystemLoading) ? 'Не вдалося перевірити доступ. Спробуй оновити сторінку.' : 'Перевіряємо доступ…'}
+          </p>
+        )}
+
+        {!isBootstrappingAuth && page === 'mentor' && hasMentorAccessState && mentorAccess.isLocked && (
           <div className="flex flex-col items-center gap-3 rounded-2xl border border-white/10 bg-white/5 p-6 text-center">
             <p className="text-sm font-semibold text-white">
               {mentorAccess.lockReason === 'TRIAL_EXPIRED'
@@ -227,7 +254,7 @@ export default function MiniAppPage() {
           </div>
         )}
 
-        {!isBootstrappingAuth && page === 'mentor' && !mentorAccess.isLocked && (
+        {!isBootstrappingAuth && page === 'mentor' && hasMentorAccessState && !mentorAccess.isLocked && (
           <MiniAppMentorSection
             context={mentorContext}
             chatInput={chatInput}
@@ -246,7 +273,11 @@ export default function MiniAppPage() {
         )}
 
         {!isBootstrappingAuth && page === 'journal' && (
-          <div className="px-4 pt-6">
+          <div className="px-4 pt-3">
+            <button type="button" onClick={() => {
+              if (typeof window.history.state?.idx === 'number' && window.history.state.idx > 0) navigate(-1)
+              else navigate('/miniapp/zoom-calendar?zoomRole=user')
+            }} className="min-h-11 text-sm font-semibold text-[var(--text-secondary)]">← НАЗАД</button>
             <MiniAppJournalSection showHeader />
           </div>
         )}
@@ -255,6 +286,9 @@ export default function MiniAppPage() {
           <MiniAppLibrarySection items={LIBRARY_ITEMS} />
         )}
 
+        {!isBootstrappingAuth && page === 'profile' && (profilePanel === 'subscription' || profilePanel === 'level_up') && (
+          <button type="button" onClick={() => navigate('/miniapp/profile')} className="mx-4 mt-3 min-h-11 text-sm font-semibold text-[var(--text-secondary)]">← НАЗАД</button>
+        )}
         {!isBootstrappingAuth && page === 'profile' && (
           <MiniAppProfileSection
             displayName={view.displayName}

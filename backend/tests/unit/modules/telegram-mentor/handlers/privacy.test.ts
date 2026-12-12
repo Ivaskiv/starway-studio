@@ -25,7 +25,7 @@ const mockWelcomeMessage = vi.fn(() => ({
 const mockResolveLinkedUserIdFromContext = vi.fn(async () => 'user-1')
 const mockResolveEffectiveStartLifecycleState = vi.fn(({ lifecycleState }) => lifecycleState)
 
-vi.mock('../../../../db/client.ts', () => ({
+vi.mock('../../../../../src/db/client.js', () => ({
   prisma: {
     user: {
       findUniqueOrThrow: vi.fn(async () => ({
@@ -44,7 +44,7 @@ vi.mock('../../../../db/client.ts', () => ({
   },
 }))
 
-vi.mock('../../../subscriptions/payments/focus-access.ts', () => ({
+vi.mock('../../../../../src/modules/subscriptions/payments/focus-access.js', () => ({
   getUserAccessState: vi.fn(async () => null),
 }))
 
@@ -52,15 +52,15 @@ vi.mock('@/products/ab-system/telegram/progress.js', () => ({
   loadAbTestProgress: vi.fn(async () => null),
 }))
 
-vi.mock('../abTest.start.ts', () => ({
+vi.mock('../../../../../src/modules/telegram-mentor/handlers/abTest.start.js', () => ({
   welcomeMessage: (...args: unknown[]) => mockWelcomeMessage(...args),
 }))
 
-vi.mock('../homeScreen.builder.ts', () => ({
+vi.mock('../../../../../src/modules/telegram-mentor/handlers/homeScreen.builder.js', () => ({
   buildHomeScreen: (...args: unknown[]) => mockBuildHomeScreen(...args),
 }))
 
-vi.mock('../start.ts', () => ({
+vi.mock('../../../../../src/modules/telegram-mentor/handlers/start.js', () => ({
   resolveLinkedUserIdFromContext: (...args: unknown[]) =>
     mockResolveLinkedUserIdFromContext(...args),
   resolveEffectiveStartLifecycleState: (...args: unknown[]) =>
@@ -72,11 +72,11 @@ vi.mock('../start.ts', () => ({
   })),
 }))
 
-vi.mock('../../runtime/botConfig.ts', () => ({
+vi.mock('../../../../../src/modules/telegram-mentor/runtime/botConfig.js', () => ({
   requireTelegramBotConfig: vi.fn(() => ({ username: 'Test_ABsystem_bot' })),
 }))
 
-vi.mock('../../conversation/delivery/planDelivery.ts', () => ({
+vi.mock('../../../../../src/modules/telegram-mentor/conversation/delivery/planDelivery.js', () => ({
   planMessage: (...args: unknown[]) => mockPlanMessage(...args),
   planAck: (...args: unknown[]) => mockPlanAck(...args),
 }))
@@ -89,68 +89,68 @@ vi.mock('@/utils/logger.js', () => ({
   },
 }))
 
-vi.mock('../../../../core/decision/decision.resolver.ts', () => ({
+vi.mock('../../../../../src/core/decision/decision.resolver.js', () => ({
   resolveDecision: (...args: unknown[]) => mockResolveDecision(...args),
 }))
 
-vi.mock('../../renderers/decisionTelegram.ts', () => ({
+vi.mock('../../../../../src/modules/telegram-mentor/renderers/decisionTelegram.js', () => ({
   renderTelegram: (...args: unknown[]) => mockRenderTelegram(...args),
 }))
 
-vi.mock('../billing.ts', () => ({
+vi.mock('../../../../../src/modules/telegram-mentor/handlers/billing.js', () => ({
   handleBillingCheckout: vi.fn(),
   handleBillingPaywall: vi.fn(),
 }))
 
-vi.mock('../morning.ts', () => ({
+vi.mock('../../../../../src/modules/telegram-mentor/handlers/morning.js', () => ({
   handleMorning: vi.fn(),
   resumeQuestionSession: vi.fn(),
 }))
 
-vi.mock('../evening.ts', () => ({
+vi.mock('../../../../../src/modules/telegram-mentor/handlers/evening.js', () => ({
   handleEvening: vi.fn(),
 }))
 
-vi.mock('../status.ts', () => ({
+vi.mock('../../../../../src/modules/telegram-mentor/handlers/status.js', () => ({
   handleStatus: vi.fn(),
 }))
 
-vi.mock('../tasks.ts', () => ({
+vi.mock('../../../../../src/modules/telegram-mentor/handlers/tasks.js', () => ({
   handleTasks: vi.fn(),
   handleTaskDone: vi.fn(),
 }))
 
-vi.mock('../lidmagnet.ts', () => ({
+vi.mock('../../../../../src/modules/telegram-mentor/handlers/lidmagnet.js', () => ({
   handleLidmagnet: vi.fn(),
 }))
 
-vi.mock('../../flows/leadMagnet.flow.ts', () => ({
+vi.mock('../../../../../src/modules/telegram-mentor/flows/leadMagnet.flow.js', () => ({
   startLeadMagnet: vi.fn(),
 }))
 
-vi.mock('./nudge.service.js', () => ({
+vi.mock('../../../../../src/modules/telegram-mentor/services/engagement/nudge.js', () => ({
   dismissNudges: vi.fn(),
 }))
 
-vi.mock('../../session.ts', () => ({
+vi.mock('../../../../../src/modules/telegram-mentor/session.js', () => ({
   getSession: vi.fn(async () => ({ userId: 'user-1' })),
 }))
 
-vi.mock('../../../events/service.ts', () => ({
+vi.mock('../../../../../src/modules/events/service.js', () => ({
   trackEvent: vi.fn(async () => undefined),
 }))
 
-vi.mock('../../../../core/state-machine/ctaFoundation.ts', () => ({
+vi.mock('../../../../../src/core/state-machine/ctaFoundation.js', () => ({
   CANONICAL_CTA_REGISTRY: {},
   resolveCanonicalCtaId: vi.fn(() => null),
   resolveCanonicalMessageKeyByCtaId: vi.fn(() => null),
 }))
 
-vi.mock('../../../../core/state-machine/securityFoundation.ts', () => ({
+vi.mock('../../../../../src/core/state-machine/securityFoundation.js', () => ({
   buildRequestFingerprint: vi.fn(() => 'fingerprint'),
 }))
 
-vi.mock('../../../../core/runtime/idempotency.ts', () => ({
+vi.mock('../../../../../src/core/runtime/idempotency.js', () => ({
   claimRuntimeEventReplay: vi.fn(async () => ({ duplicate: false })),
   buildRuntimeTelemetry: vi.fn(() => ({
     request_id: 'runtime-request',
@@ -168,7 +168,7 @@ vi.mock('@/products/ab-system/telegram/service.js', () => ({
     mockObserveAbTestCanonicalAction(...args),
 }))
 
-vi.mock('../../../zoom/service.ts', () => ({
+vi.mock('../../../../../src/modules/zoom/service.js', () => ({
   acceptSwapRequest: vi.fn(),
   bookPrivateSlot: vi.fn(),
   cancelPrivateBooking: vi.fn(),
@@ -182,10 +182,10 @@ vi.mock('@/products/ab-system/content/abTest.zoom.js', () => ({
   abTestZoomContent: {},
 }))
 
-import { dispatchTelegramCallbackEvent } from '../../services/delivery/event-bus/index.ts'
-import { handlePrivacy, handlePrivacyBack } from '../privacy.ts'
+import { dispatchTelegramCallbackEvent } from '../../../../../src/modules/telegram-mentor/services/delivery/event-bus/index.js'
+import { handlePrivacy, handlePrivacyBack } from '../../../../../src/modules/telegram-mentor/handlers/privacy.js'
 
-function createContext(messageText = '<b>Політика конфіденційності чат-бота</b>') {
+function createContext(messageText = '<b>ПРИВАТНІСТЬ У STARWAY</b>') {
   const ctx = {
     from: { id: 42, first_name: 'Надя' },
     chat: { id: 42 },
@@ -229,25 +229,35 @@ describe('privacy navigation', () => {
     vi.clearAllMocks()
   })
 
-  it('opens privacy without mutating state and uses a dedicated privacy:back callback', async () => {
+  it('renders only the verified STARWAY privacy notice without a navigation keyboard', async () => {
     const ctx = createContext()
 
     await handlePrivacy(ctx as never)
+    await handlePrivacy(ctx as never)
 
-    expect(mockPlanMessage).toHaveBeenCalledWith(
+    const [, , , text] = mockPlanMessage.mock.calls[0] ?? []
+    expect(mockPlanMessage).toHaveBeenCalledTimes(2)
+    expect(mockPlanMessage).toHaveBeenNthCalledWith(
+      1,
       ctx,
       'ctx.reply',
       'privacy_policy',
-      expect.stringContaining('Політика конфіденційності чат-бота'),
-      {
-        inline_keyboard: [[expect.objectContaining({ text: '← Повернутись', callback_data: 'privacy:back' })]],
-      },
+      expect.stringContaining('ПРИВАТНІСТЬ У STARWAY'),
+      undefined,
       'HTML',
     )
+    expect(mockPlanMessage.mock.calls.every(([, , key, , keyboard]) =>
+      key === 'privacy_policy' && keyboard === undefined,
+    )).toBe(true)
+    expect(text).toContain('nadyastarway@gmail.com')
+    expect(text).toContain('OpenAI')
+    expect(text).toContain('не означає, що AI-передача вже активована')
+    expect(text).not.toMatch(/SendPulse|автоматично видаляються|30 днів|межах ЄС|стороннім/iu)
     expect(mockBuildHomeScreen).not.toHaveBeenCalled()
     expect(mockResolveDecision).not.toHaveBeenCalled()
     expect(mockSendStateMenu).not.toHaveBeenCalled()
     expect(mockHandleStart).not.toHaveBeenCalled()
+    expect(ctx.reply).toHaveBeenCalledTimes(2)
   })
 
   it('restores the exact previous menu with one edit path and no new messages', async () => {

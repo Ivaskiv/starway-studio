@@ -1,7 +1,8 @@
-import { RefreshCcw, X } from 'lucide-react'
+import { CalendarDays, RefreshCcw, X } from 'lucide-react'
 
 import { MicroTaskList } from '@/features/microTask/components/MicroTaskList'
 import type { MicroTask as MicroTaskItem } from '@/features/microTask/types/types'
+import { isTelegramMiniApp } from '@/features/social/utils/telegramWebApp'
 
 import RecoveryMicrotasksPanel from './RecoveryMicrotasksPanel'
 import type { DashboardState } from '../../hooks/dashboard/useDashboardState'
@@ -17,8 +18,15 @@ export default function AiMentorDashboardMicrotasksTab({ state }: Props) {
     || task.source === 'manual'
   ))
 
+  const generatedTaskCount = state.visibleMicroTasks.filter(task => (
+    task.source === 'aiMentor'
+    && Boolean(task.generatedFromEntryId)
+    && task.status !== 'manual'
+    && task.taskKind !== 'manual'
+  )).length
+
   return (
-    <div className="relative space-y-6">
+    <div className="relative space-y-3.5">
       {state.microtaskPromptActive && state.microtaskPromptStage === 'choice' ? (
         <div
           className="absolute inset-0 z-20 flex items-start justify-center bg-[rgba(4,8,16,0.68)] px-4 py-6 backdrop-blur-sm"
@@ -174,29 +182,25 @@ export default function AiMentorDashboardMicrotasksTab({ state }: Props) {
         </div>
       ) : (
         <>
-          <div className="rounded-[22px] border border-white/10 bg-[linear-gradient(180deg,rgba(21,32,54,0.9),rgba(10,18,36,0.95))] px-5 py-4 shadow-[0_20px_60px_rgba(0,0,0,0.35)] backdrop-blur-xl">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-[rgb(var(--accent-soft-rgb))]">
-              Дата циклу
-            </p>
-            <p className="mt-2 text-base font-semibold text-white">
-              {state.activeMicrotaskDateLabel}
-            </p>
-          </div>
-          <div
-            data-testid="day-progress"
-            className="grid gap-5 rounded-[24px] border border-white/10 bg-[linear-gradient(180deg,rgba(21,32,54,0.9),rgba(10,18,36,0.95))] p-5 shadow-[0_20px_60px_rgba(0,0,0,0.35)] backdrop-blur-xl lg:grid-cols-[1fr_auto] lg:items-center"
-          >
-            <div className="flex flex-wrap items-center gap-3">
+          <div className="dashboard-liquid-card--soft grid items-center gap-2 rounded-[20px] p-2.5 md:grid-cols-[auto_minmax(0,1fr)] md:gap-4">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-2 py-1.5 md:border-r md:border-white/10 md:pr-4">
+              <CalendarDays className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+              <span className="text-xs text-[var(--text-secondary)]">Дата циклу</span>
+              <span className="text-sm font-semibold text-white">{state.activeMicrotaskDateLabel}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 md:justify-end">
               {state.taskDaySteps.map((step) => (
                 <div
                   key={step.id}
                   className={[
-                    'inline-flex min-h-[48px] items-center gap-2 rounded-[16px] border px-4 py-2 text-sm font-semibold transition-colors',
-                    step.status === 'done'
-                      ? 'border-emerald-400/25 bg-emerald-400/12 text-emerald-300'
-                      : step.status === 'active'
-                        ? 'border-[#4B8DFF]/40 bg-[#4B8DFF]/12 text-[#8CB8FF]'
-                        : 'border-white/10 bg-white/5 text-white/30',
+                    'inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold sm:px-3',
+                    step.id === 'tasks'
+                      ? 'border-[#4B8DFF]/70 bg-[#4B8DFF]/20 text-[#A7CDFF] shadow-[0_0_16px_rgba(55,138,221,0.28)]'
+                      : step.status === 'done'
+                        ? 'border-emerald-400/25 bg-emerald-400/12 text-emerald-300'
+                        : step.status === 'active'
+                          ? 'border-[#4B8DFF]/40 bg-[#4B8DFF]/12 text-[#8CB8FF]'
+                          : 'border-white/10 bg-white/5 text-white/30',
                   ].join(' ')}
                 >
                   <span>{step.status === 'done' ? '✓' : step.status === 'active' ? '▶' : '🔒'}</span>
@@ -204,12 +208,22 @@ export default function AiMentorDashboardMicrotasksTab({ state }: Props) {
                 </div>
               ))}
             </div>
+          </div>
 
-            <div className="flex items-center justify-between gap-5 lg:justify-end">
-              <div className="text-right">
-                <p className="text-[2rem] font-black leading-none text-[#F2B24B]">+{state.taskXpToday}</p>
-                <p className="mt-1 text-sm font-semibold text-white/45">XP сьогодні</p>
-              </div>
+          <div data-testid="day-progress" className="dashboard-liquid-card--soft flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[20px] px-3 py-2 sm:px-4">
+            {state.hasTasksToday && !state.isRecoveryMicrotaskDate ? (
+              <p className="min-w-0 flex-1 basis-full text-sm text-[var(--text-primary)] sm:basis-0">
+                {generatedTaskCount > 0 ? (
+                  <span data-testid="ai-banner">
+                    <strong>{generatedTaskCount} завдання</strong> на основі ранкової рефлексії
+                  </span>
+                ) : (
+                  <><strong>{state.visibleMicroTasks.length}</strong> завдань на сьогодні</>
+                )}
+              </p>
+            ) : null}
+            <div className="flex items-center gap-2.5">
+              <span className="whitespace-nowrap text-sm font-bold text-[#F2B24B]">+{state.taskXpToday} XP</span>
               <div className="relative flex h-12 w-12 items-center justify-center">
                 <svg viewBox="0 0 40 40" className="h-12 w-12 -rotate-90">
                   <circle cx="20" cy="20" r={state.taskRingRadius} fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth="4" />
@@ -228,6 +242,17 @@ export default function AiMentorDashboardMicrotasksTab({ state }: Props) {
                 <span className="absolute text-sm font-bold text-white">{state.taskProgressPercent}%</span>
               </div>
             </div>
+            {state.hasTasksToday && !state.isRecoveryMicrotaskDate ? (
+              <button
+                type="button"
+                data-testid="regen-btn"
+                className="ml-auto inline-flex min-h-11 items-center gap-1.5 rounded-xl px-2 text-xs font-semibold text-[var(--text-secondary)] hover:text-white disabled:opacity-50"
+                onClick={() => state.openMicrotaskPrompt('regenerate')}
+                disabled={!state.canRegenerateTasks}
+              >
+                <RefreshCcw className="h-3.5 w-3.5" aria-hidden="true" /> Перегенерувати
+              </button>
+            ) : null}
           </div>
 
           {state.isRecoveryMicrotaskDate ? (
@@ -276,26 +301,6 @@ export default function AiMentorDashboardMicrotasksTab({ state }: Props) {
             </div>
           ) : (
             <>
-              <div
-                data-testid="ai-banner"
-                className="ai-banner grid gap-4 rounded-[24px] border border-white/10 bg-[linear-gradient(180deg,rgba(21,32,54,0.9),rgba(10,18,36,0.95))] px-6 py-5 shadow-[0_20px_60px_rgba(0,0,0,0.35)] backdrop-blur-xl sm:grid-cols-[1fr_auto] sm:items-center"
-              >
-                <div className="flex min-w-0 items-start gap-4">
-                  <span className="mt-1 inline-flex h-3 w-3 flex-shrink-0 rounded-full bg-[#378ADD] shadow-[0_0_0_6px_rgba(55,138,221,0.14)]" />
-                  <p className="text-base font-medium leading-7 text-white">
-                    AI сформував <strong>{state.visibleMicroTasks.length} завдання</strong> на основі ранкової рефлексії
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  data-testid="regen-btn"
-                  className="btn-liquid-dashboard btn-liquid-dashboard--ice w-full sm:w-auto"
-                  onClick={() => state.openMicrotaskPrompt('regenerate')}
-                  disabled={!state.canRegenerateTasks}
-                >
-                  ↺ Перегенерувати
-                </button>
-              </div>
               {state.isRegeneratingMicroTasks ? (
                 <div className="rounded-2xl border border-[rgba(var(--accent-rgb),0.22)] bg-[linear-gradient(180deg,rgba(var(--accent-rgb),0.11),rgba(255,255,255,0.03))] p-5 shadow-[0_20px_60px_rgba(0,0,0,0.28)]">
                   <div className="flex items-center gap-3">
@@ -330,9 +335,10 @@ export default function AiMentorDashboardMicrotasksTab({ state }: Props) {
               ) : null}
               <div className={state.isRegeneratingMicroTasks ? 'pointer-events-none opacity-60' : ''}>
                 <MicroTaskList
+                  compactFilters={isTelegramMiniApp(state.location.pathname)}
                   tasks={state.visibleMicroTasks}
                   isLoading={state.isFetchingMicroTasks}
-                  activeEmptyText="Задачі ще формуються AI після ранкової сесії"
+                  activeEmptyText="Готуємо твої мікрозавдання…"
                   xpBadgeText={`⭐ +${state.taskXpToday} XP сьогодні`}
                   onComplete={state.handleCompleteMicroTask}
                   onDelete={(taskId) => {
@@ -360,7 +366,19 @@ export default function AiMentorDashboardMicrotasksTab({ state }: Props) {
                   onEdit={state.openEditMicrotaskList}
                 />
               </div>
-              {state.canContinueToEvening && !state.showEveningSession ? (
+            </>
+          )}
+          {!state.isRecoveryMicrotaskDate ? (
+            <div className="flex flex-col gap-3 sm:flex-col-reverse">
+              <button
+                type="button"
+                data-testid="manual-task-btn"
+                onClick={state.openManualTaskComposer}
+                className="w-full rounded-[20px] border border-dashed border-[rgba(255,255,255,0.16)] bg-[rgba(255,255,255,0.02)] min-h-11 px-4 py-2.5 text-center text-sm font-medium text-[var(--text-secondary)] transition-colors hover:border-[rgba(255,255,255,0.24)] hover:text-[var(--text-primary)]"
+              >
+                + Написати власне завдання
+              </button>
+              {state.hasTasksToday && state.canContinueToEvening && !state.showEveningSession ? (
                 <div
                   data-testid="next-step-cta"
                   className={[
@@ -397,17 +415,7 @@ export default function AiMentorDashboardMicrotasksTab({ state }: Props) {
                   </button>
                 </div>
               ) : null}
-            </>
-          )}
-          {!state.isRecoveryMicrotaskDate ? (
-            <button
-              type="button"
-              data-testid="manual-task-btn"
-              onClick={state.openManualTaskComposer}
-              className="w-full rounded-[20px] border border-dashed border-[rgba(255,255,255,0.16)] bg-[rgba(255,255,255,0.02)] px-4 py-3 text-left text-sm font-medium text-[var(--text-secondary)] transition-colors hover:border-[rgba(255,255,255,0.24)] hover:text-[var(--text-primary)]"
-            >
-              + Написати власне завдання
-            </button>
+            </div>
           ) : null}
           {state.microtaskPromptStage === 'edit' ? (
             <div className="manual-form rounded-[24px]">

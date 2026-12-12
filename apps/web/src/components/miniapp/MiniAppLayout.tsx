@@ -82,17 +82,12 @@ function getTelegramStartParam(webApp: TelegramWebApp | undefined): string {
   )
 }
 
-function resolveUserStartRoute(
+export function resolveUserStartRoute(
   route: string,
   hasAiMentorAccess: boolean,
-  hasCoreAccess: boolean,
 ): string {
   if (route.startsWith('/miniapp/mentor') && !hasAiMentorAccess) {
     return `${USER_ZOOM_ROUTE}&panel=ai`
-  }
-
-  if (route === '/miniapp/tracker' && !hasCoreAccess) {
-    return `${USER_ZOOM_ROUTE}&panel=progress`
   }
 
   if (route === '/miniapp/library') {
@@ -100,10 +95,30 @@ function resolveUserStartRoute(
   }
 
   if (route.startsWith('/miniapp/profile')) {
-    return `${USER_ZOOM_ROUTE}&panel=more`
+    return route
   }
 
   return withZoomRole(route, 'user')
+}
+
+export function resolveUserTabRoute(
+  tab: BottomNavTab,
+  hasAiMentorAccess: boolean,
+): string {
+  switch (tab) {
+    case 'library':
+      return `${USER_ZOOM_ROUTE}&panel=materials`
+    case 'ai':
+      return hasAiMentorAccess
+        ? '/miniapp/mentor'
+        : `${USER_ZOOM_ROUTE}&panel=ai`
+    case 'tracker':
+      return '/miniapp/tracker'
+    case 'profile':
+      return '/miniapp/profile'
+    default:
+      return USER_ZOOM_ROUTE
+  }
 }
 
 function withZoomRole(route: string, zoomRole: 'user' | 'coach'): string {
@@ -168,7 +183,7 @@ export default function MiniAppLayout({
 }: MiniAppLayoutProps) {
   const navigate = useNavigate()
   const location = useLocation()
-  const { getModuleAccess, hasCoreAccess } = useSystemState()
+  const { getModuleAccess } = useSystemState()
 
   const lastAppliedParamRef = useRef<string | null>(null)
 
@@ -179,6 +194,11 @@ export default function MiniAppLayout({
     const startParam = getTelegramStartParam(webApp)
 
     if (!startParam) {
+      return
+    }
+
+    if (navVariant === 'user' && location.pathname === '/miniapp/daily-cycle') {
+      lastAppliedParamRef.current = startParam
       return
     }
 
@@ -193,7 +213,6 @@ export default function MiniAppLayout({
         ? resolveUserStartRoute(
             mappedRoute,
             hasAiMentorAccess,
-            hasCoreAccess,
           )
         : withZoomRole(mappedRoute, 'coach')
 
@@ -215,7 +234,6 @@ export default function MiniAppLayout({
     navigate(targetRoute, { replace: true })
   }, [
     hasAiMentorAccess,
-    hasCoreAccess,
     location.pathname,
     location.search,
     navigate,
@@ -271,36 +289,9 @@ export default function MiniAppLayout({
         }
       }
 
-      switch (tab) {
-        case 'library':
-          navigate(`${USER_ZOOM_ROUTE}&panel=materials`)
-          return
-
-        case 'ai':
-          navigate(
-            hasAiMentorAccess
-              ? '/miniapp/mentor'
-              : `${USER_ZOOM_ROUTE}&panel=ai`,
-          )
-          return
-
-        case 'tracker':
-          navigate(
-            hasCoreAccess
-              ? '/miniapp/tracker'
-              : `${USER_ZOOM_ROUTE}&panel=progress`,
-          )
-          return
-
-        case 'profile':
-          navigate(`${USER_ZOOM_ROUTE}&panel=more`)
-          return
-
-        default:
-          navigate(USER_ZOOM_ROUTE)
-      }
+      navigate(resolveUserTabRoute(tab, hasAiMentorAccess))
     },
-    [hasAiMentorAccess, hasCoreAccess, navigate, navVariant],
+    [hasAiMentorAccess, navigate, navVariant],
   )
 
   return (

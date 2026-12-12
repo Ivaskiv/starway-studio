@@ -183,6 +183,40 @@ describe('trial_zoom payment processing', () => {
   })
 })
 
+describe('monthly AI entitlement', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-08-22T17:03:28.621Z'))
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it.each([1, 18])('does not add %s remaining Focus days to upgrade or renewal', async (days) => {
+    const now = Date.now()
+    const focusExpiry = new Date(now + days * 86400000)
+    let aiExpiry: Date | null = null
+    const upsert = vi.fn(async ({ update }: any) => { aiExpiry = update.expiresAt })
+    const db: any = {
+      $queryRaw: vi.fn(async () => [{ id: 'user-1' }]),
+      $executeRaw: vi.fn(async () => 1),
+      $transaction: vi.fn(async (fn: any) => fn(db)),
+      user: { findUnique: vi.fn().mockResolvedValue({ expertId: 'expert-1' }), update: vi.fn() },
+      checkoutSession: { findFirst: vi.fn().mockResolvedValue({ payload: { operation: 'FOCUS_TO_AI_UPGRADE' } }) },
+      paymentLog: { findFirst: vi.fn().mockResolvedValue({ id: 'focus-payment' }), findMany: vi.fn().mockResolvedValue([{ orderReference: 'focus-paid', metadata: { productId: 'focus' } }]) },
+      product: { findUnique: vi.fn(async ({ where }: any) => ({ id: where.code, code: where.code, durationDays: 30 })) },
+      productSubscription: {
+        findFirst: vi.fn(async ({ where }: any) => where.productId === 'focus' || where.product?.code?.equals === 'focus' ? { id: 'focus-sub', expiresAt: focusExpiry } : aiExpiry ? { expiresAt: aiExpiry } : null),
+        upsert,
+      },
+      subscription: { findFirst: vi.fn().mockResolvedValue(null), create: vi.fn(), update: vi.fn() },
+    }
+    await processEcosystemPayment('absystem_ai', '1month_upgrade', 'user-1', { orderReference: 'promo-reference' }, db)
+    expect(aiExpiry).toEqual(new Date(now + 30 * 86400000))
+    await processEcosystemPayment('absystem_ai', '1month', 'user-1', {}, db)
+    expect(aiExpiry).toEqual(new Date(now + 60 * 86400000))
+    expect(focusExpiry).toEqual(new Date(now + days * 86400000))
+  })
+})
+
 describe('focus payment processing', () => {
   beforeEach(() => {
     vi.useFakeTimers()

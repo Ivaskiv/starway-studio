@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
 import { useNavigate } from 'react-router-dom'
 import { BadgeCheck, Clock3, ExternalLink, MessageCircle, PencilLine, Smartphone, Sparkles, Target, Trash2, X } from 'lucide-react'
 import { useGenerateDeepLinkMutation } from '@/features/auth/services/deeplinks.api'
 import type { MicroTask, MicroTaskStatus } from '../types/types'
 import { getMicroTaskSphereMeta, safeText } from '../utils/sphereMeta'
+import { useCompleteMicroTaskMutation, useGetMicroTaskResponsesQuery, useSaveMicroTaskResponseMutation } from '../services/microTask.api'
 
 const STATUS_CONFIG: Record<
   MicroTaskStatus,
@@ -54,6 +55,7 @@ const REASON_ICON: Record<string, { icon: typeof Sparkles; className: string }> 
 
 interface Props {
   task: MicroTask
+  position: number
   onComplete: () => void
   onSkip?: () => void
   onDelete?: () => void
@@ -180,11 +182,25 @@ function getCategoryTone(label: string) {
   return 'border-[rgba(55,138,221,0.24)] bg-[rgba(55,138,221,0.12)] text-[#73B6FF]'
 }
 
-export function MicroTaskCard({ task, onComplete, onSkip, onDelete, onEdit, onSetProgress, onToggleStep }: Props) {
+export function MicroTaskCard({ task, position, onComplete, onSkip, onDelete, onEdit, onSetProgress, onToggleStep }: Props) {
   const navigate = useNavigate()
   const [generateDeepLink, { isLoading: isGeneratingTelegramLink }] = useGenerateDeepLinkMutation()
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [stepNotes, setStepNotes] = useState<Record<string, string>>(() => loadStepNotes(task.id))
+  const { data: responses, isError: responsesError, refetch: refetchResponses } = useGetMicroTaskResponsesQuery(undefined, { skip: task.persist === false })
+  const [saveResponse] = useSaveMicroTaskResponseMutation()
+  const [completeTask] = useCompleteMicroTaskMutation()
+  const [resultOpen, setResultOpen] = useState(false)
+  const [resultText, setResultText] = useState('')
+  const [allowAnalysis, setAllowAnalysis] = useState(false)
+  const [resultState, setResultState] = useState<'loading' | 'ready' | 'saved' | 'dirty' | 'saving' | 'error'>('loading')
+  const [finishing, setFinishing] = useState(false)
+  const initializedTask = useRef<string | null>(null)
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const saveQueue = useRef<Promise<void>>(Promise.resolve())
+  const pendingDraft = useRef<{ microTaskId: string; reflection: string; allowAnalysis: boolean } | null>(null)
+  const revision = useRef(0)
+  const finishingRef = useRef(false)
   const normalizedProgressPercent = typeof task.progressPercent === 'number' && !Number.isNaN(task.progressPercent)
     ? Math.max(0, Math.min(100, Math.round(task.progressPercent)))
     : null
@@ -200,18 +216,90 @@ export function MicroTaskCard({ task, onComplete, onSkip, onDelete, onEdit, onSe
   const isManualDone = status === 'manual' && manualUiStatus === 'done'
   const isActive = (status === 'PENDING' || status === 'manual') && !isManualSkipped && !isManualDone
   const isCompleted = status === 'COMPLETED' || isManualDone
+  const canComplete = isActive || status === 'expired'
   const canMutate = isActive
+  useEffect(() => {
+    if (initializedTask.current === task.id || !responses) return
+    const saved = responses.find(item => item.microTaskId === task.id)
+    initializedTask.current = task.id
+    setResultText(saved?.reflection ?? '')
+    setAllowAnalysis(saved?.allowAnalysis === true)
+    setResultState(saved ? 'saved' : 'ready')
+  }, [responses, task.id])
+
+  useEffect(() => () => {
+    if (saveTimer.current) clearTimeout(saveTimer.current)
+    const pending = pendingDraft.current
+    if (pending) {
+      void saveQueue.current.catch(() => undefined).then(() => saveResponse(pending).unwrap()).catch(() => undefined)
+    }
+  }, [])
+
+  const queueSave = (text: string, consent: boolean, completed: boolean, version: number) => {
+    const save = saveQueue.current.catch(() => undefined).then(async () => {
+      await saveResponse({ microTaskId: task.id, reflection: text, allowAnalysis: consent, ...(completed ? { completed: true } : {}) }).unwrap()
+    })
+    saveQueue.current = save
+    return save.then(() => {
+      if (revision.current === version) setResultState('saved')
+    }).catch(error => {
+      if (revision.current === version) setResultState('error')
+      throw error
+    })
+  }
+
+  const changeResult = (text: string, consent: boolean) => {
+    setResultText(text)
+    setAllowAnalysis(consent)
+    setResultState('dirty')
+    const version = ++revision.current
+    pendingDraft.current = { microTaskId: task.id, reflection: text, allowAnalysis: consent }
+    if (saveTimer.current) clearTimeout(saveTimer.current)
+    saveTimer.current = setTimeout(() => {
+      saveTimer.current = null
+      if (finishingRef.current) return
+      pendingDraft.current = null
+      setResultState('saving')
+      void queueSave(text, consent, false, version).catch(() => undefined)
+    }, 700)
+  }
+
+  const finishResult = async () => {
+    if (finishingRef.current || initializedTask.current !== task.id || task.persist === false) return
+    finishingRef.current = true
+    setFinishing(true)
+    if (saveTimer.current) clearTimeout(saveTimer.current)
+    saveTimer.current = null
+    pendingDraft.current = null
+    setResultState('saving')
+    try {
+      await queueSave(resultText, allowAnalysis, true, ++revision.current)
+      await completeTask(task.id).unwrap()
+      setResultOpen(false)
+    } catch {
+      setResultState('error')
+    } finally {
+      finishingRef.current = false
+      setFinishing(false)
+    }
+  }
+  const showActions = canMutate && Boolean(onEdit || onDelete)
   const hasSteps = Array.isArray(task.steps) && task.steps.length > 0
   const durationDays = Math.min(Math.max(task.daysToComplete ?? 1, 1), 3)
   const scheduleLabel = task.schedule?.isMultiDay ? (task.schedule.label ?? `День ${task.schedule.currentDay} з ${task.schedule.totalDays}`) : null
   const sphereMeta = getMicroTaskSphereMeta(task.sphere)
   const categoryTone = getCategoryTone(sphereMeta.label)
-  const sourceLabel = task.status === 'manual' ? 'Вручну' : 'AI'
+  const sourceLabel = task.status === 'manual' ? 'Вручну' : null
   const createdLabel = formatTaskDate(task.createdAt)
+  const showSource = Boolean(sourceLabel || (createdLabel && createdLabel !== 'сьогодні'))
+  const showCategory = sphereMeta.label !== 'Пріоритет'
+  const why = task.why?.trim() === 'Створено вручну на сьогодні' ? null : task.why
   const metaInsight = task.meta && typeof task.meta === 'object' && !Array.isArray(task.meta)
     ? (task.meta as Record<string, unknown>).insight
     : null
-  const insight = safeText(metaInsight) || safeText(task.why) || safeText(task.aiContext) || null
+  const insight = [metaInsight, why, task.aiContext].map(safeText).find(
+    text => text && text.trim() !== 'Створено вручну на сьогодні',
+  )
 
   const expiresAt = task.dueAt ? new Date(task.dueAt) : task.expiresAt ? new Date(task.expiresAt) : null
   const now = new Date()
@@ -258,7 +346,7 @@ export function MicroTaskCard({ task, onComplete, onSkip, onDelete, onEdit, onSe
   }, [isModalOpen])
 
   const openModal = () => {
-    if (!isActive) return
+    if (!canComplete) return
     setIsModalOpen(true)
   }
 
@@ -391,7 +479,8 @@ export function MicroTaskCard({ task, onComplete, onSkip, onDelete, onEdit, onSe
 
     const normalized = Math.max(0, Math.min(100, Math.round(percent)))
     if (normalized >= 100) {
-      onComplete()
+      setIsModalOpen(false)
+      setResultOpen(true)
       return
     }
 
@@ -405,6 +494,7 @@ export function MicroTaskCard({ task, onComplete, onSkip, onDelete, onEdit, onSe
   }
 
   const taskTitle = safeText(stripTaskPrefix(task.title))
+  const openDetails = () => setIsModalOpen(true)
 
   return (
     <>
@@ -413,21 +503,21 @@ export function MicroTaskCard({ task, onComplete, onSkip, onDelete, onEdit, onSe
         className={[
           'relative overflow-hidden rounded-2xl border transition-all',
           'bg-[rgba(255,255,255,0.045)]',
-          isActive
+          canComplete
             ? 'cursor-pointer border-[rgba(255,255,255,0.09)] hover:border-[rgba(var(--accent-rgb),0.24)]'
             : isCompleted
               ? 'border-[rgba(29,158,117,0.25)] opacity-65'
               : 'border-transparent opacity-45',
         ].join(' ')}
         onClick={() => {
-          if (isActive) setIsModalOpen(true)
+          if (canComplete) openDetails()
         }}
       >
         {isUrgent && (
           <div className="absolute inset-x-0 top-0 h-1 bg-[linear-gradient(90deg,rgb(255,173,74),rgba(255,173,74,0.35))]" />
         )}
 
-        {(onEdit || onDelete) && canMutate ? (
+        {showActions ? (
           <div className="absolute right-2 top-2 z-10 flex items-center gap-2">
             {onEdit ? (
               <button
@@ -474,24 +564,39 @@ export function MicroTaskCard({ task, onComplete, onSkip, onDelete, onEdit, onSe
             </div>
 
             <div className="min-w-0 flex-1">
-              <div className="flex items-start justify-between gap-3">
+              <div className={`flex items-start justify-between gap-3 ${showActions ? 'pr-16' : ''}`}>
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${categoryTone}`}>
-                      {sphereMeta.label}
-                    </span>
-                    <span className="rounded-full border border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.04)] px-2.5 py-1 text-[11px] text-[var(--text-muted)]">
-                      {createdLabel ? `${sourceLabel} · ${createdLabel}` : sourceLabel}
-                    </span>
-                  </div>
+                  {(showCategory || showSource) && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {showCategory && <span className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${categoryTone}`}>{sphereMeta.label}</span>}
+                      {showSource && (
+                        <span className="rounded-full border border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.04)] px-2.5 py-1 text-[11px] text-[var(--text-muted)]">
+                          {sourceLabel && createdLabel ? `${sourceLabel} · ${createdLabel}` : sourceLabel || createdLabel}
+                        </span>
+                      )}
+                    </div>
+                  )}
 
                   <p
                     className={[
-                      'tc-title mt-3 line-clamp-2 text-[18px] font-semibold leading-[1.35]',
+                      'tc-title break-words text-[18px] font-semibold leading-[1.35]',
+                      showCategory || showSource ? 'mt-3' : '',
                       isCompleted ? 'text-[var(--text-muted)] line-through' : 'text-[var(--text-primary)]',
                     ].join(' ')}
                   >
-                    {taskTitle}
+                    {canComplete ? (
+                      <button
+                        type="button"
+                        aria-haspopup="dialog"
+                        className="max-w-full rounded text-left underline decoration-[var(--border)] underline-offset-4 hover:decoration-current focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+                        onClick={event => {
+                          event.stopPropagation()
+                          openDetails()
+                        }}
+                      >
+                        {position}. {taskTitle}
+                      </button>
+                    ) : <>{position}. {taskTitle}</>}
                   </p>
                 </div>
 
@@ -566,9 +671,9 @@ export function MicroTaskCard({ task, onComplete, onSkip, onDelete, onEdit, onSe
                   <span className="text-[12px] font-medium text-[rgb(248,113,113)]">
                     Пропущено сьогодні
                   </span>
-                ) : isActive ? (
+                ) : canComplete ? (
                   <>
-                    {onSkip ? (
+                    {onSkip && isActive ? (
                       <button
                         type="button"
                         data-testid={`skip-btn-${task.id}`}
@@ -586,11 +691,11 @@ export function MicroTaskCard({ task, onComplete, onSkip, onDelete, onEdit, onSe
                       data-testid={`done-btn-${task.id}`}
                       onClick={(event) => {
                         event.stopPropagation()
-                        onComplete()
+                        setResultOpen(true)
                       }}
                       className="rounded-full bg-[rgb(29,158,117)] px-3 py-1.5 text-[11px] font-medium text-white transition-colors hover:brightness-105"
                     >
-                      Виконано
+                      ВИКОНАТИ ЗАВДАННЯ
                     </button>
                   </>
                 ) : null}
@@ -598,6 +703,36 @@ export function MicroTaskCard({ task, onComplete, onSkip, onDelete, onEdit, onSe
             </div>
           </div>
         </div>
+        {isCompleted && resultText ? (
+          <div className="mx-3.5 mb-3.5 rounded-2xl border border-white/10 bg-white/5 p-3 text-sm text-[var(--text-primary)]">
+            <p className="mb-1 text-[11px] font-semibold tracking-widest text-[var(--text-muted)]">МІЙ РЕЗУЛЬТАТ</p>
+            <p className="whitespace-pre-wrap break-words">{resultText}</p>
+          </div>
+        ) : null}
+        {canComplete && resultOpen ? (
+          <section onClick={event => event.stopPropagation()} className="mx-3.5 mb-3.5 space-y-3 rounded-2xl border border-white/10 bg-white/5 p-4 backdrop-blur-xl">
+            <label className="block text-xs font-semibold tracking-widest text-[var(--text-primary)]" htmlFor={`task-result-${task.id}`}>МІЙ РЕЗУЛЬТАТ</label>
+            {task.persist === false ? (
+              <p role="alert" className="text-sm text-amber-200">Це локальне завдання. Запис результату для нього недоступний.</p>
+            ) : responsesError && initializedTask.current !== task.id ? (
+              <div role="alert" className="text-sm text-rose-200">Не вдалося завантажити результат. <button type="button" className="underline" onClick={() => void refetchResponses()}>Спробувати ще раз</button></div>
+            ) : (
+              <>
+                <textarea id={`task-result-${task.id}`} value={resultText} disabled={finishing || initializedTask.current !== task.id} onChange={event => changeResult(event.target.value, allowAnalysis)} placeholder="Запиши результат (необов’язково)" className="min-h-28 w-full rounded-2xl border border-white/10 bg-white/5 px-3 py-3 text-sm text-[var(--text-primary)] outline-none focus:border-sky-300/50 disabled:opacity-50" />
+                <label className="flex items-start gap-2 text-sm text-[var(--text-secondary)]"><input type="checkbox" checked={allowAnalysis} disabled={finishing || initializedTask.current !== task.id} onChange={event => changeResult(resultText, event.target.checked)} className="mt-1" />Дозволяю автоматизований аналіз цього запису</label>
+                <p aria-live="polite" className={resultState === 'error' ? 'text-xs text-rose-300' : 'text-xs text-[var(--text-muted)]'}>{resultState === 'error' ? 'Не вдалося зберегти або завершити. Текст залишився тут — спробуй ще раз.' : resultState === 'saving' ? 'Зберігаємо…' : resultState === 'saved' ? 'Збережено' : resultState === 'dirty' ? 'Є незбережені зміни' : resultState === 'loading' ? 'Завантажуємо…' : ''}</p>
+              </>
+            )}
+            <div className="flex flex-col gap-2 sm:flex-row">
+              {task.persist === false ? (
+                <button type="button" onClick={() => { onComplete(); setResultOpen(false) }} className="min-h-11 flex-1 rounded-2xl bg-[rgb(29,158,117)] px-4 py-2 text-sm font-semibold text-white">ПОЗНАЧИТИ ВИКОНАНИМ</button>
+              ) : (
+                <button type="button" disabled={finishing || initializedTask.current !== task.id} onClick={() => void finishResult()} className="min-h-11 flex-1 rounded-2xl bg-[rgb(29,158,117)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">ЗБЕРЕГТИ І ЗАВЕРШИТИ</button>
+              )}
+              <button type="button" disabled={finishing} onClick={() => setResultOpen(false)} className="min-h-11 rounded-2xl border border-white/10 bg-white/5 px-4 py-2 text-sm text-[var(--text-secondary)]">ЗГОРНУТИ</button>
+            </div>
+          </section>
+        ) : null}
       </div>
 
       {isModalOpen ? (
@@ -608,7 +743,7 @@ export function MicroTaskCard({ task, onComplete, onSkip, onDelete, onEdit, onSe
             aria-hidden="true"
           />
 
-          <div className="relative z-[1] flex max-h-[92vh] w-[min(100%,760px)] flex-col overflow-hidden rounded-[30px] border border-[rgba(255,255,255,0.1)] bg-[linear-gradient(180deg,rgba(18,24,36,0.96)_0%,rgba(10,14,24,0.98)_100%)] shadow-[0_30px_80px_rgba(0,0,0,0.42)]">
+          <div role="dialog" aria-label={taskTitle} className="relative z-[1] flex max-h-[92vh] w-[min(100%,760px)] flex-col overflow-hidden rounded-[30px] border border-[rgba(255,255,255,0.1)] bg-[linear-gradient(180deg,rgba(18,24,36,0.96)_0%,rgba(10,14,24,0.98)_100%] shadow-[0_30px_80px_rgba(0,0,0,0.42)]">
             <div className="flex items-start justify-between gap-4 border-b border-[rgba(255,255,255,0.08)] px-4 py-4 sm:px-6">
               <div className="min-w-0">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-[rgb(var(--accent-soft-rgb))]">
@@ -632,9 +767,9 @@ export function MicroTaskCard({ task, onComplete, onSkip, onDelete, onEdit, onSe
             </div>
 
             <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6">
-              {task.why ? (
+              {why ? (
                 <div className="rounded-2xl border border-[rgba(var(--accent-rgb),0.14)] bg-[rgba(255,255,255,0.05)] px-4 py-3 text-sm leading-6 text-[var(--text-secondary)]">
-                  {task.why}
+                  {why}
                 </div>
               ) : null}
 
@@ -868,12 +1003,12 @@ export function MicroTaskCard({ task, onComplete, onSkip, onDelete, onEdit, onSe
                 <button
                   type="button"
                   onClick={() => {
-                    onComplete()
                     setIsModalOpen(false)
+                    setResultOpen(true)
                   }}
                   className="min-h-11 flex-1 rounded-2xl bg-[rgb(255,173,74)] px-4 py-2.5 text-sm font-semibold text-[#231a08] transition-all hover:brightness-105"
                 >
-                  Позначити виконаним
+                  ВИКОНАТИ ЗАВДАННЯ
                 </button>
                 {onSkip ? (
                   <button
