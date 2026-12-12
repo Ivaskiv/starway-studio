@@ -66,7 +66,7 @@ vi.mock('@/modules/subscriptions/payments/business/checkout.js', () => ({
   })),
 }))
 
-import { buildHomeScreen, buildUserSessionsMessage, buildVerifiedStartEntryMessages } from '@/modules/telegram-mentor/handlers/homeScreen.builder.js'
+import { buildHomeScreen, resolveGreetingName, buildUserSessionsMessage, buildVerifiedStartEntryMessages } from '@/modules/telegram-mentor/handlers/homeScreen.builder.js'
 import type { StartUserSnapshot } from '@/modules/telegram-mentor/handlers/start.js'
 import type { StartContext } from '@/modules/telegram-mentor/handlers/start.shared.js'
 
@@ -122,6 +122,7 @@ function makeStartContext(): StartContext {
 const fakeCtx = makeStartContext()
 
 beforeEach(() => {
+  vi.unstubAllEnvs()
   vi.clearAllMocks()
   mockGetUserAccessState.mockResolvedValue({
     state: 'NO_ACCESS',
@@ -209,6 +210,7 @@ describe('buildHomeScreen — /start funnel regression', () => {
   })
 
   it('TEST_DONE without Focus preserves the saved result and offers one non-Zoom next step', async () => {
+    vi.stubEnv('TRIAL_ZOOM_ENABLED', 'true')
     mockLoadAbTestProgress.mockResolvedValue({
       status: 'completed',
       result_key: 'state',
@@ -239,6 +241,26 @@ describe('buildHomeScreen — /start funnel regression', () => {
     expect(buttonLabels.join('')).not.toMatch(/[\p{Extended_Pictographic}]/u)
     expect(repeatedScreen.reply_markup.inline_keyboard).toEqual(screen.reply_markup.inline_keyboard)
     expect(mockGetUpcomingZoomBookingView).not.toHaveBeenCalled()
+  })
+
+  it('does not offer the trial Zoom button unless TRIAL_ZOOM_ENABLED is set, in any runtime', async () => {
+    vi.stubEnv('TRIAL_ZOOM_ENABLED', '')
+    mockLoadAbTestProgress.mockResolvedValue({ status: 'completed', result_key: 'state' })
+    const screen = await buildHomeScreen(makeSnapshot({ lifecycleState: 'TEST_DONE' }), fakeCtx)
+    const labels = screen.reply_markup.inline_keyboard.flat().map((button) => button.text)
+
+    expect(labels).not.toContain('ПРОБНИЙ ZOOM — 1 ГРН')
+    expect(new Set(labels).size).toBe(labels.length)
+  })
+
+  it('resolveGreetingName drops technical placeholders and keeps real names', () => {
+    expect(resolveGreetingName('Nadya & КОМАНДА')).toBeNull()
+    expect(resolveGreetingName('telegram-guest-1')).toBeNull()
+    expect(resolveGreetingName('')).toBeNull()
+    expect(resolveGreetingName(null)).toBeNull()
+    expect(resolveGreetingName('Віра')).toBe('Віра')
+    expect(resolveGreetingName('Anne-Marie')).toBe('Anne-Marie')
+    expect(resolveGreetingName("O'Neil")).toBe("O'Neil")
   })
 
   it('keeps the NO_ACCESS Zoom entry compact even when an upcoming Group practice exists', async () => {

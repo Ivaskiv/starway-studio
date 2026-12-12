@@ -178,13 +178,22 @@ function normalizeMenuLabel(text: string): string {
 
 function toSeparateMenuRows(rows: TelegramInlineButton[][]): TelegramInlineButton[][] {
   const identities = new Set<string>()
+  const labels = new Set<string>()
 
   return rows.flatMap((row) => row.flatMap((button) => {
     const identity = actionIdentity(button)
+    const label = normalizeMenuLabel(button.text)
     if (identities.has(identity)) return []
+    // One label = one action. A repeated label with another action is
+    // ambiguous for the user, so only the first (highest priority) is kept.
+    if (!label || labels.has(label)) {
+      console.warn('[START_MENU_BUTTON_DROPPED]', { label, identity })
+      return []
+    }
 
     identities.add(identity)
-    return [[{ ...button, text: normalizeMenuLabel(button.text) }]]
+    labels.add(label)
+    return [[{ ...button, text: label }]]
   }))
 }
 
@@ -208,10 +217,12 @@ async function resolveLifecycleMenuRows(
   }
 
   const summary = await resolveTelegramProductSummary(userId).catch(() => null)
+  // 'onboarding-started' is a lead-magnet state, not an entitlement. Counting
+  // it rendered one generic open/progress button pair per product for users
+  // without access.
   const entitledProducts = summary?.products.filter((product) => (
     product.state === 'active'
     || product.state === 'trial'
-    || product.state === 'onboarding-started'
   )) ?? []
 
   if (entitledProducts.length === 0) {

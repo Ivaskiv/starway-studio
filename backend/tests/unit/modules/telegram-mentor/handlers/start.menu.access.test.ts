@@ -496,6 +496,41 @@ describe('sendStateMenu', () => {
     )
   })
 
+  it('does not treat onboarding-started rooms as entitlement and keeps one unique label per action', async () => {
+    const room = (key: string, url: string) => ({
+      key,
+      state: 'onboarding-started',
+      buttons: [[
+        { text: '▶️ ПРОДОВЖИТИ', web_app: { url } },
+        { text: '📈 Мій прогрес', web_app: { url: 'https://example.com/progress' } },
+      ]],
+    })
+    mockResolveTelegramProductSummary.mockResolvedValue({
+      products: [
+        room('STANKEY', 'https://example.com/library'),
+        room('ABsystem', 'https://example.com/dashboard'),
+        room('FOCUS', 'https://example.com/focus'),
+      ],
+    })
+
+    await sendStateMenu({} as never, 'user-1', {
+      text: 'Твій результат тесту збережено.',
+      lifecycleState: 'TEST_DONE',
+      replyMarkup: {
+        inline_keyboard: [
+          [{ text: 'МІЙ ШЛЯХ', callback_data: 'return_main_menu' }],
+          [{ text: 'ОБРАТИ ФОРМАТ У ФОКУСІ', callback_data: 'open_focus_payment' }],
+          [{ text: 'ПРО ПРОГРАМУ', callback_data: 'show_inside_DECISION' }],
+        ],
+      },
+    })
+
+    const rows = mockPlanMessage.mock.calls[0][4].inline_keyboard as Array<Array<{ text: string }>>
+    const labels = rows.flat().map((button) => button.text)
+    expect(labels).toEqual(['МІЙ ШЛЯХ', 'ОБРАТИ ФОРМАТ У ФОКУСІ', 'ПРО ПРОГРАМУ'])
+    expect(new Set(labels).size).toBe(labels.length)
+  })
+
   it('does not create a mini-course action when the entitled product has no published action', async () => {
     mockResolveTelegramProductSummary.mockResolvedValue({
       products: [{ key: 'STANKEY', state: 'active', buttons: [] }],

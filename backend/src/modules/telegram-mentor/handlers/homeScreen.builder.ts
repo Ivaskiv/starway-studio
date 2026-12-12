@@ -25,7 +25,6 @@ import {
 } from '@/products/ab-system/telegram/keyboard-policy.js'
 import { bold, escapeTelegramHtml, joinBlocks } from '../../../lib/telegram/messageFormatter.js'
 import { telegramContentRegistry } from '../content/contentRegistry.js'
-import { isProductionRuntime } from '../runtime/botConfig.js'
 import {
   type StartMessagePayload,
   expiredMessage,
@@ -442,10 +441,24 @@ export async function buildUserSessionsMessage(userId: string): Promise<StartMes
   }
 }
 
-function headerSection(user: StartUserSnapshot): string | null {
-  const name = (user.firstName ?? '').trim()
-  if (!name) return null
+const NAME_PLACEHOLDER = /telegram-guest|\b(?:guest|admin|bot|test|team)\b|команд/i
+const NAME_INVALID_CHARS = /[&@#/_\d]|\p{Extended_Pictographic}/u
+
+/** Returns a usable first name or null for empty values and technical placeholders. */
+export function resolveGreetingName(raw: string | null | undefined): string | null {
+  const name = (raw ?? '').trim()
+  if (!name || NAME_PLACEHOLDER.test(name) || NAME_INVALID_CHARS.test(name)) return null
   return name
+}
+
+// Same behaviour in every runtime: the paid trial Zoom offer is shown only
+// when explicitly enabled, never by NODE_ENV.
+function isTrialZoomOfferEnabled(): boolean {
+  return process.env.TRIAL_ZOOM_ENABLED === 'true'
+}
+
+function headerSection(user: StartUserSnapshot): string | null {
+  return resolveGreetingName(user.firstName)
 }
 
 /**
@@ -508,14 +521,15 @@ async function resolveCompletedUserHome(
   }
 
   const result = getAbTestResultDefinition(resultKey)
-  const diagnosticText = interpolateFirstName(result.msg1, user.firstName)
+  const greetingName = resolveGreetingName(user.firstName)
+  const diagnosticText = interpolateFirstName(result.msg1, greetingName)
 
   const resolvedAccessState = input && 'accessState' in input
     ? input.accessState ?? null
     : await getUserAccessState(user.id).catch(() => null)
 
-  const greeting = user.firstName?.trim()
-    ? `${escapeTelegramHtml(user.firstName.trim())}, рада бачити тебе знову.`
+  const greeting = greetingName
+    ? `${escapeTelegramHtml(greetingName)}, рада бачити тебе знову.`
     : 'Рада бачити тебе знову.'
 
   const hasZoomAccess =
@@ -603,7 +617,7 @@ async function resolveCompletedUserHome(
             : { text: 'МІЙ ШЛЯХ', callback_data: 'return_main_menu' }
         })()],
         ...previewZoomCalendarButtons.flatMap((row) => row.map((button) => [button])),
-        ...(!isProductionRuntime()
+        ...(isTrialZoomOfferEnabled()
           ? [[{
               text: telegramContentRegistry.buttons.trialZoom,
               callback_data: 'trial_zoom',
@@ -623,7 +637,7 @@ async function resolveCompletedUserHome(
       buttons: [
         [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
         ...previewZoomCalendarButtons,
-        ...(!isProductionRuntime()
+        ...(isTrialZoomOfferEnabled()
           ? [[{
               text: telegramContentRegistry.buttons.trialZoom,
               callback_data: 'trial_zoom',
