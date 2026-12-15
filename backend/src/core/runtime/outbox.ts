@@ -88,8 +88,8 @@ function buildOutboxDedupeKey(input: RuntimeOutboxItem) {
   return runtime.idempotency_key
 }
 
-export async function enqueueRuntimeOutboxItem(input: RuntimeOutboxItem): Promise<{ duplicate: boolean; dedupeKey: string }> {
-  const dedupeKey = buildOutboxDedupeKey(input)
+export async function enqueueRuntimeOutboxItem(input: RuntimeOutboxItem, options?: { tx: Prisma.TransactionClient; dedupeKey: string }): Promise<{ duplicate: boolean; dedupeKey: string }> {
+  const dedupeKey = options?.dedupeKey ?? buildOutboxDedupeKey(input)
   const runAt = input.runAt ?? new Date()
   const payload = {
     ...(typeof input.payload === 'object' && input.payload !== null && !Array.isArray(input.payload)
@@ -114,16 +114,18 @@ export async function enqueueRuntimeOutboxItem(input: RuntimeOutboxItem): Promis
     },
   } satisfies Prisma.JsonObject
 
-  const existing = await prisma.runtimeOutbox.findUnique({
+  const client = options?.tx ?? prisma
+  const lookup = client.runtimeOutbox.findUnique({
     where: { dedupeKey },
     select: { id: true, createdAt: true, status: true },
-  }).catch(() => null)
+  })
+  const existing = options ? await lookup : await lookup.catch(() => null)
 
   if (existing) {
     return { duplicate: true, dedupeKey }
   }
 
-  await prisma.runtimeOutbox.create({
+  await client.runtimeOutbox.create({
     data: {
       scope: input.scope,
       type: input.type,
@@ -170,7 +172,34 @@ export async function processRuntimeOutbox(limit = 100): Promise<number> {
           continue
         }
       }
-
+      if (item.dedupeKey.startsWith('zoom-registration:')) {
+        const didProcess = await prisma.$transaction(async tx => {
+          const locked = await tx.$queryRaw<Array<{ status: string }>>`SELECT status FROM "RuntimeOutbox" WHERE id = ${item.id} FOR UPDATE`
+          if (locked[0]?.status !== 'PENDING') return false
+          const prior = await tx.event.findFirst({
+            where: { type: item.type, payload: { path: ['runtime', 'idempotency_key'], equals: item.dedupeKey } },
+            select: { id: true },
+          })
+          if (!prior) {
+            await tx.event.create({ data: {
+              ...(item.userId ? { userId: item.userId } : {}),
+              type: item.type, source: item.source,
+              ...(item.state ? { state: item.state } : {}),
+              payload: item.payload as Prisma.InputJsonValue,
+            } })
+          }
+          await tx.runtimeOutbox.update({ where: { id: item.id }, data: {
+            status: 'DONE', processedAt: new Date(), attempts: { increment: 1 }, lastError: null,
+          } })
+          return true
+        }).catch(async error => {
+          if (!isEventUserForeignKeyError(error)) throw error
+          await failPermanentlyInvalidOutboxUser(item)
+          return true
+        })
+        if (didProcess) processed += 1
+        continue
+      }
       const payload = item.payload as Prisma.JsonObject | null
       const runtime = payload?.runtime && typeof payload.runtime === 'object' && !Array.isArray(payload.runtime)
         ? payload.runtime as Record<string, unknown>

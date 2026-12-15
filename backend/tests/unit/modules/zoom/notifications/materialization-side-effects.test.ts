@@ -8,6 +8,7 @@ vi.mock('../../../../../src/db/client.js', () => ({
   prisma: {
     zoomSession: {
       create: (...args: unknown[]) => mockZoomSessionCreate(...args),
+      findMany: vi.fn(async () => []),
     },
   },
 }))

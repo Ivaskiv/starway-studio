@@ -11,12 +11,15 @@ vi.mock('../../src/lib/telegram.js', async (importOriginal) => ({ ...await impor
 describe.skipIf(process.env.RUN_GROUP_COMPLETION_POSTGRES !== '1')('group completion concurrency on isolated PostgreSQL', () => {
   const expertId = randomUUID(), userId = randomUUID(), sessionId = randomUUID(), email = `${randomUUID()}@example.invalid`
   const assertTarget = async () => {
+    let expectedDatabase: string | null = null
     for (const name of ['DATABASE_URL', 'DIRECT_URL']) {
       const url = new URL(process.env[name] ?? '')
-      if (url.hostname !== '127.0.0.1' || url.port !== '55432' || url.pathname !== '/starway_payment_test') throw Error('Unsafe database URL')
+      const allowed = (url.port === '55432' && url.pathname === '/starway_payment_test') || (url.port === '55433' && url.pathname === '/starway_zoom_recovery_test')
+      if (url.hostname !== '127.0.0.1' || !allowed || (expectedDatabase && expectedDatabase !== url.pathname)) throw Error('Unsafe database URL')
+      expectedDatabase = url.pathname
     }
     const rows = await state.db.$queryRaw`SELECT current_database() AS db, inet_server_port() AS port`
-    if (rows[0].db !== 'starway_payment_test' || rows[0].port !== 5432) throw Error('Unsafe database target')
+    if (rows[0].db !== expectedDatabase?.slice(1) || rows[0].port !== 5432) throw Error('Unsafe database target')
   }
   beforeAll(async () => {
     const url = process.env.DATABASE_URL ?? ''

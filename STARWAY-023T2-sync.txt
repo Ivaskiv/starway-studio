@@ -1,0 +1,76 @@
+STATUS
+BLOCKED — Git provenance та частину deployment метаданих встановлено, але PROD backend/Telegram SHA і прив'язку фактичного Mini App URL не підтверджено. Без цього єдиний baseline для відтворення саме PROD визначити неможливо. Після виявлення різниці між local і main автоматичну синхронізацію робочого дерева не виконано.
+
+LOCAL_BRANCH
+feature/023-pilot-fixes; upstream origin/feature/023-pilot-fixes позначено [gone].
+
+LOCAL_SHA
+663354b9c6075b9722c20f771efeed29bb11aaeb. Це той самий SHA, що у STARWAY-023T1-audit.txt.
+
+ORIGIN_MAIN_SHA
+93314d4f8db6352898547051d28935849561e512 — отримано git fetch. Найновіший підтверджений merge: PR #10, merge 93314d4f, 2026-12-13 17:33:11 UTC; перед ним PR #9 merge d5fe4d44cdac549c44aef957ed014aa178cbd104 включив feature/023-pilot-fixes. GitHub API відкритих PR повернув [].
+
+ORIGIN_FEATURE_SHA
+Гілка origin/feature/023-pilot-fixes більше не існує. До fetch локальний remote-tracking ref мав 663354b9c6075b9722c20f771efeed29bb11aaeb. Fetch із --prune прибрав застарілий remote-tracking ref (також origin/codex/fix-telegram-bot-startup); локальні гілки та commits залишились. Точний поточний remote SHA для видаленої гілки не існує.
+
+PROD_FRONTEND_SHA
+93314d4f8db6352898547051d28935849561e512 — GitHub deployment 8516514815 для Production – starway-frontend має status success від 2026-12-13 17:34:00 UTC. URL цього конкретного deployment: https://starway-frontend-3ihlhqzha-viras-projects-0696ba3b.vercel.app. Це підтверджує успішний deployment проєкту, але не підтверджує поточний production alias або те, що саме його використовує KEY_BOT Mini App. Окремий GitHub статус Vercel – starway-studio для цього SHA: Skipped - Not affected, а не підтвердження deployment.
+
+PROD_BACKEND_SHA
+НЕВІДОМО. render.yaml описує starway-api на Render, але це repository-конфігурація, а не підтвердження фактичного deployment. Спроба read-only https://starway-api.onrender.com/health не повернула HTTP-відповідь (000); причина не встановлена. Даних Render deploy не отримано.
+
+TELEGRAM_RUNTIME_SHA
+НЕВІДОМО. Запис TELEGRAM_START_RUNTIME з runtimeCommitSha для PROD недоступний; ідентичність фактичного bot host теж не підтверджена. Не надсилали /start та не змінювали webhook.
+
+AHEAD_BEHIND
+Відносно origin/main: LOCAL ahead 0, behind 3 за git rev-list --left-right --count HEAD...origin/main. HEAD є merge-base, тобто граф Git не розійшовся на незалежні гілки. Ahead/behind відносно видаленого upstream визначити неможливо.
+
+UNCOMMITTED_CHANGES
+Tracked unstaged git diff та git diff --cached порожні. До цього STEP untracked: STARWAY-023T1-audit.txt та artifacts/ (два каталоги previews). У цьому STEP додано тільки цей звіт. Немає локальних незакомічених production-файлів; artifacts збережено.
+
+DIVERGENCE
+Граф: fast-forward можливий топологічно, але між локальним деревом та origin/main є різниця. Main містить 3 додаткові commit: d5fe4d44 (merge PR #9), e73ecd80 (зміни start screen), 93314d4f (merge PR #10). Коміт feature 663354b9 вже входить у main; commit-ів виключно в локальній feature відносно main немає. Різниця HEAD → origin/main: 4 файли, 94 insertions, 12 deletions:
+ M backend/src/modules/telegram-mentor/handlers/homeScreen.builder.ts
+ M backend/src/modules/telegram-mentor/handlers/start.menu.ts
+ M backend/tests/unit/modules/telegram-mentor/handlers/home-screen.builder.test.ts
+ M backend/tests/unit/modules/telegram-mentor/handlers/start.menu.access.test.ts
+Точний patch: git diff 663354b9c6075b9722c20f771efeed29bb11aaeb 93314d4f8db6352898547051d28935849561e512. Рекомендована read-only команда для перевірки: git diff --stat HEAD origin/main && git diff HEAD origin/main. Конфліктів merge не встановлювали і не розв'язували.
+
+BASELINE_SHA
+НЕ ВСТАНОВЛЕНО для повного PROD. 93314d4f — підтверджений Git main і успішний deployment конкретного frontend-проєкту, а не доказ backend/Telegram. 663354b9 — поточний локальний код, не доведений як поточний PROD. Автоматично не обирати жоден як повний production baseline.
+
+SYNC_ACTION_EXECUTED
+Лише git fetch origin --prune (початкова sandbox-спроба не мала права на .git/FETCH_HEAD; наступна виконана з дозволом). Оновлено remote-tracking refs, у тому числі прибрано два застарілі refs; локальний HEAD, гілки, tracked/untracked файли не переміщено. Merge/rebase/checkout/reset/push/deploy не виконано.
+
+LOCAL_BACKEND
+На порту 3001 уже працює node src/index.ts під tsx watch, окремо знайдено dev:background supervisor. GET /health повернув HTTP 200 та status ok. Не доведено точний SHA запущеного процесу, стан його завдань або безпечну ізоляцію БД. Новий процес не запускався.
+
+LOCAL_FRONTEND
+На порту 5173 вже працює Vite; GET /miniapp/zoom-calendar повернув HTTP 200. Це доводить лише HTTP-відповідь, а не коректний UI чи авторизацію.
+
+LOCAL_TELEGRAM_BOT
+README.md описує окремий TELEGRAM_LOCAL_BOT_TOKEN та polling для локального бота. Реальний token identity, стан polling/webhook та ізоляцію від production не встановлено; жодний додатковий бот не запускався.
+
+LOCAL_MINI_APP
+Локальний route /miniapp/zoom-calendar доступний HTTP 200. Процес cloudflared вже працює для 127.0.0.1:5173, публічний tunnel URL і тестова Telegram-авторизація не перевірені. Штатні pnpm dev:tunnel / dev:bot не запускалися: scripts/dev/cloudflare-dev.mjs записує backend/.env.local і завершує процеси на портах та cloudflared, що суперечить обмеженням цього STEP.
+
+SUPABASE_CONNECTION
+Supabase connector показує в обліковому записі nadyastarway активний проєкт chshznqddpynpufuxbmt; це кандидат, не доказ, що PROD або локальний backend використовують саме його. Фактичні DB connection та тестова авторизація не перевірені. В іншому підключеному акаунті є окремі проєкти; ідентифікувати їх як Starway без додаткових доказів не можна. Дані, schema і env не змінювалися.
+
+RUNTIME_CONFLICTS
+Backend, frontend, background supervisor і cloudflared уже працюють. README прямо застерігає, що webhook та polling одного token мають одного отримувача оновлень. Точну token identity та стан активного production webhook не перевірено, тому конфлікт не доведений і не виключений. Не запускати другий runtime без встановлення окремого test bot. Наявний background runtime також не підтверджений як безпечний для production DB.
+
+FILES_CHANGED
+0 production-файлів. Додано STARWAY-023T2-sync.txt. Застарілі remote-tracking refs змінені fetch --prune; локальна історія і робочі файли збережені.
+
+CONFIRMED
+Локальний HEAD, віддалений main та ancestry; merge PR #9 і #10; відсутність відкритих PR; успішний GitHub production deployment starway-frontend на 93314d4f; зайняті порти і локальні HTTP 200; існуючий cloudflared; активний Supabase project-кандидат.
+
+UNPROVEN
+Актуальний PROD backend/Telegram SHA, зв'язок конкретного frontend deployment із Mini App та production alias, фактичний PROD Supabase ref, webhook/polling та окремий token локального бота, авторизація тестового користувача, зміст/якість Mini App, повний baseline.
+
+BLOCKED
+Немає read-only runtime/deployment evidence, що пов'язує активні frontend, backend, Telegram і DB; автоматичне переключення на main або вибір PROD baseline не виконано. Конфлікт Git історії відсутній, але відмінність локального дерева та main і невідомий PROD потребують явного встановлення походження перед синхронізацією.
+
+NEXT_SINGLE_BLOCKER
+Отримати єдиний read-only deployment/runtime snapshot для фактичного KEY_BOT: Render service deployment commit + TELEGRAM_START_RUNTIME.runtimeCommitSha, фактичний Mini App production URL/alias і його Vercel deployment SHA, та Supabase project ref без секретів; після цього порівняти кожен SHA з Git ancestry і визначити безпечний baseline.

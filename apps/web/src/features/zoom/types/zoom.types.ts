@@ -132,7 +132,7 @@ export interface ZoomWeekOverview {
   audios: ZoomWeekAudio[];
 }
 
-export interface RegisterAttendeeDto   { sessionId: string }
+export interface RegisterAttendeeDto   { sessionId: string; questionText?: string }
 export interface SubmitSessionRequestDto {
   sessionId: string;
   topic:     string;

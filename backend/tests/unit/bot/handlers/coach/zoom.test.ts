@@ -27,6 +27,7 @@ vi.mock('../../../../../src/bot/handlers/coach/access.js', () => ({
 
 vi.mock('../../../../../src/bot/handlers/coach/menu.js', () => ({
   buildCoachMainMenuReplyMarkup: vi.fn(() => ({ reply_markup: { keyboard: [] } })),
+  resolveCoachCalendarUrl: vi.fn(async () => 'https://example.test/miniapp/zoom-calendar'),
 }))
 
 vi.mock('../../../../../src/bot/handlers/coach-content/shared.js', () => ({
@@ -132,7 +133,8 @@ describe('coach zoom presentation', () => {
     )
     expect(ctx.answerCbQuery).toHaveBeenCalledWith('Сесію відкрито')
     expect(ctx.reply).toHaveBeenCalledWith(
-      expect.stringContaining('Сесію відкрито')
+      expect.stringContaining('Сесію відкрито'),
+      expect.objectContaining({ parse_mode: 'HTML' }),
     )
     const [text] = ctx.reply.mock.calls[0]
     expect(text).toContain('Учасники вже можуть записуватися та додавати питання до практики.')

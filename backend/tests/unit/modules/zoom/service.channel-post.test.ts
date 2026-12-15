@@ -11,7 +11,7 @@ const mockSendTelegramMessage = vi.fn()
 const mockPinChatMessage = vi.fn()
 const mockEditMessageText = vi.fn()
 
-vi.mock('../../../db/client.js', () => ({
+vi.mock('../../../../src/db/client.js', () => ({
   prisma: {
     zoomSession: {
       findMany: (...args: unknown[]) => mockZoomSessionFindMany(...args),
@@ -26,22 +26,22 @@ vi.mock('../../../db/client.js', () => ({
   },
 }))
 
-vi.mock('../../../lib/db/weeklyReportCache.js', () => ({
+vi.mock('../../../../src/lib/db/weeklyReportCache.js', () => ({
   getCachedLatestWeeklyReport: vi.fn(),
 }))
 
-vi.mock('../../../lib/telegram.js', () => ({
+vi.mock('../../../../src/lib/telegram.js', () => ({
   bot: {},
   getBotLink: (...args: unknown[]) => mockGetBotLink(...args),
   sendDedupedTelegramMessage: vi.fn(),
   sendOpsTelegramMessage: vi.fn(),
 }))
 
-vi.mock('../../../lib/telegram/messageFormatter.js', () => ({
+vi.mock('../../../../src/lib/telegram/messageFormatter.js', () => ({
   sendTelegramMessage: (...args: unknown[]) => mockSendTelegramMessage(...args),
 }))
 
-import { formatChannelPost, syncChannelPost } from '../index.js'
+import { formatChannelPost, syncChannelPost } from '../../../../src/modules/zoom/notifications/zoom.channel.service.js'
 
 describe('focus channel post contract', () => {
   beforeEach(() => {

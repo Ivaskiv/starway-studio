@@ -1,0 +1,51 @@
+STATUS
+PARTIAL_PASS — ідентичність токенів з локальної конфігурації перевірено через Telegram getMe, webhook status прочитано без змін. Фактичні project refs запущених LOCAL/Render/Vercel та процес, який обробив конкретний /start, runtime-перевіркою не підтверджені.
+
+LOCAL_BOT_IDENTITY
+Telegram getMe для локально налаштованого TEST_TELEGRAM_BOT_TOKEN: ID 8674915973, username @test_starway_bot, display name KEY_BOT. getWebhookInfo: webhook не встановлений. Локальний backend PID 72982 запущений як development 2026-12-13 18:29:08 +0100; GET localhost:3001/api/telegram/webhook/health повернув startTelegramBot=true, deliveryMode=polling, webhook.enabled=false. Налаштовані env-файли, включно з backend/.env.local, не змінювались після запуску PID (останнє змінення 18:28:55 +0100); проте це не є прямим доказом token identity вже запущеного процесу. Поточний startup log PID або авторизований parity snapshot не отримано. Історичний logs/dev-restart.log містить test_starway_bot, але змінений 2026-06-08, тому доказом стану PID не вважається.
+
+PROD_BOT_IDENTITY
+Для локально налаштованого production bot token Telegram getMe повернув ID 8878569107, username @Test_ABsystem_bot, display name TestABsystem; getWebhookInfo показав активний webhook на Render host. Це збігається з ім'ям consumer у попередньо перевірених Render logs TELEGRAM_MAIN_READY та buildSha 93314d4f8db6352898547051d28935849561e512, webhook. Різні ID доводять, що цей бот і KEY_BOT — різні Telegram accounts. Лише getMe із локальної конфігурації саме по собі не доводить token identity на Render, але username збігається з Render startup log.
+Інші налаштовані локальні credentials, перевірені getMe: coach production ID 8606778177 @StarwayDNACoach_bot, webhook на Render host; test coach ID 8276963349 @StarwayDNACoachTest_bot, webhook відсутній. CONTENT_BOT_TOKEN у перевірених локальних файлах не налаштовано. За botConfig.ts coach consumer вибирає production або test token за runtime mode; статус його запущеного local consumer не встановлено. Перевірено локальні конфігурації цих чотирьох споживачів, не всі можливі зовнішні боти чи secret stores.
+
+KEY_BOT_RUNTIME
+Докази сумісні з локальним polling: локально налаштований test token ідентифікує KEY_BOT; у KEY_BOT webhook відсутній; локальний backend health заявляє активований polling. Пряма ідентифікація getMe саме з пам'яті активного процесу, його startup log або TELEGRAM_START_RUNTIME конкретного /start не доступні. Отже локальний PID — обґрунтований кандидат, але не доведений як той, що обробив проблемне повідомлення. Сам Telegram getWebhookInfo не показує polling consumer. Інші середовища можуть використовувати той самий токен для polling.
+
+KEY_BOT_SHA
+НЕ ПІДТВЕРДЖЕНО. Робочий checkout під час перевірки 663354b9c6075b9722c20f771efeed29bb11aaeb; це не доказ SHA запущеного процесу або конкретного /start. Успішний Render main consumer має SHA 93314d4f8db6352898547051d28935849561e512, але це інший bot ID.
+
+LOCAL_SUPABASE_REF
+Локально налаштовані DATABASE_URL і DIRECT_URL вказують на chshznqddpynpufuxbmt; ref отримано із project-specific частини налаштування, не за спільним pooler hostname. Файли передують старту PID; фактичний runtime parity snapshot не отримано. Спроба незалежного read-only підключення з перевіреною локальною конфігурацією не вдалася, SELECT не підтверджений. Це configured ref, а не підтверджений фактичний runtime ref.
+
+RENDER_SUPABASE_REF
+НЕ ВСТАНОВЛЕНО. Render runtime log вказує Supabase pooler host, який спільний між проєктами. Немає авторизованого parity snapshot, який ідентифікує project ref. Не прирівнювати його до локальної конфігурації.
+
+VERCEL_SUPABASE_REF
+НЕ ВСТАНОВЛЕНО. Немає свідчення, що browser bundle звертається до Supabase напряму, або незалежного runtime snapshot із project ref. Не підміняти ціль frontend ціллю Render.
+
+SUPABASE_PARITY
+НЕ ДОВЕДЕНА. Локальна конфігурація збігається з канонічним chshznqddpynpufuxbmt; локальний процес, Render та Vercel незалежно не підтверджені. Існуючий /api/telegram/runtime/parity потребує автентифікованого користувача, а його runtime.db описує host/port, не обов'язково project ref для shared pooler; запит без визначеної авторизованої user identity не виконували.
+
+TELEGRAM_PARITY
+НІ: локально налаштований KEY_BOT ID 8674915973 і Render main bot ID 8878569107 — різні. Порівняння їхнього поведінкового стану, а також конкретного /start та реально запущеного local token потребує runtime evidence. Telegram getMe і getWebhookInfo — read-only; webhook не змінювався.
+
+RUNTIME_CONFLICTS
+Telegram webhook KEY_BOT відсутній на момент перевірки; локальний health оголошує polling. Конфлікт із Render main bot за одним Telegram identity виключений для перевірених identities (ID різні); конкуренція іншого polling process за KEY_BOT не виключена. Локальний polling і конфігурація, що вказує на канонічний Supabase ref, створюють ризик обробки справжніх повідомлень і записів до спільної БД; реальний поточний DB ref і записи в рамках цього STEP не підтверджені. Жоден процес не запускали і не зупиняли.
+
+SAFE_BASELINE
+93314d4f8db6352898547051d28935849561e512 — окремо підтверджений Git/Render/Vercel code baseline із попереднього STEP для Render main bot; це не підтверджений KEY_BOT runtime baseline. Local checkout 663354b9 не синхронізували; жодних змін PROD не здійснено.
+
+CONFIRMED
+Telegram API ідентифікація чотирьох налаштованих токенів і поточні webhook statuses; різні Telegram ID KEY_BOT і Render main; local health polling enabled; local config project ref; Render main startup SHA з попереднього audit.
+
+UNPROVEN
+Який конкретний процес відповів на /start KEY_BOT, його runtime SHA та фактична DB; LOCAL/Render/Vercel runtime project refs; конкурентний polling; фактична ціль Vercel для БД; runtime-specific parity авторизованого користувача.
+
+BLOCKED
+Завершити runtime parity неможливо за поточних даних: штатний parity endpoint вимагає автентифікованої user identity і для pooler показує host без project ref; безпечного авторизованого snapshot активних процесів із bot ID і project ref не отримано. Не просити/виводити токени, паролі або connection strings.
+
+FILES_CHANGED
+0 production-файлів. Додано лише STARWAY-023T2B-parity.txt; env, schema, DB, webhook та processes не змінювали.
+
+NEXT_SINGLE_BLOCKER
+Отримати наявний авторизований read-only runtime identity snapshot або відповідний startup /start log для конкретного KEY_BOT, що однозначно зв'яже bot ID 8674915973, процес і build SHA, разом з безсекретним project ref кожного фактично використовуваного середовища. Якщо наявна діагностика ref не видає — потрібен безпечний read-only спосіб отримати тільки ref, без змін PROD та без передачі credentials у чат.

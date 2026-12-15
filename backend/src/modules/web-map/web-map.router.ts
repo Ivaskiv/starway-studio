@@ -12,6 +12,8 @@ import {
   runMonthlyAnalysisHandler,
   setPrimaryGoalHandler,
   updateGoalProgressHandler,
+  editWebMapGoalHandler,
+  deleteWebMapGoalHandler,
 } from './web-map.controller.js'
 
 const router = Router()
@@ -23,6 +25,8 @@ router.post('/coach-question', sendCoachQuestionHandler)
 router.post('/generate', generateWebMapHandler)
 router.post('/goals', createWebMapGoalHandler)
 router.put('/goals/:id', updateGoalProgressHandler)
+router.patch('/goals/:id', editWebMapGoalHandler)
+router.delete('/goals/:id', deleteWebMapGoalHandler)
 router.put('/main-goal', setPrimaryGoalHandler)
 router.post('/analysis', runMonthlyAnalysisHandler)
 router.post('/month-plans/:year/:month/ai-draft', requireClientAccess, generateMonthPlanAiDraftHandler)

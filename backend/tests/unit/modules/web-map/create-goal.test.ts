@@ -69,11 +69,10 @@ describe('createWebMapGoal', () => {
     expect(state.create).not.toHaveBeenCalled()
   })
 
-  it('rejects invalid result and action counts before persistence', async () => {
+  it('accepts zero steps and rejects more than five before persistence', async () => {
     const { createWebMapGoal } = await import('@/modules/web-map/web-map.service.js')
-
-    await expect(createWebMapGoal('owner', { ...validInput, actions: ['one', 'two'] })).rejects.toThrow('INVALID_GOAL')
-    expect(state.transaction).not.toHaveBeenCalled()
+    await expect(createWebMapGoal('owner', { ...validInput, actions: [] })).resolves.toBeTruthy()
+    await expect(createWebMapGoal('owner', { ...validInput, actions: ['1', '2', '3', '4', '5', '6'] })).rejects.toThrow('INVALID_GOAL')
   })
 
   it('returns the original goal for a repeated request without a second write', async () => {

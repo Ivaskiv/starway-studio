@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mockZoomSessionAttendeeFindUnique = vi.fn()
 const mockGetUserAccessState = vi.fn()
@@ -8,17 +8,20 @@ const mockGetOrCreateFocusInviteLink = vi.fn()
 
 vi.mock('@/db/client.js', () => ({
   prisma: {
+    productSubscription: { findFirst: vi.fn().mockResolvedValue(null) },
+    paymentLog: { findFirst: vi.fn().mockResolvedValue(null) },
+    checkoutSession: { findFirst: vi.fn().mockResolvedValue(null) },
     zoomSessionAttendee: {
       findUnique: (...args: unknown[]) => mockZoomSessionAttendeeFindUnique(...args),
     },
   },
 }))
 
-import { buildHomeScreen } from '../homeScreen.builder.ts'
-import type { StartUserSnapshot } from '../start.ts'
-import type { StartContext } from '../start.shared.ts'
+import { buildHomeScreen } from '@/modules/telegram-mentor/handlers/homeScreen.builder.js'
+import type { StartUserSnapshot } from '@/modules/telegram-mentor/handlers/start.js'
+import type { StartContext } from '@/modules/telegram-mentor/handlers/start.shared.js'
 
-vi.mock('../../services/product/summary.ts', () => ({
+vi.mock('@/modules/telegram-mentor/services/product/summary.js', () => ({
   resolveTelegramProductSummary: vi.fn(),
 }))
 
@@ -47,15 +50,22 @@ vi.mock('@/modules/subscriptions/payments/focus-access.js', () => ({
 }))
 
 vi.mock('@/modules/zoom/service.js', () => ({
+  getCurrentWeekZoomOverview: vi.fn(async () => ({ week: { from: '2026-09-14T00:00:00Z', to: '2026-09-20T23:59:59Z' }, sessions: [] })),
   getUpcomingZoom: (...args: unknown[]) => mockGetUpcomingZoom(...args),
   getUpcomingZoomBookingView: (...args: unknown[]) => mockGetUpcomingZoomBookingView(...args),
 }))
+
+vi.mock('@/modules/zoom/commerce/zoom.commerce-request.service.js', () => ({
+  getUserCalendarRequestsForWindow: vi.fn(async () => []),
+  getCommerceCheckoutUrl: vi.fn(async () => null),
+}))
+vi.mock('@/products/ab-system/telegram/progress.js', () => ({ loadAbTestProgress: vi.fn(async () => null) }))
 
 vi.mock('@/products/focus/payments/inviteLink.js', () => ({
   getOrCreateFocusInviteLink: (...args: unknown[]) => mockGetOrCreateFocusInviteLink(...args),
 }))
 
-import { resolveTelegramProductSummary } from '../../services/product/summary.ts'
+import { resolveTelegramProductSummary } from '@/modules/telegram-mentor/services/product/summary.js'
 
 function makeSnapshot(overrides: Partial<StartUserSnapshot>): StartUserSnapshot {
   return {
@@ -85,6 +95,8 @@ function normalizeScreenForSnapshot(screen: Awaited<ReturnType<typeof buildHomeS
 }
 
 beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-08-12T10:00:00Z'))
   vi.clearAllMocks()
   vi.mocked(resolveTelegramProductSummary).mockReset()
   vi.mocked(resolveTelegramProductSummary).mockResolvedValue(null)
@@ -99,6 +111,7 @@ beforeEach(() => {
   mockGetOrCreateFocusInviteLink.mockResolvedValue('https://t.me/focus-channel')
   mockZoomSessionAttendeeFindUnique.mockResolvedValue(null)
 })
+afterEach(() => vi.useRealTimers())
 
 describe('Golden Master — /start screens per lifecycleState', () => {
   it('NEW_USER', async () => {

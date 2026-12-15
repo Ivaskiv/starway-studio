@@ -76,8 +76,8 @@ export function mergeUiSettings(
   } as Prisma.InputJsonValue
 }
 
-export async function loadUserUiSettings(userId: string): Promise<UiSettingsObject> {
-  const user = await prisma.user.findUnique({
+export async function loadUserUiSettings(userId: string, tx?: Prisma.TransactionClient): Promise<UiSettingsObject> {
+  const user = await (tx ?? prisma).user.findUnique({
     where: { id: userId },
     select: { settings: true },
   })
@@ -168,21 +168,21 @@ export async function ensureAbTestEmailCapturedFromProfile(userId: string, progr
   return next
 }
 
-export async function loadAbTestProgress(userId: string): Promise<AbTestProgress> {
-  const uiSettings = await loadUserUiSettings(userId)
+export async function loadAbTestProgress(userId: string, tx?: Prisma.TransactionClient): Promise<AbTestProgress> {
+  const uiSettings = await loadUserUiSettings(userId, tx)
   const progress = getAbTestProgressFromUiSettings(uiSettings)
   const repaired = repairAbTestProgress(progress)
   if (!repaired.repaired) {
     return repaired.progress
   }
 
-  const user = await prisma.user.findUnique({
+  const user = await (tx ?? prisma).user.findUnique({
     where: { id: userId },
     select: { settings: true },
   })
   const settings = getSettingsObject(user?.settings)
   const nextUiSettings = mergeUiSettings(getUiSettings(settings.ui), repaired.progress)
-  await prisma.user.update({
+  await (tx ?? prisma).user.update({
     where: { id: userId },
     data: {
       settings: {
@@ -201,7 +201,8 @@ export async function loadAbTestProgress(userId: string): Promise<AbTestProgress
 export async function saveAbTestProgress(
   userId: string,
   progress: AbTestProgress,
-  traceContext?: AbTestTraceContext
+  traceContext?: AbTestTraceContext,
+  tx?: Prisma.TransactionClient,
 ): Promise<AbTestProgress> {
   console.info('[ABTEST_SAVE_ENTER]', {
     traceId: traceContext?.traceId ?? null,
@@ -212,7 +213,7 @@ export async function saveAbTestProgress(
     incomingCurrentQuestionId: progress.current_question_id,
     incomingAnswersLength: progress.answers.length,
   })
-  const user = await prisma.user.findUnique({
+  const user = await (tx ?? prisma).user.findUnique({
     where: { id: userId },
     select: { settings: true, updatedAt: true },
   })
@@ -230,7 +231,7 @@ export async function saveAbTestProgress(
     settingsUpdatedAt: user?.updatedAt?.toISOString?.() ?? null,
   })
   const nextUiSettings = mergeUiSettings(uiSettings, progress)
-  const updatedUser = await prisma.user.update({
+  const updatedUser = await (tx ?? prisma).user.update({
     where: { id: userId },
     data: {
       settings: {

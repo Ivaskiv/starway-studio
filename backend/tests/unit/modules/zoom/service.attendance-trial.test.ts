@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type MockUser = {
   id: string
@@ -69,7 +69,7 @@ const mockState = vi.hoisted(() => {
   }
 })
 
-vi.mock('../../../db/client.js', () => {
+vi.mock('../../../../src/db/client.js', () => {
   const tx = {
     user: {
       findUnique: vi.fn(async ({ where, select }: any) => {
@@ -130,14 +130,14 @@ vi.mock('../../../db/client.js', () => {
   }
 })
 
-vi.mock('../../../lib/telegram.js', () => ({
+vi.mock('../../../../src/lib/telegram.js', () => ({
   bot: {},
   sendDedupedTelegramMessage: vi.fn(),
   sendOpsTelegramMessage: vi.fn(),
   getBotLink: vi.fn(() => 'https://t.me/test_bot'),
 }))
 
-vi.mock('../../../services/notifications/NotificationEvent.js', () => ({
+vi.mock('../../../../src/services/notifications/NotificationEvent.js', () => ({
   NotificationEvent: {},
 }))
 
@@ -149,7 +149,7 @@ vi.mock('@/products/focus/config/focus.constants.js', () => ({
   FOCUS_PRODUCT_CODE: 'focus',
 }))
 
-vi.mock('../../subscriptions/payments/focus-access.js', () => ({
+vi.mock('../../../../src/modules/subscriptions/payments/focus-access.js', () => ({
   FOCUS_PRODUCT_CODES: ['focus'],
   getUserAccessState: vi.fn(async () => ({
     state: 'FOCUS_ACTIVE',
@@ -159,32 +159,35 @@ vi.mock('../../subscriptions/payments/focus-access.js', () => ({
   })),
 }))
 
-vi.mock('../../subscriptions/payments/wayforpay/checkout.js', () => ({
+vi.mock('../../../../src/modules/subscriptions/payments/wayforpay/checkout.js', () => ({
   buildShortWayForPayCheckoutUrl: vi.fn(),
 }))
 
-vi.mock('../../subscriptions/payments/wayforpay/service.js', () => ({
+vi.mock('../../../../src/modules/subscriptions/payments/wayforpay/service.js', () => ({
   buildPaymentRequest: vi.fn(),
 }))
 
-vi.mock('../reports/zoomPostReport.types.js', () => ({
+vi.mock('../../../../src/modules/zoom/reports/zoomPostReport.types.js', () => ({
   parseZoomPostReport: vi.fn(),
 }))
 
-vi.mock('../urls.js', () => ({
+vi.mock('../../../../src/modules/zoom/urls.js', () => ({
   buildZoomCalendarUrl: vi.fn(() => 'https://example.com/zoom'),
 }))
 
-import { activateAbsystemTrialAfterFirstZoom } from '../../access/service.js'
-import { markAttended } from '../index.js'
+import { activateAbsystemTrialAfterFirstZoom } from '../../../../src/modules/access/service.js'
+import { markAttended } from '../../../../src/modules/zoom/attendance/zoom.attendance.service.js'
 
 describe('Zoom attendance -> ABSystem trial activation', () => {
   const attendedAt = new Date('2026-08-03T17:00:00.000Z')
   const expiresAt = '2026-09-02T17:00:00.000Z'
 
   beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-08-10T18:00:00.000Z'))
     mockState.reset()
   })
+  afterEach(() => vi.useRealTimers())
 
   it('first confirmed attendance activates 30-day ABSystem trial', async () => {
     mockState.seedUser({

@@ -13,6 +13,8 @@ import {
   runMonthlyAnalysis,
   setPrimaryGoal,
   updateGoalProgress,
+  editWebMapGoal,
+  deleteWebMapGoal,
 } from './web-map.service.js'
 import { toMonthPlan, toWebMap } from './utils/mappers.js'
 
@@ -243,5 +245,31 @@ export async function sendCoachQuestionHandler(req: AuthenticatedRequest, res: R
     return res.status(502).json({ error: 'coach_delivery_failed' })
   } finally {
     coachQuestionsInFlight.delete(userId)
+  }
+}
+
+export async function editWebMapGoalHandler(req: AuthenticatedRequest, res: Response) {
+  const userId = req.user?.id
+  if (!userId) return res.status(401).json({ error: 'unauthorized' })
+  const { title, description, actions } = req.body ?? {}
+  if (typeof title !== 'string' || typeof description !== 'string' || !Array.isArray(actions) || !actions.every((item: unknown) => typeof item === 'string')) return res.status(400).json({ error: 'INVALID_GOAL' })
+  try {
+    const goal = await editWebMapGoal(userId, req.params.id, { title, description, actions })
+    return goal ? res.status(200).json({ goal }) : res.status(404).json({ error: 'GOAL_NOT_FOUND' })
+  } catch (error) {
+    const code = error instanceof Error ? error.message : 'server_error'
+    return res.status(code === 'INVALID_GOAL' ? 400 : code === 'MAP_NOT_EDITABLE' ? 409 : 500).json({ error: code })
+  }
+}
+
+export async function deleteWebMapGoalHandler(req: AuthenticatedRequest, res: Response) {
+  const userId = req.user?.id
+  if (!userId) return res.status(401).json({ error: 'unauthorized' })
+  try {
+    const deleted = await deleteWebMapGoal(userId, req.params.id)
+    return deleted ? res.status(200).json({ success: true }) : res.status(404).json({ error: 'GOAL_NOT_FOUND' })
+  } catch (error) {
+    const code = error instanceof Error ? error.message : 'server_error'
+    return res.status(code === 'MAP_NOT_EDITABLE' || code === 'GOAL_HAS_MONTH_PLANS' ? 409 : 500).json({ error: code })
   }
 }

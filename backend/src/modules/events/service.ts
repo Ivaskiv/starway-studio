@@ -230,7 +230,17 @@ export async function trackLeadEnteredApp(input: TrackEventInput): Promise<void>
   })
 }
 
-export async function trackEvent(input: TrackEventInput): Promise<void> {
+export async function trackEvent(input: TrackEventInput, options?: { tx: Prisma.TransactionClient; dedupeKey: string }): Promise<void> {
+  if (options) {
+    const payload = buildTrackingPayload(input)
+    const runtime = buildRuntimePayload(input, payload as Prisma.JsonValue | null | undefined)
+    await enqueueRuntimeOutboxItem({
+      scope: 'event', type: input.type, source: input.source,
+      userId: input.userId, state: input.state, tenantId: input.productId,
+      payload, runtime: { requestId: runtime.request_id, runtimeStage: runtime.runtime_stage },
+    }, options)
+    return
+  }
   try {
     const payload = buildTrackingPayload(input)
     const runtime = buildRuntimePayload(input, payload as Prisma.JsonValue | null | undefined)

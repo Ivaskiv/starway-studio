@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { CheckCircle2, ChevronRight, Crown, FileText, Lock, Sparkles } from 'lucide-react'
+import { CheckCircle2, ChevronRight, FileText, Lock, Sparkles } from 'lucide-react'
 
 import { ROUTES } from '@/config/routes'
 import { cn } from '@/lib/utils'
@@ -10,7 +10,7 @@ import { useAuth } from '@/features/auth/hooks/useAuth'
 import { dashboardDesignSystem } from '@/styles/design-system'
 import { getProgressWidthClass } from '@/features/wheel/utils/progressBar'
 import type { MonthPlan, WebMapGoal } from '@/features/web-map/services/web-map.api'
-import { useSetPrimaryGoalMutation, useUpdateGoalProgressMutation } from '@/features/web-map/services/web-map.api'
+import { useUpdateGoalProgressMutation } from '@/features/web-map/services/web-map.api'
 import { isWheelSphereId, WHEEL_CATEGORY_MAP } from '@/features/wheel/types/wheel.types'
 import { displayWebMapText } from '@/features/vision/utils/webMap.utils'
 import { useGetVisionQuery } from '@/features/vision/services/vision.api'
@@ -149,8 +149,6 @@ export default function VisionPage({ embedded = false }: { embedded?: boolean })
   const { user } = useAuth()
   const vm = useVisionPage()
   const [visionDetailsOpen, setVisionDetailsOpen] = useState(false)
-  const [mainGoalEditorOpen, setMainGoalEditorOpen] = useState(false)
-  const [pendingMainGoalId, setPendingMainGoalId] = useState<string | null>(null)
   const dailyControls = useRef<HTMLDetailsElement>(null)
   const savedVision = useGetVisionQuery(undefined, { skip: !embedded || vm.activeTab !== 'goals' || !user?.id || vm.locked || !vm.webMap })
   const navigate = useNavigate()
@@ -168,7 +166,6 @@ export default function VisionPage({ embedded = false }: { embedded?: boolean })
   const completeVision = useAppFlowStore((s) => s.completeVision)
   const [state, dispatch] = useReducer(visionReducer, initialState)
   const [updateGoalProgress, updateGoalProgressState] = useUpdateGoalProgressMutation()
-  const [setPrimaryGoal, setPrimaryGoalState] = useSetPrimaryGoalMutation()
   const [trackFrontendEvent] = useTrackFrontendEventMutation()
   const storedIdentity = typeof window !== 'undefined'
     ? window.localStorage.getItem(USER_IDENTITY_KEY)?.trim() ?? ''
@@ -211,16 +208,6 @@ export default function VisionPage({ embedded = false }: { embedded?: boolean })
   const currentIdentity = identityLocked && storedIdentity ? storedIdentity : vm.header.identity?.trim() ?? storedIdentity
   const { userBehavior } = vm.progress
   const system = vm.webMap?.system ?? null
-  const handlePrimaryGoalConfirmation = async () => {
-    if (!pendingMainGoalId || pendingMainGoalId === vm.header.mainGoal?.id || setPrimaryGoalState.isLoading) return
-    try {
-      await setPrimaryGoal({ goalId: pendingMainGoalId }).unwrap()
-      setMainGoalEditorOpen(false)
-      setPendingMainGoalId(null)
-    } catch {
-      // Mutation state renders the recoverable error.
-    }
-  }
   const handleCompleteGoal = async (goalItem: WebMapGoal) => {
     if (goalItem.progress >= 100 || updateGoalProgressState.isLoading) return
 
@@ -547,29 +534,12 @@ export default function VisionPage({ embedded = false }: { embedded?: boolean })
         </div>
       </section>}
 
-      <section hidden={embedded && vm.activeTab !== 'goals'} style={embedded && vm.activeTab !== 'goals' ? { display: 'none' } : undefined} className={embedded ? 'rounded-2xl border border-amber-400/60 bg-amber-400/5 p-3 text-[var(--text-primary)]' : visionTokens.section}>
-        {!embedded && <p className={visionTokens.overline}>WEB-Карта</p>}
-        {embedded ? <div className="min-w-0"><div className="flex items-center gap-3"><Crown aria-hidden="true" className="h-7 w-7 shrink-0 text-amber-300" /><div className="min-w-0 flex-1"><p className="text-xs font-semibold text-amber-200">ГОЛОВНА ЦІЛЬ РОКУ</p><p className="mt-1 break-words text-sm font-semibold">{vm.header.mainGoal ? displayWebMapText(vm.header.mainGoal.title, vm.header.mainGoal.sphere) : 'Ще не визначена'}</p></div><button type="button" onClick={() => { setMainGoalEditorOpen((open) => !open); setPendingMainGoalId(vm.header.mainGoal?.id ?? null) }} aria-label="ЗМІНИТИ ГОЛОВНУ ЦІЛЬ" aria-expanded={mainGoalEditorOpen} className="flex min-h-11 min-w-11 shrink-0 items-center justify-center text-amber-200"><ChevronRight aria-hidden="true" className={`h-6 w-6 transition-transform ${mainGoalEditorOpen ? 'rotate-90' : ''}`} /></button></div>{mainGoalEditorOpen && <div className="mt-3 border-t border-amber-300/20 pt-3"><p className="text-sm text-slate-200">Обери ціль і підтвердь зміну. Поточний прогрес та історія збережуться.</p><div className="mt-2 space-y-2">{vm.goals.goals.map((item) => <label key={item.id} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-amber-300/20 px-3 text-sm"><input type="radio" name="main-goal" checked={pendingMainGoalId === item.id} onChange={() => setPendingMainGoalId(item.id)} /> <span className="min-w-0 break-words">{displayWebMapText(item.title, item.sphere)}</span></label>)}</div><button type="button" disabled={!pendingMainGoalId || pendingMainGoalId === vm.header.mainGoal?.id || setPrimaryGoalState.isLoading} onClick={() => void handlePrimaryGoalConfirmation()} className="hero-cta-primary mt-3 min-h-11 w-full rounded-xl text-sm">{setPrimaryGoalState.isLoading ? 'ЗБЕРЕЖЕННЯ…' : 'ПІДТВЕРДИТИ ГОЛОВНУ ЦІЛЬ'}</button>{setPrimaryGoalState.isError && <p role="alert" className="mt-2 text-sm text-rose-200">Не вдалося зберегти головну ціль. Спробуй ще раз.</p>}</div>}</div> : <>
-        <div className="mt-3 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            {!embedded && strategyHeader}
-            {!embedded && <p className="mt-2 max-w-3xl text-sm text-white/70">{vm.header.identity ?? 'Сформуй систему цілей, місячних фокусів і точок контролю.'}</p>}
-            <p className={embedded ? 'mt-2 text-xs text-[var(--text-secondary)]' : 'mt-2 text-xs uppercase tracking-[0.22em] text-white/40'}>
-              Редагування після першого збереження закрите
-            </p>
-            {!embedded && currentIdentity ? (
-              <p className="mt-3 text-sm text-white/64">
-                Система веде тебе як {currentIdentity}.
-              </p>
-            ) : null}
-          </div>
-          <div className={visionTokens.pillLg}>
-            <div>ГОЛОВНА ЦІЛЬ РОКУ</div>
-            <div className="mt-1 font-medium text-white">{vm.header.mainGoal ? displayWebMapText(vm.header.mainGoal.title, vm.header.mainGoal.sphere) : 'Ще не визначена'}</div>
-          </div>
-        </div>
-        </>}
-      </section>
+      {!embedded && <section className={visionTokens.section}>
+        <p className={visionTokens.overline}>WEB-Карта</p>
+        {strategyHeader}
+        <p className="mt-2 max-w-3xl text-sm text-white/70">{vm.header.identity ?? 'Сформуй систему цілей, місячних фокусів і точок контролю.'}</p>
+        {currentIdentity && <p className="mt-3 text-sm text-white/64">Система веде тебе як {currentIdentity}.</p>}
+      </section>}
 
       <section hidden={embedded && vm.activeTab !== 'coach'} style={embedded && vm.activeTab !== 'coach' ? { display: 'none' } : undefined} className={embedded ? 'rounded-2xl border border-blue-400/25 bg-[#0c2037] p-4 text-white' : visionTokens.section}>
         <p className={embedded ? 'text-xs font-semibold text-blue-300' : visionTokens.overline}>{embedded ? 'ПОРАДИ AI-МЕНТОРА' : 'AI Рекомендації'}</p>
@@ -598,7 +568,7 @@ export default function VisionPage({ embedded = false }: { embedded?: boolean })
       {!embedded && tabs}
 
       {vm.activeTab === 'goals' && <GoalsTab {...vm.goals} compact={embedded} />}
-      {vm.activeTab === 'months' && <MonthsTab {...vm.months} goals={vm.goals.goals} compact={embedded} onOpenDailyCycle={embedded ? () => isTelegramMiniApp() ? navigate('/miniapp/daily-cycle', { state: { webMapReturn: { month: vm.months.selectedMonth?.month, year: vm.months.selectedMonth?.year } } }) : navigate(`${ROUTES.CYCLE}?section=cycle`) : undefined} />}
+      {vm.activeTab === 'months' && <MonthsTab {...vm.months} goals={vm.goals.goals} historicalGoals={vm.webMap?.historicalGoals} compact={embedded} onOpenDailyCycle={embedded ? () => isTelegramMiniApp() ? navigate('/miniapp/daily-cycle', { state: { webMapReturn: { month: vm.months.selectedMonth?.month, year: vm.months.selectedMonth?.year } } }) : navigate(`${ROUTES.CYCLE}?section=cycle`) : undefined} />}
       {vm.activeTab === 'analysis' && <Card collapse={embedded} title={embedded ? 'ЩОМІСЯЧНИЙ АНАЛІЗ' : 'Аналіз місяця'} description={vm.analysis.currentMonth?.aiAnalysis ?? 'Аналіз зʼявиться після запуску місячного огляду.'} />}
       {vm.activeTab === 'coach' && (embedded ? <details className="rounded-2xl border border-[var(--border)] bg-[var(--bg-secondary)] p-4 text-[var(--text-primary)]"><summary className="min-h-11 cursor-pointer font-semibold">ЗАПИТАТИ КОУЧА</summary><CoachTab {...vm.coach} /></details> : <CoachTab {...vm.coach} />)}
     </div>

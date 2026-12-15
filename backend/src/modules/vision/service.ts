@@ -56,8 +56,9 @@ async function getLatestWheelScores(userId: string) {
 async function aiGenerateVisionSystem(
   answers: VisionAnswers,
   wheelScores: Array<{ categoryId: string; score: number }>,
+  visionOnly = false,
 ) {
-  const prompt = `
+  const prompt = visionOnly ? `Сформулюй українською бачення та ідентичність з відповідей користувача. Поверни лише JSON з полями statement та identityStatement.\n${JSON.stringify({ answers, wheelScores }, null, 2)}` : `
 Ти — системний AI-архітектор для життєвої WEB-карти.
 Поверни ТІЛЬКИ JSON без markdown.
 
@@ -156,30 +157,7 @@ async function upsertVisionWebMap(userId: string, system: VisionSystem, createOn
         })),
       },
     },
-    update: {
-      year,
-      vision: system.statement,
-      monthlyReviews: { deleteMany: {} },
-      goals: {
-        deleteMany: {},
-        create: system.goals.map((goal, index) => ({
-          sphere: goal.sphere,
-          title: goal.title,
-          description: JSON.stringify({
-            summary: goal.description,
-            factors: goal.factors,
-            resources: goal.resources,
-            constraints: goal.constraints,
-            solutions: goal.solutions,
-            scoreFrom: goal.scoreFrom,
-            scoreTo: goal.scoreTo,
-            timeframeMonths: goal.timeframeMonths,
-          }),
-          monthlyActions: goal.actions,
-          priority: index,
-        })),
-      },
-    },
+    update: { vision: system.statement },
     include: {
       goals: { orderBy: { priority: 'asc' } },
       monthlyReviews: true,
@@ -189,9 +167,9 @@ async function upsertVisionWebMap(userId: string, system: VisionSystem, createOn
   return db.annualStrategyMap.upsert(args)
 }
 
-async function generateVisionSystem(userId: string, answers: VisionAnswers) {
+async function generateVisionSystem(userId: string, answers: VisionAnswers, visionOnly = false) {
   const wheelScores = await getLatestWheelScores(userId)
-  const raw = await aiGenerateVisionSystem(answers, wheelScores).catch(() => '')
+  const raw = await aiGenerateVisionSystem(answers, wheelScores, visionOnly).catch(() => '')
   const parsed = parseVisionAiPayload(raw)
   const normalized = normalizeVisionSystem(answers, wheelScores, parsed)
   return enrichOrchestrator(normalized, userId)
@@ -245,20 +223,27 @@ export async function updateVisionStatement(
     select: { id: true, userId: true },
   })
   if (!current) throw new Error('vision_not_found')
-
   const questionnaireData = buildQuestionnaire(answers)
-  const system = await generateVisionSystem(current.userId, answers)
-  await upsertVisionWebMap(current.userId, system)
-
-  const vision = await prisma.visionStatement.update({
-    where: { id },
-    data: {
-      statement: system.statement,
-      title: 'vision-system',
-      content: serializeVisionSystemContent(system),
-      questionnaire: questionnaireData,
-    },
-  })
+  const generated = await generateVisionSystem(current.userId, answers, true)
+  const { vision, system } = await prisma.$transaction(async tx => {
+    const latest = await tx.visionStatement.findUnique({ where: { id }, select: { content: true } })
+    if (!latest) throw new Error('vision_not_found')
+    const previous = parseVisionSystemContent(latest.content)
+    const system: VisionSystem = previous
+      ? { ...previous, statement: generated.statement, identityStatement: generated.identityStatement }
+      : { ...generated, mainGoalSphere: null, goals: [], graph: { nodes: [], edges: [] }, dailyCycle: { ...generated.dailyCycle, trackedNodeIds: [], primaryNodeId: null } }
+    await tx.annualStrategyMap.updateMany({ where: { userId: current.userId }, data: { vision: system.statement } })
+    const vision = await tx.visionStatement.update({
+      where: { id },
+      data: {
+        statement: system.statement,
+        title: 'vision-system',
+        content: serializeVisionSystemContent(system),
+        questionnaire: questionnaireData,
+      },
+    })
+    return { vision, system }
+  }, { isolationLevel: 'Serializable' })
 
   return buildVisionResponse(vision, system) as VisionStatement
 }

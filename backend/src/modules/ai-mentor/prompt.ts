@@ -93,6 +93,7 @@ export async function buildContextPrompt(userId: string) {
       where: { userId },
       include: {
         goals: {
+          where: { archivedAt: null },
           orderBy: [{ priority: 'asc' }, { createdAt: 'asc' }],
         },
         monthlyReviews: {
@@ -109,7 +110,6 @@ export async function buildContextPrompt(userId: string) {
 
   const mainMapGoal =
     annualMap?.goals.find(goal => goal.id === annualMap.mainGoalId)
-    ?? annualMap?.goals[0]
     ?? null
   const latestMonthlyReview = annualMap?.monthlyReviews[0] ?? null
 

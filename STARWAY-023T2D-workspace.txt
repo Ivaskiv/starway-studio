@@ -1,0 +1,44 @@
+STATUS
+PASS — основний каталог перемкнуто на запитаний локальний baseline, ідентифікований попередній LOCAL supervisor і дочірні процеси зупинено, перевірений тимчасовий worktree видалено без --force. Runtime навмисно не запускався; це не доказ працездатності продукту або ізоляції БД.
+
+CANONICAL_WORKSPACE
+/Users/viravira/Documents/starway-studio
+
+CURRENT_BRANCH
+fix/023-local-regression
+
+CURRENT_SHA
+93314d4f8db6352898547051d28935849561e512
+
+ORIGIN_MAIN_SHA
+93314d4f8db6352898547051d28935849561e512 — локальний remote-tracking ref; fetch у цьому STEP не виконувався.
+
+DIFF_FROM_BASELINE
+git diff origin/main порожній; git diff --cached порожній. Звіти і artifacts/ залишаються untracked, як до перемикання.
+
+STOPPED_LOCAL_PROCESSES
+Ідентифіковано дерево локального pnpm dev:tunnel: supervisor scripts/dev/cloudflare-dev.mjs PID 72467; його дочірній cloudflared 72584, pnpm dev 72602, concurrently 72625, backend watch 72967 і backend PID 72982, background watch 72973 і worker PID 72981, frontend Vite PID 73078. Надіслано SIGTERM тільки supervisor 72467, відповідно до штатної shutdown-функції scripts/dev/cloudflare-dev.mjs. Після завершення жоден із перелічених PID не існував, порти 3001 і 5173 не слухалися. LOCAL health до зупинки у STEP 023T2B показував polling enabled; факт завершення зазначеного backend PID доведений, але не можна за цим самим довести відсутність будь-якого стороннього polling consumer на іншій машині. Нові runtime не запускались.
+
+TEMP_WORKTREE_REMOVED
+YES — /private/tmp/starway-023-local-regression перед видаленням мав clean status, порожні tracked/staged diffs, не мав untracked чи ignored файлів за git status і не мав відкритих файлів за lsof +D. Виконано git worktree remove без --force, каталог відсутній. Гілка fix/023-local-regression збережена та використана в canonical workspace. Git також показує раніше наявний prunable запис /private/tmp/starway-release-20261105, який не змінювали і не видаляли; фактичного другого активного checkout для цієї задачі не залишилося.
+
+LOCAL_FILES_PRESERVED
+Збережено локальні node_modules у root/backend/apps/web, packages/db/generated/client, backend/.env.local, artifacts/ і звіти STARWAY-023T1-audit.txt, STARWAY-023T2-sync.txt, STARWAY-023T2B-parity.txt та STARWAY-023T2C-sync.txt. Зазначені шляхи перевірено після switch; вміст не видалявся або копіювався. Git зберіг 24 попередні untracked файли. Конфігурація та env не редагувалися.
+
+DEPENDENCIES_STATUS
+node_modules наявні; вибірково розв'язуються backend dotenv, pg, telegraf, tsx, typescript і frontend vite, react, react-dom, typescript. Між попереднім HEAD 663354b9 і target немає змін manifests чи pnpm-lock.yaml; перевстановлення не обґрунтоване. Це не повна перевірка кожної залежності і не runtime/build test; жодна інсталяція не виконувалася.
+
+PRISMA_CLIENT_STATUS
+Наявний generated client імпортується як ES module і надає PrismaClient версії 5.22.0. Згенерована schema.prisma і цільова packages/db/prisma/schema.prisma ідентичні після нормалізації пробілів рядків; raw hashes відрізняються через форматування. Schema між попереднім HEAD і target не змінювалась. Генерацію і міграції не виконували; фактичне підключення до БД не тестували.
+
+PROD_UNCHANGED
+Не виконували deploy, hosted writes, зміну БД, schema, env чи webhook; продакшн runtime не зупинявся. Операція SIGTERM стосувалася лише локального supervisor та його процесного дерева. Незалежний повторний замір PROD webhook у цьому STEP не робився.
+
+FILES_CHANGED
+0 production-файлів авторським редагуванням. Git switch оновив tracked файли до наявного commit 93314d4f. Створено тільки STARWAY-023T2D-workspace.txt. Commit, push і deploy не виконували.
+
+RISKS
+Запущених локальних backend/frontend/worker у цьому STEP немає. Раніше встановлений ризик LOCAL конфігурації зі спільним Supabase та непідтверджена runtime identity KEY_BOT залишаються для перевірки перед наступним запуском. Вибіркова перевірка dependencies і import client не доводить коректності runtime.
+
+NEXT_SINGLE_BLOCKER
+Перед наступним запуском визначити фактичну безпечну ціль LOCAL БД і контролювати, щоб був лише один consumer @test_starway_bot; після цього виконати наступний запланований runtime STEP.

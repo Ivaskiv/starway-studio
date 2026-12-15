@@ -26,9 +26,10 @@ type MonthsTabProps = {
   compact?: boolean
   onOpenDailyCycle?: () => void
   goals?: WebMapGoal[]
+  historicalGoals?: Array<Pick<WebMapGoal, 'id' | 'title' | 'sphere'>>
 }
 
-export function MonthsTab({ months, selectedMonth, selectMonth, compact = false, onOpenDailyCycle, goals = EMPTY_GOALS }: MonthsTabProps) {
+export function MonthsTab({ months, selectedMonth, selectMonth, compact = false, onOpenDailyCycle, goals = EMPTY_GOALS, historicalGoals = [] }: MonthsTabProps) {
   const [modalMode, setModalMode] = useState<ModalMode>(null)
   const [focus, setFocus] = useState('')
   const [actions, setActions] = useState(['', '', ''])
@@ -66,7 +67,7 @@ export function MonthsTab({ months, selectedMonth, selectMonth, compact = false,
     if (modalMode) return
     setFocus(plan?.focus ?? '')
     setActions([...(plan?.actions ?? []), '', '', ''].slice(0, 3))
-    setGoalId(plan?.goalIds[0] ?? goals[0]?.id ?? '')
+    setGoalId(plan?.goalIds.length ? (goals.some(goal => goal.id === plan.goalIds[0]) ? plan.goalIds[0] : '') : goals[0]?.id ?? '')
   }, [modalMode, month, year, plan?.id, plan?.focus, plan?.goalIds, plan?.actions, goals])
 
   useEffect(() => {
@@ -228,7 +229,7 @@ export function MonthsTab({ months, selectedMonth, selectMonth, compact = false,
           </div>
           {saveSuccess && <p role="status" className="mt-3 text-sm text-emerald-200">План збережено.</p>}
           {modalMode === 'view' ? <div className="mt-4 space-y-3 text-sm text-slate-200">
-            <p><span className="text-slate-400">Річна ціль:</span> {plan ? displayWebMapText(goals.find((goal) => goal.id === plan.goalIds[0])?.title ?? 'Не вказано', goals.find((goal) => goal.id === plan.goalIds[0])?.sphere ?? '') : 'Дані оновлюються…'}</p>
+            <p><span className="text-slate-400">Річна ціль:</span> {plan ? displayWebMapText([...goals, ...historicalGoals].find((goal) => goal.id === plan.goalIds[0])?.title ?? 'Не вказано', [...goals, ...historicalGoals].find((goal) => goal.id === plan.goalIds[0])?.sphere ?? '') : 'Дані оновлюються…'}</p>
             <p><span className="text-slate-400">Фокус:</span> {plan?.focus ?? 'Дані оновлюються…'}</p>
             {plan?.actions.length ? <ol className="space-y-2"><li className="text-slate-400">Дії:</li>{plan.actions.slice(0, 3).map((action, index) => <li key={`${index}-${action}`}>{index + 1}. {action}</li>)}</ol> : null}
             {plan?.status === 'active' && <button type="button" onClick={() => { setSaveSuccess(false); setModalMode('edit') }} className="mt-2 min-h-11 w-full rounded-xl border border-blue-400/25 text-sm font-semibold text-sky-100">ЗМІНИТИ ПЛАН</button>}

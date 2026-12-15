@@ -6,7 +6,7 @@ import { PrismaClient } from '@starway/db/prisma-client'
 import express from 'express'
 
 const env = parse(readFileSync('packages/db/.env'))
-const url = env.DATABASE_URL
+const url = process.env.ZOOM_COMMERCE_TEST_DATABASE_URL ?? env.DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
   throw new Error('Commerce integration tests require a local PostgreSQL database')
 }
@@ -27,7 +27,8 @@ let individualPayment: { amount: number; currency: string }
 
 beforeAll(async () => {
   owner = await import('../../src/modules/zoom/commerce/zoom.commerce-request.service.js')
-  individualPayment = owner.resolveZoomIndividualPaymentTerms()
+  const terms = owner.resolveZoomIndividualPaymentTerms()
+  individualPayment = { amount: terms.amount, currency: terms.currency }
   ;({ processPaymentWebhook } = await import('../../src/modules/subscriptions/payments/callback/processing.js'))
   expertId = (await db.expert.create({ data: {
     email: `${suffix}@coach.test`,

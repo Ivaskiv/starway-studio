@@ -55,6 +55,7 @@ type StrategyMapLike = {
   mainGoalId?: string | null
   status?: string | null
   goals?: StrategyGoalLike[]
+  historicalGoals?: Array<Pick<StrategyGoalLike, 'id' | 'title' | 'sphere'>>
   monthlyReviews?: MonthlyReviewLike[]
   system?: unknown
 }
@@ -117,6 +118,7 @@ export function toWebMap(map: StrategyMapLike) {
       scoreTo: goal.scoreTo ?? null,
       timeframeMonths: goal.timeframeMonths ?? null,
     })),
+    historicalGoals: map.historicalGoals ?? [],
     months: (map.monthlyReviews ?? []).map(toMonthPlan),
   }
 }

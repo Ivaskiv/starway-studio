@@ -22,6 +22,7 @@ type MonthlyAnalysisPayload = {
 
 type WebMapGoalRow = {
   id: string
+  archivedAt?: Date | null
   sphere: string
   title: string
   description: string | null
@@ -132,7 +133,7 @@ export async function prepareMonthPlanAiDraftRequest(
       id: true,
       status: true,
       goals: {
-        where: { id: input.goalId },
+        where: { id: input.goalId, archivedAt: null },
         select: { id: true, title: true, monthlyActions: true, progress: true },
         take: 1,
       },
@@ -374,25 +375,18 @@ export async function getWebMap(userId: string) {
 
     if (!map) return null
 
-    const suggestedMainGoal =
-      system?.goals.find((goal: VisionSystemGoal) => goal.sphere === system.mainGoalSphere) ??
-      system?.goals[0] ??
-      null
-
-    const mapGoals = map.goals as WebMapGoalRow[]
+    const allGoals = map.goals as WebMapGoalRow[]
+    const mapGoals = allGoals.filter(goal => !goal.archivedAt)
     const monthlyReviews = map.monthlyReviews as WebMapMonthlyReviewRow[]
-    const mainGoalId =
-      (map.mainGoalId && mapGoals.some((goal) => goal.id === map.mainGoalId) ? map.mainGoalId : null) ??
-      mapGoals.find((goal) => goal.sphere === suggestedMainGoal?.sphere)?.id ??
-      mapGoals.find((goal) => Boolean((goal as WebMapGoalRow & { isMain?: boolean }).isMain))?.id ??
-      mapGoals[0]?.id ??
-      null
+    const mainGoalId = (map.mainGoalId && mapGoals.some(goal => goal.id === map.mainGoalId) ? map.mainGoalId : null) ??
+      mapGoals.find(goal => Boolean((goal as WebMapGoalRow & { isMain?: boolean }).isMain))?.id ?? null
 
     return {
       ...map,
       identityStatement: system?.identityStatement ?? null,
       mainGoalId,
       system: system ?? null,
+      historicalGoals: allGoals.filter(goal => goal.archivedAt).map(({ id, title, sphere }) => ({ id, title, sphere })),
       goals: mapGoals.map((goal: WebMapGoalRow, index: number) => ({
         ...goal,
         monthlyActions: Array.isArray(goal.monthlyActions)
@@ -429,30 +423,21 @@ export async function getWebMap(userId: string) {
 
     const [goals, monthlyReviews] = await Promise.all([
       (await prisma.$queryRawUnsafe(
-        'SELECT "id","sphere","title","description","monthlyActions","priority" FROM "StrategyGoal" WHERE "mapId" = $1 ORDER BY "priority" ASC',
+        'SELECT "id","sphere","title","description","monthlyActions","priority","archivedAt" FROM "StrategyGoal" WHERE "mapId" = $1 ORDER BY "priority" ASC',
         map.id,
       )) as Array<WebMapGoalRow>,
       getFallbackMonthlyReviews(map.id),
     ])
 
-    const suggestedMainGoal =
-      system?.goals.find((goal: VisionSystemGoal) => goal.sphere === system.mainGoalSphere) ??
-      system?.goals[0] ??
-      null
-
-    const webMapGoals = goals as WebMapGoalRow[]
-    const mainGoalId =
-      (map.mainGoalId && webMapGoals.some((goal) => goal.id === map.mainGoalId) ? map.mainGoalId : null) ??
-      webMapGoals.find((goal) => goal.sphere === suggestedMainGoal?.sphere)?.id ??
-      webMapGoals.find((goal) => Boolean((goal as WebMapGoalRow & { isMain?: boolean }).isMain))?.id ??
-      webMapGoals[0]?.id ??
-      null
+    const webMapGoals = goals.filter(goal => !goal.archivedAt) as WebMapGoalRow[]
+    const mainGoalId = map.mainGoalId && webMapGoals.some(goal => goal.id === map.mainGoalId) ? map.mainGoalId : null
 
     return {
       ...map,
       identityStatement: system?.identityStatement ?? null,
       mainGoalId,
       system: system ?? null,
+      historicalGoals: goals.filter(goal => goal.archivedAt).map(({ id, title, sphere }) => ({ id, title, sphere })),
       goals: webMapGoals.map((goal: WebMapGoalRow, index: number) => ({
         ...goal,
         monthlyActions: Array.isArray(goal.monthlyActions)
@@ -524,7 +509,7 @@ export async function createWebMapFromAI(userId: string, wheelScores: WheelScore
 }
 
 export async function updateGoalProgress(userId: string, goalId: string, progress: number, status?: string) {
-  const where = { id: goalId, map: { userId } }
+  const where = { id: goalId, archivedAt: null, map: { userId } }
   const result = await prisma.strategyGoal.updateMany({
     where,
     data: {
@@ -536,6 +521,44 @@ export async function updateGoalProgress(userId: string, goalId: string, progres
   return prisma.strategyGoal.findFirst({ where })
 }
 
+export async function editWebMapGoal(userId: string, goalId: string, input: { title: string; description: string; actions: string[] }) {
+  const title = input.title.trim()
+  const description = input.description.trim()
+  const actions = input.actions.map(action => action.trim()).filter(Boolean)
+  if (title.length < 1 || title.length > 240 || description.length > 5000 || actions.some(action => action.length > 240)) throw new Error('INVALID_GOAL')
+  return prisma.$transaction(async tx => {
+    const goal = await tx.strategyGoal.findFirst({ where: { id: goalId, archivedAt: null, map: { userId } }, include: { map: { select: { status: true } } } })
+    if (!goal) return null
+    if (goal.map.status !== 'active') throw new Error('MAP_NOT_EDITABLE')
+    let storedDescription: string | null = goal.description
+    const existingSummary = parseGoalDescriptionPayload(goal.description)?.summary ?? ''
+    if (input.description !== existingSummary) {
+      storedDescription = description || null
+      try {
+        const existing = JSON.parse(goal.description ?? '')
+        if (existing && typeof existing === 'object' && !Array.isArray(existing)) storedDescription = JSON.stringify({ ...existing, summary: description })
+      } catch { /* Plain descriptions are stored as text. */ }
+    }
+    return tx.strategyGoal.update({ where: { id: goalId }, data: { title, description: storedDescription, actions, monthlyActions: actions } })
+  }, { isolationLevel: 'Serializable' })
+}
+
+export async function deleteWebMapGoal(userId: string, goalId: string) {
+  return prisma.$transaction(async tx => {
+    const goal = await tx.strategyGoal.findFirst({ where: { id: goalId, archivedAt: null, map: { userId } }, include: { map: { select: { id: true, status: true, mainGoalId: true } } } })
+    if (!goal) return false
+    if (goal.map.status !== 'active') throw new Error('MAP_NOT_EDITABLE')
+    const linkedPlan = await tx.monthlyStrategyReview.findFirst({ where: { mapId: goal.map.id, goalIds: { has: goal.id } }, select: { id: true } })
+    if (linkedPlan) await tx.strategyGoal.update({ where: { id: goal.id }, data: { archivedAt: new Date(), isMain: false } })
+    else await tx.strategyGoal.delete({ where: { id: goal.id } })
+    if (goal.map.mainGoalId === goal.id || (!goal.map.mainGoalId && goal.isMain)) {
+      await tx.annualStrategyMap.update({ where: { id: goal.map.id }, data: { mainGoalId: null } })
+      await tx.strategyGoal.updateMany({ where: { mapId: goal.map.id }, data: { isMain: false } })
+    }
+    return true
+  }, { isolationLevel: 'Serializable' })
+}
+
 export async function createWebMapGoal(userId: string, input: { requestId: string; title: string; actions: string[] }) {
   const title = input.title.trim()
   const actions = input.actions.map((action) => action.trim()).filter(Boolean)
@@ -543,7 +566,7 @@ export async function createWebMapGoal(userId: string, input: { requestId: strin
   if (
     requestId.length < 8 || requestId.length > 128 ||
     title.length < 8 || title.length > 240 ||
-    actions.length < 3 || actions.length > 5
+    actions.length > 5
   ) throw new Error('INVALID_GOAL')
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -560,7 +583,7 @@ export async function createWebMapGoal(userId: string, input: { requestId: strin
 
         const map = await tx.annualStrategyMap.findUnique({
           where: { userId },
-          select: { id: true, status: true, _count: { select: { goals: true } } },
+          select: { id: true, status: true, _count: { select: { goals: { where: { archivedAt: null } } } } },
         })
         if (!map || map.status !== 'active') throw new Error('MAP_NOT_EDITABLE')
         if (map._count.goals >= 5) throw new Error('GOAL_LIMIT_REACHED')
@@ -605,7 +628,7 @@ export async function createWebMapGoal(userId: string, input: { requestId: strin
 export async function setPrimaryGoal(userId: string, goalId: string) {
   const selectedGoal = await prisma.$transaction(async (tx) => {
     const goal = await tx.strategyGoal.findFirst({
-      where: { id: goalId, map: { userId } },
+      where: { id: goalId, archivedAt: null, map: { userId } },
       select: { id: true, mapId: true },
     })
     if (!goal) return null
@@ -651,7 +674,7 @@ export async function confirmMonthPlan(userId: string, input: { month: number; y
     const map = await tx.annualStrategyMap.findUnique({ where: { userId }, select: { id: true, status: true } })
     if (!map || map.status === 'draft') throw new Error('MAP_NOT_EDITABLE')
 
-    const goal = await tx.strategyGoal.findFirst({ where: { id: input.goalId, mapId: map.id }, select: { id: true } })
+    const goal = await tx.strategyGoal.findFirst({ where: { id: input.goalId, mapId: map.id, archivedAt: null }, select: { id: true } })
     if (!goal) throw new Error('MONTH_PLAN_GOAL_NOT_FOUND')
 
     const current = await tx.monthlyStrategyReview.findUnique({ where: { mapId_month_year: { mapId: map.id, month, year } } })

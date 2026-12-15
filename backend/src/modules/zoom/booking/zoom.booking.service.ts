@@ -1,5 +1,5 @@
 import { hasPaidIndividualParticipation, isLegacyIndividualSession } from '../commerce/zoom.commerce-request.service.js'
-import { ZoomSessionType, ZoomStatus } from '@starway/db/prisma-client'
+import { ZoomSessionType, ZoomStatus, type Prisma } from '@starway/db/prisma-client'
 import { prisma } from '../../../db/client.js'
 import { getUserAccessState } from '../../subscriptions/payments/focus-access.js'
 import { selectTrialZoomEligibleSession } from '../shared/zoom.session-selection.js'
@@ -48,6 +48,7 @@ export function resolveEffectiveBookingQuestions(input: {
     string,
     { userId: string; text: string; createdAt: Date }
   >()
+  const attendeeByUser = new Map<string, string>()
 
   for (const event of input.questionEvents) {
     if (!event.userId) continue
@@ -68,11 +69,17 @@ export function resolveEffectiveBookingQuestions(input: {
     if (!questionText) continue
 
     const previousQuestion = effectiveQuestions.get(event.userId)
+    const attendeeId = typeof payload.attendeeId === 'string' ? payload.attendeeId : null
+    const previousAttendeeId = attendeeByUser.get(event.userId)
+    const newBooking = Boolean(attendeeId && previousQuestion && attendeeId !== previousAttendeeId)
+    const registeredAt = typeof payload.registeredAt === 'string' ? new Date(payload.registeredAt) : event.createdAt
+    const positionAt = Number.isNaN(registeredAt.getTime()) ? event.createdAt : registeredAt
+    if (attendeeId) attendeeByUser.set(event.userId, attendeeId)
     effectiveQuestions.set(event.userId, {
       userId: event.userId,
       text: questionText,
       // Preserve the original queue slot when a participant edits the question.
-      createdAt: previousQuestion?.createdAt ?? event.createdAt,
+      createdAt: newBooking ? positionAt : previousQuestion?.createdAt ?? positionAt,
     })
   }
 
@@ -221,7 +228,8 @@ export async function getZoomBookingNotificationContext(
 
 export async function registerAttendee(
   userId: string,
-  sessionId: string
+  sessionId: string,
+  afterRegistration?: (tx: Prisma.TransactionClient, attendee: ZoomSessionAttendee, existed: boolean) => Promise<void>,
 ): Promise<ZoomSessionAttendee> {
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`
@@ -261,11 +269,13 @@ export async function registerAttendee(
       }
     }
 
-    return tx.zoomSessionAttendee.upsert({
+    const attendee = await tx.zoomSessionAttendee.upsert({
       where: { sessionId_userId: { sessionId, userId } },
       create: { userId, sessionId },
       update: {},
     })
+    await afterRegistration?.(tx, attendee, session.attendees.length > 0)
+    return attendee
   })
 }
 
@@ -339,14 +349,15 @@ export async function assertCanBookGroupPracticeSession(args: {
 export async function saveBookingQuestionForAttendee(
   userId: string,
   sessionId: string,
-  questionText: string
+  questionText: string,
+  tx?: Prisma.TransactionClient,
 ): Promise<{ id: string; createdAt: Date }> {
   const normalizedQuestionText = questionText.trim()
   if (!normalizedQuestionText) {
     throw new Error('questionText required')
   }
 
-  const attendee = await prisma.zoomSessionAttendee.findUnique({
+  const attendee = await (tx ?? prisma).zoomSessionAttendee.findUnique({
     where: {
       sessionId_userId: {
         sessionId,
@@ -355,6 +366,7 @@ export async function saveBookingQuestionForAttendee(
     },
     select: {
       id: true,
+      createdAt: true,
     },
   })
 
@@ -362,13 +374,15 @@ export async function saveBookingQuestionForAttendee(
     throw new Error('booking_not_found')
   }
 
-  const event = await prisma.event.create({
+  const event = await (tx ?? prisma).event.create({
     data: {
       userId,
       type: 'ZOOM_BOOKING_QUESTION',
       source: 'web',
       payload: {
         sessionId,
+        attendeeId: attendee.id,
+        registeredAt: attendee.createdAt.toISOString(),
         questionText: normalizedQuestionText,
       },
     },

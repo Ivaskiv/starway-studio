@@ -218,7 +218,7 @@ export function useCalendar({ mode, userId, expertId, sessionSource }: CalendarP
         await registerAttendee({
           sessionId: bookingQuestionSession.id,
           questionText: normalizedQuestionText,
-        } as never).unwrap();
+        }).unwrap();
       }
 
       console.info('[ZOOM_USER_BOOK_RESULT]', { sessionId: bookingQuestionSession.id, success: true });
