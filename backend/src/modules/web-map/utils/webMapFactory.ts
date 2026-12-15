@@ -1,3 +1,5 @@
+import { isWheelSphereId, SPHERE_LABELS } from '../../wheel/types.js'
+
 export type WheelScores = Record<string, number>
 
 type WebMapAiGoal = {
@@ -42,17 +44,19 @@ export function getWeakAreas(wheelScores: WheelScores) {
 function buildFallbackGoals(weakAreas: string[]): PreparedGoal[] {
   const areas = weakAreas.length > 0 ? weakAreas : ['energy', 'focus', 'balance']
 
-  return areas.map((sphere, index) => ({
+  return areas.map((sphere, index) => {
+    const label = isWheelSphereId(sphere) ? SPHERE_LABELS[sphere] : 'обрана сфера'
+    return {
     sphere,
-    title: `Фокус на сфері "${sphere}"`,
-    description: `Поступово підсилити сферу "${sphere}" через прості регулярні дії.`,
+    title: `Фокус на сфері «${label}»`,
+    description: `Поступово підсилити сферу «${label}» через прості регулярні дії.`,
     actions: [
-      `Описати бажаний результат у сфері "${sphere}"`,
+      `Описати бажаний результат у сфері «${label}»`,
       'Вибрати один вимірюваний крок на цей тиждень',
       'Повернутися до прогресу наприкінці тижня',
     ],
     isMain: index === 0,
-  }))
+  }})
 }
 
 function parseWebMapAiPayload(raw: string): WebMapAiPayload | null {
@@ -102,7 +106,7 @@ export function buildWebMapDraft(raw: string, weakAreas: string[]) {
       return {
         sphere,
         title,
-        description: goal.description?.trim() || `План розвитку для сфери "${sphere}".`,
+        description: goal.description?.trim() || `План розвитку для сфери «${isWheelSphereId(sphere) ? SPHERE_LABELS[sphere] : 'обрана сфера'}».`,
         actions: goal.actions && goal.actions.length > 0
           ? goal.actions
           : ['Сформулювати один чіткий крок на найближчі 7 днів'],

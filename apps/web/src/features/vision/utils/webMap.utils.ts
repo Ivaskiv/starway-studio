@@ -8,7 +8,13 @@ export function displayWebMapText(text: string, sphere: string): string {
   if (!label) return text
   if (text === `Стабілізувати сферу ${sphere}`) return `Стабілізувати сферу «${label}»`
   if (text === `Перехід від поточного стану до нової норми через короткий системний цикл у сфері "${sphere}".`) return `Перехід від поточного стану до нової норми через короткий системний цикл у сфері «${label}».`
-  return text
+  const generated = [
+    `Фокус на сфері "${sphere}"`,
+    `Поступово підсилити сферу "${sphere}" через прості регулярні дії.`,
+    `Описати бажаний результат у сфері "${sphere}"`,
+    `План розвитку для сфери "${sphere}".`,
+  ]
+  return generated.includes(text) ? text.replace(`"${sphere}"`, `«${label}»`) : text
 }
 
 function compareMonthPlans(left: MonthPlan, right: MonthPlan) {

@@ -1,0 +1,42 @@
+STATUS
+PARTIAL_PASS — статичний read-only аудит завершено; походження саме трьох кнопок у live не доведено. LIVE UNVERIFIED. Запити до production DB, зміни коду, env, deploy та відправлення Telegram-повідомлень не виконувались.
+
+DEPLOYED_SHA
+НЕВІДОМО. Доступного підтвердження фактичного deployment SHA KEY_BOT у перевірених локальних даних немає. backend/src/modules/telegram-mentor/handlers/start.ts:804-814 записує runtimeCommitSha у лог TELEGRAM_START_RUNTIME; джерела значення — start.ts:45-50. Сам запис live-логу не отримано. Тому відповідність deployment поточному коду не встановлена.
+
+CURRENT_SHA
+663354b9c6075b9722c20f771efeed29bb11aaeb; гілка feature/023-pilot-fixes, локальний HEAD збігається з локальною remote-tracking origin/feature/023-pilot-fixes. Git status до аудиту: лише untracked artifacts/; tracked git diff порожній. Це не підтвердження стану сервера або актуальності remote-tracking без fetch. Попередній commit 9bdd3048; 663354b9 змінює homeScreen.builder.ts, start.menu.ts, start.ts, keyboards.ts та інші файли Telegram.
+
+PROBLEM
+За повідомленням користувача у live три кнопки «ПРОДОВЖИТИ», некоректне ім'я, повторення імені, порожній Mini App і незрозуміла головна дія. Самі Telegram message IDs, повний текст, reply_markup, business state користувача і runtime logs у цьому аудиті недоступні. Mini App не досліджувався та не виправлявся за умовами STEP.
+
+ROOT_CAUSE
+Доведено на рівні коду механізм композиції, що може утворювати візуально неоднозначні дії: start.menu.ts:200-233 додає кнопки усіх доступних продуктів перед базовими кнопками, а :165-187 прибирає лише збіги точної action identity (callback або повна URL) і нормалізує labels. Різні дії з однаковим підписом зберігаються; однаковість підписів не доводить однаковість бізнес-дії. Commit 663354b9 додав цей етап. Проте наявні локальні дані не доводять, що саме він сформував три конкретні live-кнопки; повний root cause трьох кнопок невстановлений.
+
+Повторення імені доведене для completed home з Zoom-доступом: homeScreen.builder.ts:510-511 інтерполює user.firstName у result.msg1; :517-519 формує окреме привітання з тим самим ім'ям; :646-655 включає обидва. Принаймні для goal, choice, decision, action msg1 містить {firstName} (abTest.results.ts:196-197, 264-265, 332-333, 400-401). Попередній код 9bdd3048 у цій Zoom-гілці окремо будував resultSummary і видаляв шаблонне привітання, а 663354b9 вставляє diagnosticText без видалення. Для інших result/гілок наявність і повторення треба перевіряти окремо.
+
+FIRST_BROKEN_TRANSITION
+Для повторення імені: правильно отриманий user.firstName → композиція greeting + вже персоналізованого diagnosticText у homeScreen.builder.ts:646-655. Для трьох live-кнопок першу фактично зламану межу не встановлено: потрібні реальний вихід buildHomeScreen та фінальний reply_markup одного й того ж /start. Потенційна межа композиції — start.menu.ts:230-233, але без payload це гіпотеза, не runtime-доказ.
+
+CALL CHAIN
+bot/register.ts:154-155 → handleStart → start.ts:766 snapshot і :824 buildHomeScreen(user, ctx, accessState) → homeScreen.builder.ts:763-785 об'єднує header/body і reply_markup → start.ts:825-830 окремі entry cards за умов доступу → :834-839 sendStateMenu з lifecycleState та базовою клавіатурою → start.menu.ts:439-440 deliverStartNavigation → :381 resolveStateMenuPresentation → :200-233 можливе додавання product summary і дедуплікація за дією → :407-414 planMessage з фінальним reply_markup. Для інших /start payload або помилок існують окремі ранні виходи; це ланцюжок звичайного home.
+
+DUPLICATE_BUTTON_SOURCES
+Три конкретні live-джерела НЕ ІДЕНТИФІКОВАНО: повідомлення не містить фактичних callback_data/web_app.url, а runtime payload недоступний. У поточному коді знайдено такі окремі кандидати, але не доведено, що вони відповідають трьом спостереженим кнопкам або були видимі одночасно:
+1. «ПРОДОВЖИТИ» — homeScreen.builder.ts:708-715, лише TEST_IN_PROGRESS понад 168 годин і без ранішого повернення completedUserHome; callback ab_test:resume. Цей lifecycle не входить до product-summary merge у start.menu.ts:191-207.
+2. «ПРОДОВЖИТИ В TELEGRAM» — homeScreen.builder.ts:456-486, окрема картка AI-коуча при FOCUS_PAID/ZOOM_MEMBER та hasActiveZoomAccess !== false; callback continue_ai_mentor. Це інше повідомлення/картка, не рядок фінального home reply_markup.
+3. «▶️ ПРОДОВЖИТИ ПРАКТИКУ» — services/product/summary.ts:189-195 для STANKEY active/trial/onboarding-started за наявності openUrl і відсутності nextLessonTitle; web_app.url = urls.openUrl. За наявності nextLessonTitle підпис змінюється. Після merge start.menu.ts:171-187 → «ПРОДОВЖИТИ ПРАКТИКУ». Фактична адреса залежить від стану і конфігурації, не спостережена.
+4. «ПРОДОВЖИТИ ПІДПИСКУ» — homeScreen.builder.ts:582, callback open_focus_payment за умов expiredPurchase та відсутності paymentUnsettled/confirmedAwaitingActivation у гілці без Focus. Може бути видалена при фактичному наявному Focus product summary (start.menu.ts:221-225).
+Окремі константи і інші handlers із цим словом не є доказом їхнього використання у цьому /start. Конкретні 1–3 фактичні кнопки, їхня кількість на одній або кількох картках та URL/callback потребують live payload. buildActiveZoomCalendarButtons у backend/src не знайдено; є buildPreviewZoomCalendarButtons (homeScreen.builder.ts:71-91) і buildCanonicalResultKeyboard (products/ab-system/telegram/keyboard-policy.ts:47-83). Активний Focus використовує останній через homeScreen.builder.ts:665-672. Він дає Zoom-дiю та опис програми, а не три буквальні «ПРОДОВЖИТИ».
+
+DISPLAY_NAME_SOURCE
+start.ts:766 завантажує snapshot; start.ts:172 вибирає firstName; homeScreen.builder.ts:445-449, 510-511, 517-519 використовує user.firstName без очищення складеного імені. identity/linking.ts:204-205 може синхронізувати firstName із Telegram; це можливий upstream, а не доказ фактичного запису для Nadya. resolveDisplayName існує у users/runtime/resolveUserLifecycle.ts:76-90, але у цьому home-шляху не викликається; він також з'єднує firstName та lastName без вилучення «& КОМАНДА». Без persisted row та Telegram update джерело конкретного значення «Nadya & КОМАНДА» не встановлене.
+
+TEST_COVERAGE_GAP
+start.integration.test.ts:71-73 mock-ає sendStateMenu, а :317-328 перевіряє presentation до фінального merge через часткові includes; тому не перевіряє фактичну доставлену клавіатуру. home-screen.builder.test.ts:296-327 перевіряє лише базовий buildHomeScreen, не summary merge. start.menu.access.test.ts:499-518 перевіряє однакові callback identity, а :521-542 — одну замокану STANKEY дію й один результат; випадку кількох однакових labels з різними реальними діями/картками та повної композиції /start немає. Немає доказу, що тести запускалися у цьому STEP; це аналіз покриття коду, не тестовий PASS.
+
+FILES_CHANGED
+0 production-файлів. Створено лише STARWAY-023T1-audit.txt. Існуючий untracked artifacts/ перед аудитом збережено.
+
+NEXT_SINGLE_BLOCKER
+Отримати для одного проблемного /start read-only runtime evidence bundle: runtimeCommitSha з TELEGRAM_START_RUNTIME, lifecycle/access state та точний фактичний вихідний Telegram payload кожного показаного повідомлення (message_id, text, inline_keyboard з text і callback_data/web_app.url/url), разом із відповідним snapshot firstName та Telegram first_name. Без цього неможливо доказово зіставити три кнопки з builders і deployment; не запускати виправлення за припущенням.

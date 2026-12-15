@@ -18,10 +18,8 @@ import {
 } from '../../zoom/commerce/zoom.commerce-request.service.js'
 import { buildZoomCalendarUrl } from '../../zoom/urls.js'
 import { getTelegramAppUrl } from '../keyboards.js'
-import { resolveTelegramWebappUrl } from '../../../config/webapp.js'
 import {
   buildCanonicalResultKeyboard,
-  resolveCanonicalResultActionPolicy,
 } from '@/products/ab-system/telegram/keyboard-policy.js'
 import { bold, escapeTelegramHtml, joinBlocks } from '../../../lib/telegram/messageFormatter.js'
 import { telegramContentRegistry } from '../content/contentRegistry.js'
@@ -442,7 +440,7 @@ export async function buildUserSessionsMessage(userId: string): Promise<StartMes
 }
 
 const NAME_PLACEHOLDER = /telegram-guest|\b(?:guest|admin|bot|test|team)\b|команд/i
-const NAME_INVALID_CHARS = /[&@#/_\d]|\p{Extended_Pictographic}/u
+const NAME_INVALID_CHARS = /[&@#/_<>\d]|\p{Extended_Pictographic}/u
 
 /** Returns a usable first name or null for empty values and technical placeholders. */
 export function resolveGreetingName(raw: string | null | undefined): string | null {
@@ -469,37 +467,8 @@ function headerSection(user: StartUserSnapshot): string | null {
 export function buildVerifiedStartEntryMessages(
   user: Pick<StartUserSnapshot, 'lifecycleState' | 'hasActiveZoomAccess'>,
 ): StartEntryMessage[] {
-  if (
-    user.hasActiveZoomAccess === false ||
-    (user.lifecycleState !== 'FOCUS_PAID' && user.lifecycleState !== 'ZOOM_MEMBER')
-  ) {
-    return []
-  }
-
-  return [
-    {
-      photo: resolveTelegramWebappUrl('/images/telegram-start/starway-zoom-calendar.png'),
-      text: joinBlocks([
-        bold('ТВІЙ ZOOM-КАЛЕНДАР'),
-        'Календар Zoom — частина твого робочого простору STARWAY. Переглядай розклад і записуйся відповідно до свого доступу.',
-      ]),
-      buttons: [[{
-        text: 'ВІДКРИТИ ZOOM-КАЛЕНДАР',
-        web_app: { url: buildZoomCalendarUrl() },
-      }]],
-    },
-    {
-      photo: resolveTelegramWebappUrl('/images/telegram-start/starway-ai-coach.png'),
-      text: joinBlocks([
-        bold('AI-КОУЧ STARWAY'),
-        'Продовжуй роботу над своїм фокусом, цілями та наступними діями у STARWAY.',
-      ]),
-      buttons: [[{
-        text: 'ПРОДОВЖИТИ В TELEGRAM',
-        callback_data: 'continue_ai_mentor',
-      }]],
-    },
-  ]
+  void user
+  return []
 }
 
 async function resolveCompletedUserHome(
@@ -522,7 +491,7 @@ async function resolveCompletedUserHome(
 
   const result = getAbTestResultDefinition(resultKey)
   const greetingName = resolveGreetingName(user.firstName)
-  const diagnosticText = interpolateFirstName(result.msg1, greetingName)
+  const diagnosticText = interpolateFirstName(result.msg1, null)
 
   const resolvedAccessState = input && 'accessState' in input
     ? input.accessState ?? null
@@ -588,19 +557,18 @@ async function resolveCompletedUserHome(
           message,
         ]),
         buttons: [
-          [journeyUrl
-            ? { text: 'МІЙ ШЛЯХ', web_app: { url: journeyUrl } }
-            : { text: 'МІЙ ШЛЯХ', callback_data: 'return_main_menu' }],
-          [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
           ...(expiredPurchase && !paymentUnsettled && !confirmedAwaitingActivation
             ? [[{ text: 'ПРОДОВЖИТИ ПІДПИСКУ', callback_data: 'open_focus_payment' }]]
             : []),
+          ...(journeyUrl ? [[{ text: 'МІЙ ШЛЯХ', web_app: { url: journeyUrl } }]] : []),
+          [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
         ],
       }
     }
   }
 
   if (user.lifecycleState === 'TEST_DONE' && !resolvedAccessState?.hasFocus) {
+    const journeyUrl = getTelegramAppUrl('/miniapp/profile?panel=journey')
     return {
       text: joinBlocks([
         bold('STARWAY — ТВІЙ РОБОЧИЙ ПРОСТІР'),
@@ -610,13 +578,9 @@ async function resolveCompletedUserHome(
         'Твій результат тесту збережено. Щоб розпочати програму «ФОКУС», обери формат участі.',
       ]),
       buttons: [
-        [(() => {
-          const journeyUrl = getTelegramAppUrl('/miniapp/profile?panel=journey')
-          return journeyUrl
-            ? { text: 'МІЙ ШЛЯХ', web_app: { url: journeyUrl } }
-            : { text: 'МІЙ ШЛЯХ', callback_data: 'return_main_menu' }
-        })()],
-        ...previewZoomCalendarButtons.flatMap((row) => row.map((button) => [button])),
+        [previewZoomCalendarButtons[0][0]],
+        ...(journeyUrl ? [[{ text: 'МІЙ ШЛЯХ', web_app: { url: journeyUrl } }]] : []),
+        [previewZoomCalendarButtons[0][1]],
         ...(isTrialZoomOfferEnabled()
           ? [[{
               text: telegramContentRegistry.buttons.trialZoom,
@@ -631,12 +595,15 @@ async function resolveCompletedUserHome(
     return {
       text: joinBlocks([
         bold('STARWAY — ТВІЙ РОБОЧИЙ ПРОСТІР'),
+        `Минулого разу твій тест показав <b>${result.title}</b>:`,
+        diagnosticText,
+        resolveAccessStatusText({ state: resolvedAccessState }),
         'Твій результат тесту збережено. Наступний крок — обрати формат, у якому ти продовжиш роботу.',
         'Після активації ФОКУСУ відкриються практики та запис через календар Zoom.',
       ]),
       buttons: [
-        [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
         ...previewZoomCalendarButtons,
+        [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
         ...(isTrialZoomOfferEnabled()
           ? [[{
               text: telegramContentRegistry.buttons.trialZoom,
@@ -656,6 +623,7 @@ async function resolveCompletedUserHome(
   const nextStepText = bookedUpcoming
     ? '<b>Наступний крок:</b> відкрий деталі найближчої Zoom-практики і продовжуй з тієї точки, де зупинилась.'
     : '<b>Наступний крок:</b> обери найближчу Zoom-практику і запишись.'
+  const journeyUrl = getTelegramAppUrl('/miniapp/profile?panel=journey')
 
   return {
     text: [
@@ -684,15 +652,19 @@ async function resolveCompletedUserHome(
             isMyBooking: bookedUpcoming,
             zoomCalendarUrl: buildZoomCalendarUrl(),
           }).inline_keyboard as StartMessagePayload['buttons']),
-          [(() => {
-            const journeyUrl = getTelegramAppUrl('/miniapp/profile?panel=journey')
-            return journeyUrl
-              ? { text: 'МІЙ ШЛЯХ', web_app: { url: journeyUrl } }
-              : { text: 'МІЙ ШЛЯХ', callback_data: 'return_main_menu' }
-          })()],
+          ...(journeyUrl ? [[{ text: 'МІЙ ШЛЯХ', web_app: { url: journeyUrl } }]] : []),
           [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
         ]
-      : previewZoomCalendarButtons,
+      : [
+          ...(buildCanonicalResultKeyboard({
+            resultKey,
+            hasFocus: true,
+            isMyBooking: bookedUpcoming,
+            zoomCalendarUrl: buildZoomCalendarUrl(),
+            includeProgramDescription: false,
+          }).inline_keyboard as StartMessagePayload['buttons']),
+          ...previewZoomCalendarButtons,
+        ],
   }
 }
 
@@ -792,8 +764,11 @@ export async function buildHomeScreen(
     body.text.startsWith('Вітаю') ||
     body.text.includes('рада бачити тебе знову.') ||
     body.digestText?.startsWith('Вітаю')
+  const title = bold('STARWAY — ТВІЙ РОБОЧИЙ ПРОСТІР')
+  const content = body.text.replace(title, '').trim()
+  const text = header && !hasPersonalGreeting ? `${escapeTelegramHtml(header)}\n\n${content}` : content
   return {
-    text: header && !hasPersonalGreeting ? `${header}\n\n${body.text}` : body.text,
+    text: joinBlocks([title, text]),
     reply_markup: { inline_keyboard: body.buttons },
     digestText: body.digestText,
     parseMode: 'HTML',

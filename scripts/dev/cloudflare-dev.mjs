@@ -248,22 +248,26 @@ export async function startRuntimeAfterTunnelReady({
   return publicUrl
 }
 
-async function waitForHttpOk(url, label, options = {}) {
+export async function waitForHttpOk(url, label, options = {}) {
   const timeoutMs = options.timeoutMs ?? healthTimeoutMs
   const passes = options.passes ?? 1
   const startedAt = Date.now()
+  const fetchFn = options.fetchFn ?? fetch
+  let lastResult = 'no response'
 
   for (let successCount = 0; successCount < passes;) {
     if (Date.now() - startedAt > timeoutMs) {
-      throw new Error(`${label} did not become healthy at ${url}`)
+      throw new Error(`${label} did not become healthy at ${url}: ${lastResult}`)
     }
 
     try {
-      const response = await fetch(url, {
+      const response = await fetchFn(url, {
         redirect: 'manual',
+        signal: AbortSignal.timeout(Math.max(1, timeoutMs - (Date.now() - startedAt))),
       })
+      lastResult = `HTTP ${response.status}`
 
-      if (response.ok || response.status === 304) {
+      if (response.ok || (response.status >= 300 && response.status < 400)) {
         successCount += 1
         if (successCount >= passes) {
           return
@@ -271,8 +275,8 @@ async function waitForHttpOk(url, label, options = {}) {
         await sleep(500)
         continue
       }
-    } catch {
-      // keep polling
+    } catch (error) {
+      lastResult = error instanceof Error ? error.message : String(error)
     }
 
     successCount = 0
@@ -367,18 +371,39 @@ function startTunnel() {
   })
 }
 
-async function publishReady(publicUrl) {
-  await waitForHttpOk(`${localBackendOrigin}/health`, 'backend health')
-  await waitForHttpOk(`${localWebOrigin}/`, 'web health')
-  await waitForHttpOk(`${publicUrl}/`, 'tunnel root', { passes: proofPasses })
-  await waitForHttpOk(`${publicUrl}${adminStudioProofPath}`, 'tunnel admin studio', { passes: proofPasses })
+export async function publishReady(publicUrl, options = {}) {
+  const waitForHttpOkFn = options.waitForHttpOkFn ?? waitForHttpOk
+  const sleepFn = options.sleepFn ?? sleep
+  const warnFn = options.warnFn ?? console.warn
+  await waitForHttpOkFn(`${localBackendOrigin}/health`, 'backend health')
+  await waitForHttpOkFn(`${localWebOrigin}/`, 'web health')
+  const verifiedProofs = []
+  const unverifiedProofs = []
+  for (const [url, label] of [
+    [`${publicUrl}/`, 'tunnel root'],
+    [`${publicUrl}${adminStudioProofPath}`, 'tunnel admin studio'],
+  ]) {
+    for (let attempt = 0; attempt <= 3; attempt += 1) {
+      try {
+        await waitForHttpOkFn(url, label, { passes: proofPasses })
+        verifiedProofs.push(url)
+        break
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error)
+        warnFn(`[CLOUDFLARE] ${label} check failed at ${url}: ${detail}${attempt < 3 ? '; retrying' : '; continuing without health confirmation'}`)
+        if (attempt < 3) await sleepFn(10_000)
+        else unverifiedProofs.push(url)
+      }
+    }
+  }
 
   readyPublished = true
   console.info('[CLOUDFLARE] Ready', {
     publicUrl,
     backend: `${localBackendOrigin}/health`,
     web: `${localWebOrigin}/`,
-    proofs: ['/', adminStudioProofPath],
+    proofs: verifiedProofs,
+    unverifiedProofs,
   })
 }
 

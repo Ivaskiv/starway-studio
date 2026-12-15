@@ -134,11 +134,7 @@ describe('WEB map embedded read states', () => {
     expect(visionDetails.parentElement?.textContent).not.toContain('Я живу з опорою')
     expect(container.textContent).not.toContain('ПРОГРЕС КАРТИ ·')
     expect(container.textContent).not.toContain('Побудована на основі твого стану та цілей')
-    const mainGoalCard = [...container.querySelectorAll('section')].find(item => item.textContent?.includes('ГОЛОВНА ЦІЛЬ РОКУ'))!
-    expect(mainGoalCard.textContent).toContain('Моя річна ціль')
-    expect(mainGoalCard.querySelector('[aria-label="ЗМІНИТИ ГОЛОВНУ ЦІЛЬ"]')).not.toBeNull()
-    expect(mainGoalCard.textContent).not.toContain('Редагування після першого збереження закрите')
-    expect(mainGoalCard.querySelector('svg')).not.toBeNull()
+    expect(container.textContent).not.toContain('ГОЛОВНА ЦІЛЬ РОКУ')
     expect(state.vision).toHaveBeenLastCalledWith(undefined, { skip: false })
     state.vision.mockReturnValue({ data: { idealLife: '  Моє бачення\nбез змін  ', noLongerNormal: 'Мій попередній стан', pointB: 'Моя точка Б' }, isFetching: false, isError: false, isUninitialized: false })
     await act(async () => render())

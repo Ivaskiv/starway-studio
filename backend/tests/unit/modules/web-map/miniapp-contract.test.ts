@@ -78,7 +78,7 @@ describe('WEB map owner and persisted progress', () => {
     state.update.mockResolvedValueOnce({ count: 0 })
     const { updateGoalProgress } = await import('@/modules/web-map/web-map.service.js')
     expect(await updateGoalProgress('owner', 'other-goal', 100, 'completed')).toBeNull()
-    expect(state.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'other-goal', map: { userId: 'owner' } } }))
+    expect(state.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'other-goal', archivedAt: null, map: { userId: 'owner' } } }))
     expect(state.findGoal).not.toHaveBeenCalled()
   })
   it('does not convert a database error into an empty map response', async () => {

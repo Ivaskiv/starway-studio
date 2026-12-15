@@ -1,3 +1,5 @@
+import { isWheelSphereId, SPHERE_LABELS } from '../wheel/types.js'
+
 export type VisionSystemGoal = {
   sphere: string
   title: string
@@ -276,7 +278,7 @@ export function buildVisionGraph(goals: VisionSystemGoal[], identityStatement: s
       id: `${centerId}->${goalId}`,
       source: centerId,
       target: goalId,
-      label: goal.scoreFrom !== null && goal.scoreTo !== null ? `${goal.scoreFrom}→${goal.scoreTo}` : goal.sphere,
+      label: goal.scoreFrom !== null && goal.scoreTo !== null ? `${goal.scoreFrom}→${goal.scoreTo}` : (isWheelSphereId(goal.sphere) ? SPHERE_LABELS[goal.sphere] : 'Обрана сфера'),
     })
 
     const groups: Array<{ key: 'factor' | 'resource' | 'constraint' | 'solution'; items: string[] }> = [
@@ -316,11 +318,12 @@ export function buildFallbackVisionSystem(
 ): VisionSystem {
   const weakest = [...wheelScores].sort((left, right) => left.score - right.score)[0]?.categoryId ?? 'health'
   const seed = buildSeedExample()
+  const sphereLabel = isWheelSphereId(weakest) ? SPHERE_LABELS[weakest] : 'Обрана сфера'
   const goals: VisionSystemGoal[] = [
     {
       sphere: weakest,
-      title: weakest === 'health' ? 'Повернути тілу стабільність і енергію' : `Стабілізувати сферу ${weakest}`,
-      description: `Перехід від поточного стану до нової норми через короткий системний цикл у сфері "${weakest}".`,
+      title: weakest === 'health' ? 'Повернути тілу стабільність і енергію' : `Стабілізувати сферу «${sphereLabel}»`,
+      description: `Перехід від поточного стану до нової норми через короткий системний цикл у сфері «${sphereLabel}».`,
       actions: ['Зафіксувати одну вимірювану дію на 7 днів', 'Поставити час у календар', 'Повернутись до результату ввечері'],
       factors: weakest === 'health' ? seed.factors : ['низька регулярність', 'хаотичний фокус', 'немає опори в календарі'],
       resources: weakest === 'health' ? seed.resources : ['готовність до змін', 'внутрішня мотивація', '1 вільний слот щодня'],

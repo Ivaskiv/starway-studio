@@ -610,7 +610,7 @@ export async function webMapMonthStartReminderCron(): Promise<void> {
   const maps = await prisma.annualStrategyMap.findMany({
     where: { status: 'active' },
     include: {
-      goals: { where: { isMain: true }, take: 1 },
+      goals: { where: { isMain: true, archivedAt: null }, take: 1 },
       monthlyReviews: {
         where: { month, year: now.getFullYear() },
         orderBy: { createdAt: 'desc' },
@@ -675,7 +675,7 @@ export async function webMapBehindGoalsCron(): Promise<void> {
     where: { status: 'active' },
     include: {
       goals: {
-        where: { status: 'behind' },
+        where: { status: 'behind', archivedAt: null },
       },
     },
   })

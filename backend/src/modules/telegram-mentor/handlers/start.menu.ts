@@ -174,27 +174,37 @@ function normalizeMenuLabel(text: string): string {
     .replace(/\s+/g, ' ')
     .trim()
     .toLocaleUpperCase('uk-UA')
+    .replace(/\bFOCUS\b/g, 'ФОКУС')
+    .replace(/\bZOOM\b/g, 'ЗУМ')
+    .replace(/\bTELEGRAM\b/g, 'ТЕЛЕГРАМ')
+    .replace(/\bAI\b/g, 'ШІ')
 }
 
 function toSeparateMenuRows(rows: TelegramInlineButton[][]): TelegramInlineButton[][] {
   const identities = new Set<string>()
-  const labels = new Set<string>()
-
-  return rows.flatMap((row) => row.flatMap((button) => {
+  const [primary, ...navigation] = rows.flat()
+  const priority = (button: TelegramInlineButton) => {
+    const url = 'web_app' in button ? button.web_app.url : 'url' in button ? button.url : ''
+    if (url.includes('/miniapp/profile?panel=journey')) return 0
+    if ('callback_data' in button && button.callback_data === 'ab_test:show_result') return 1
+    if ('callback_data' in button && button.callback_data.startsWith('show_inside_')) return 2
+    return 3
+  }
+  const sortedNavigation = navigation.filter((button) => priority(button) < 3)
+    .sort((left, right) => priority(left) - priority(right))
+  let navigationIndex = 0
+  const ordered = primary ? [primary, ...navigation.map((button) => (
+    priority(button) < 3 ? sortedNavigation[navigationIndex++] : button
+  ))] : []
+  return ordered.flatMap((button) => {
     const identity = actionIdentity(button)
     const label = normalizeMenuLabel(button.text)
     if (identities.has(identity)) return []
-    // One label = one action. A repeated label with another action is
-    // ambiguous for the user, so only the first (highest priority) is kept.
-    if (!label || labels.has(label)) {
-      console.warn('[START_MENU_BUTTON_DROPPED]', { label, identity })
-      return []
-    }
+    if (!label) return []
 
     identities.add(identity)
-    labels.add(label)
     return [[{ ...button, text: label }]]
-  }))
+  })
 }
 
 function isEntitlementMenuState(lifecycleState: string | undefined): boolean {
@@ -238,9 +248,23 @@ async function resolveLifecycleMenuRows(
 
   // Product summary is the canonical entitlement owner. It only exposes an
   // action when its URL/callback is already available for the entitled room.
+  const productRows = entitledProducts.flatMap((product) => product.buttons.map((row) => ({ product: product.key, row })))
+  const labels = new Map<string, Set<string>>()
+  for (const button of [...lifecycleRows.flat(), ...productRows.flatMap(({ row }) => row)]) {
+    const label = normalizeMenuLabel(button.text)
+    const actions = labels.get(label) ?? new Set<string>()
+    actions.add(actionIdentity(button))
+    labels.set(label, actions)
+  }
+  const productNames = { STANKEY: 'ПРАКТИКУМ', ABsystem: 'РОБОЧИЙ ПРОСТІР', FOCUS: 'ФОКУС' } as const
   return toSeparateMenuRows([
-    ...entitledProducts.flatMap((product) => product.buttons),
     ...lifecycleRows,
+    ...productRows.map(({ product, row }) => row.map((button) => {
+      const label = normalizeMenuLabel(button.text)
+      return (labels.get(label)?.size ?? 0) > 1
+        ? { ...button, text: `${label} — ${productNames[product]}` }
+        : button
+    })),
   ])
 }
 

@@ -212,6 +212,49 @@ describe('sendStateMenu', () => {
     })
   })
 
+  it('keeps the lifecycle primary action first and distinguishes entitled product actions without dropping either', async () => {
+    mockResolveTelegramProductSummary.mockResolvedValue({ products: [
+      { key: 'STANKEY', state: 'active', buttons: [[{ text: '▶️ ПРОДОВЖИТИ', callback_data: 'stankey:continue' }]] },
+      { key: 'ABsystem', state: 'active', buttons: [[{ text: '▶️ ПРОДОВЖИТИ', callback_data: 'absystem:continue' }]] },
+    ] })
+    await sendStateMenu({} as never, 'user-1', {
+      text: 'Твій результат.', lifecycleState: 'TEST_DONE',
+      replyMarkup: { inline_keyboard: [[{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }]] },
+    })
+    const buttons = mockPlanMessage.mock.calls[0][4].inline_keyboard.flat()
+    expect(buttons.map((button: { callback_data: string }) => button.callback_data)).toEqual([
+      'ab_test:show_result', 'stankey:continue', 'absystem:continue',
+    ])
+    expect(new Set(buttons.map((button: { text: string }) => button.text)).size).toBe(3)
+  })
+
+  it('keeps the primary action and a consistent order of available navigation', async () => {
+    mockResolveTelegramProductSummary.mockResolvedValue({ products: [] })
+    await sendStateMenu({} as never, 'user-1', {
+      text: 'Твій простір.', lifecycleState: 'FOCUS_PAID', replyMarkup: { inline_keyboard: [
+        [{ text: 'КАЛЕНДАР', callback_data: 'focus:next_zoom' }],
+        [{ text: 'ПРО ПРОГРАМУ', callback_data: 'show_inside_STATE' }],
+        [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
+        [{ text: 'МІЙ ШЛЯХ', web_app: { url: 'https://example.com/miniapp/profile?panel=journey' } }],
+      ] },
+    })
+    expect(mockPlanMessage.mock.calls[0][4].inline_keyboard.flat().map((button: { text: string }) => button.text)).toEqual([
+      'КАЛЕНДАР', 'МІЙ ШЛЯХ', 'МІЙ РЕЗУЛЬТАТ', 'ПРО ПРОГРАМУ',
+    ])
+  })
+
+  it.each(['NEW_USER', 'TEST_NOT_STARTED', 'TEST_IN_PROGRESS', 'TEST_DONE', 'OFFER_SHOWN', 'FOCUS_PAID', 'ZOOM_MEMBER', 'POST_ZOOM_1', 'UPSELL', 'EXPIRED'])(
+    'sends one normalized payload for lifecycle %s', async (lifecycleState) => {
+      mockResolveTelegramProductSummary.mockResolvedValue({ products: [] })
+      await sendStateMenu({} as never, 'user-1', {
+        text: '<b>STARWAY — ТВІЙ РОБОЧИЙ ПРОСТІР</b>', lifecycleState,
+        replyMarkup: { inline_keyboard: [[{ text: '📅 Відкрити Zoom', callback_data: 'calendar' }]] },
+      })
+      expect(mockPlanMessage).toHaveBeenCalledTimes(1)
+      expect(mockPlanMessage.mock.calls[0][4]).toEqual({ inline_keyboard: [[{ text: 'ВІДКРИТИ ЗУМ', callback_data: 'calendar' }]] })
+    },
+  )
+
   it('is the read-only navigation presenter for /start lifecycle content', async () => {
     const replyMarkup = {
       inline_keyboard: [[{ text: 'ПРОДОВЖИТИ ТЕСТ', callback_data: 'ab_test:resume' }]],
@@ -412,10 +455,10 @@ describe('sendStateMenu', () => {
       'Твій простір.',
       {
         inline_keyboard: [
-          [{ text: 'ВІДКРИТИ ABSYSTEM', web_app: { url: 'https://example.com/absystem' } }],
-          [{ text: 'МОЯ СТАТИСТИКА', web_app: { url: 'https://example.com/progress' } }],
           [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
           [{ text: 'ФОКУС', callback_data: 'open_focus_payment' }],
+          [{ text: 'ВІДКРИТИ ABSYSTEM', web_app: { url: 'https://example.com/absystem' } }],
+          [{ text: 'МОЯ СТАТИСТИКА', web_app: { url: 'https://example.com/progress' } }],
         ],
       },
       undefined,
@@ -443,7 +486,7 @@ describe('sendStateMenu', () => {
         [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
         [{ text: 'ОБРАТИ ФОРМАТ У ФОКУСІ', callback_data: 'open_focus_payment' }],
         [{ text: 'ПРО ПРОГРАМУ', callback_data: 'show_inside_STATE' }],
-        [{ text: 'ПРОБНИЙ ZOOM — 1 ГРН', callback_data: 'trial_zoom' }],
+        [{ text: 'ПРОБНИЙ ЗУМ — 1 ГРН', callback_data: 'trial_zoom' }],
       ],
     })
   })
@@ -572,8 +615,8 @@ describe('sendStateMenu', () => {
 
     const markup = mockPlanMessage.mock.calls[0][4]
     expect(markup.inline_keyboard).toEqual([
-      [{ text: 'ПРОДОВЖИТИ ПРАКТИКУ', web_app: { url: 'https://example.com/library' } }],
       [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
+      [{ text: 'ПРОДОВЖИТИ ПРАКТИКУ', web_app: { url: 'https://example.com/library' } }],
     ])
   })
 
@@ -599,8 +642,8 @@ describe('sendStateMenu', () => {
 
     const markup = mockPlanMessage.mock.calls[0][4]
     expect(markup.inline_keyboard).toEqual([
-      [{ text: 'ВІДКРИТИ FOCUS', callback_data: 'open_focus_portal' }],
       [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
+      [{ text: 'ВІДКРИТИ ФОКУС', callback_data: 'open_focus_portal' }],
     ])
     expect(JSON.stringify(markup)).not.toContain('open_focus_payment')
   })

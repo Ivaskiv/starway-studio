@@ -68,6 +68,21 @@ describe('compact months tab', () => {
     await act(async () => root.unmount())
   })
 
+  it('shows an archived goal in historical plans but excludes it from new plan choices', async () => {
+    ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    const { MonthsTab } = await import('@/features/vision/components/tabs/MonthsTab')
+    const container = document.createElement('div'), root = createRoot(container)
+    const active = { id: 'active', order: 0, isMain: false, sphere: 'health', title: 'Нова ціль', actions: [], progress: 5, status: 'active' as const }
+    await act(async () => root.render(createElement(MonthsTab, { months: [januaryPlan], selectedMonth: { month: 1, year: 2026 }, compact: true, goals: [active], historicalGoals: [{ id: 'goal-1', title: 'Збережена ціль', sphere: 'mind' }] })))
+    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === 'ВІДКРИТИ ПЛАН МІСЯЦЯ')!.click())
+    expect(document.body.textContent).toContain('Збережена ціль')
+    await act(async () => [...document.querySelectorAll('button')].find(button => button.textContent === 'ЗМІНИТИ ПЛАН')!.click())
+    const select = document.querySelector('select')!
+    expect([...select.options].map(option => option.value)).toEqual(['', 'active'])
+    expect(select.value).toBe('')
+    await act(async () => root.unmount())
+  })
+
   it('does not invent a monthly focus or actions for an unsaved month', async () => {
     ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
     const { MonthsTab } = await import('@/features/vision/components/tabs/MonthsTab')

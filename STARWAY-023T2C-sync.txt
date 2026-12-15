@@ -1,0 +1,63 @@
+STATUS
+PARTIAL_PASS — локальну main fast-forward синхронізовано, робочу гілку створено у окремому worktree на target SHA. Поточний початковий каталог навмисно залишився на попередній гілці: його backend працює під tsx watch і перемикання двох backend-файлів може автоматично перезапустити polling consumer та викликати код ініціалізації Telegram. Новий worktree ще не підготовлений до запуску (немає dependencies і generated Prisma Client).
+
+PREVIOUS_LOCAL_SHA
+663354b9c6075b9722c20f771efeed29bb11aaeb, гілка feature/023-pilot-fixes. Трековані git diff і git diff --cached перед роботою порожні.
+
+ORIGIN_MAIN_SHA
+93314d4f8db6352898547051d28935849561e512 — після git fetch origin; збігається з target. HEAD і колишня локальна main є предками target; divergence немає. Worktree list перевірено, main не була зайнята іншим worktree.
+
+TARGET_BASELINE_SHA
+93314d4f8db6352898547051d28935849561e512.
+
+INCOMING_COMMITS
+HEAD...origin/main: 0 ahead / 3 behind за графом до синхронізації:
+d5fe4d44cdac549c44aef957ed014aa178cbd104 — merge PR #9, включає поточний feature commit.
+e73ecd8004c8c2d79ded6affec8cfb95639f6adf — зміни /start keyboard, greeting і trial Zoom; 4 файли.
+93314d4f8db6352898547051d28935849561e512 — merge PR #10.
+Merge PR #9 відносно першого parent містить великий попередній feature; його код уже був у початковому HEAD 663354b9. Реальний net diff між початковим HEAD і target — чотири файли нижче, 94 вставки та 12 видалень.
+
+INCOMING_FILES
+backend/src/modules/telegram-mentor/handlers/homeScreen.builder.ts
+backend/src/modules/telegram-mentor/handlers/start.menu.ts
+backend/tests/unit/modules/telegram-mentor/handlers/home-screen.builder.test.ts
+backend/tests/unit/modules/telegram-mentor/handlers/start.menu.access.test.ts
+
+SYNC_ACTION_EXECUTED
+1. git fetch origin; target підтверджено.
+2. Перевірено clean tracked tree, відсутність divergence і наявність target в історії.
+3. git fetch . refs/remotes/origin/main:refs/heads/main — fast-forward локальної main з 9bdd3048 до 93314d4f; без merge commit/rebase.
+4. git worktree add -b fix/023-local-regression /private/tmp/starway-023-local-regression main — окремий каталог і гілка; не публікувалась.
+Початковий worktree не перемикався, щоб не спровокувати tsx watch / Telegram startup. Існуючий prunable worktree release не видалявся.
+
+CURRENT_BRANCH
+Новий worktree /private/tmp/starway-023-local-regression: fix/023-local-regression.
+Початковий /Users/viravira/Documents/starway-studio: feature/023-pilot-fixes.
+
+CURRENT_LOCAL_SHA
+Новий worktree: 93314d4f8db6352898547051d28935849561e512.
+Початковий каталог: 663354b9c6075b9722c20f771efeed29bb11aaeb. Локальна main: 93314d4f8db6352898547051d28935849561e512.
+
+DIFF_FROM_BASELINE
+Новий worktree: git diff origin/main і git diff --cached порожні, status clean. Початковий worktree має 4 tracked-файли, відмінні від baseline, бо залишився на попередньому commit; це різниця commits, а не незакомічені tracked зміни.
+
+LOCAL_FILES_PRESERVED
+Початкові untracked STARWAY-023T1-audit.txt, STARWAY-023T2-sync.txt, STARWAY-023T2B-parity.txt та artifacts/ збережені у початковому каталозі; конфігурація/env не редагувались і не копіювалися у новий worktree. Цей новий звіт додано до початкового каталогу.
+
+DEPENDENCY_CHANGES_REQUIRED
+Між початковим HEAD і target немає змін package manifests або lockfile, тому три отримані commits самі не потребують оновлення існуючих dependencies. В окремому worktree немає node_modules, тому для його запуску необхідна окрема підготовка залежностей відповідно до lockfile; інсталяція у цьому STEP не виконувалася. Локальна main до fast-forward була старша за feature і відрізнялася також manifests/lockfile/schema, але саме ці зміни вже входили до початкового feature checkout.
+
+PRISMA_GENERATION_REQUIRED
+Net diff початковий HEAD → target не змінює Prisma schema або client: ці commits не вимагають регенерації в початковому checkout. У новому worktree packages/db/generated/client відсутній, тому до локального backend build потрібне створення Prisma Client. packages/db build штатно виконує prisma generate; операція не є migration і в цьому STEP не виконана. DB не змінювали.
+
+LOCAL_RESTART_COMMAND
+Штатні package scripts: pnpm --dir backend dev і pnpm --dir apps/web dev; загальний pnpm dev також запускає background worker. До використання для нового worktree слід окремо забезпечити dependencies, Prisma Client, наявну безпечну локальну конфігурацію, перевірити ціль БД та контрольовано зупинити поточні процеси на портах 3001/5173, щоб не мати двох Telegram consumers. Не виконано. pnpm dev:tunnel / pnpm dev:bot не рекомендується як безумовна команда тут: scripts/dev/cloudflare-dev.mjs записує backend/.env.local і завершує наявні процеси та cloudflared; це суперечить обмеженням цього STEP.
+
+FILES_CHANGED
+0 production-файлів змінено авторським редагуванням. Git змінив локальний ref main, створив branch fix/023-local-regression і окремий worktree; додано STARWAY-023T2C-sync.txt у початковому каталозі. У початковому робочому дереві tracked файли не змінено.
+
+RISKS
+Активний локальний polling та можливе підключення до спільного Supabase вимагають окремого контролю перед запуском. /private/tmp — тимчасове розташування worktree, не гарантоване для довготривалого зберігання. Саме підготовка нового checkout потребуватиме локальних dependencies, конфігурації і generated client; не копіювати або змінювати env без окремого рішення. PROD не змінювався.
+
+NEXT_SINGLE_BLOCKER
+Контрольовано завершити або передати під контроль наявний LOCAL runtime і підтвердити безпечну ізоляцію test bot та DB перед підготовкою/запуском нового worktree; після цього узгодити, чи потрібне перенесення робочого checkout у постійний каталог. Поточний оригінальний каталог досі не синхронізований за HEAD.

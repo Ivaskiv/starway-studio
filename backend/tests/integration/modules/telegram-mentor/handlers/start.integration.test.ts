@@ -194,6 +194,32 @@ beforeEach(() => {
 })
 
 describe('handleStart — targeted home screen routing', () => {
+  it('composes the actual final menu payload for a completed no-access user', async () => {
+    const actualMenu = await vi.importActual<typeof import('../../../../../src/modules/telegram-mentor/handlers/start.menu.js')>('../../../../../src/modules/telegram-mentor/handlers/start.menu.js')
+    mockSendStateMenu.mockImplementation(async (ctx, userId, presentation) => actualMenu.sendStateMenu({ ...ctx, chat: undefined, from: undefined } as never, userId, presentation))
+    mockResolveLinkedUserId.mockResolvedValue('user-final-payload')
+    mockLoadAbTestProgress.mockResolvedValue({ status: 'completed', result_key: 'state' })
+    mockFindUniqueOrThrow.mockResolvedValue({
+      id: 'user-final-payload', role: 'USER', activeRole: 'USER', lifecycleState: 'TEST_DONE',
+      testStartedAt: null, testCompletedAt: new Date(), offerShownAt: null, testResultType: 'state',
+      updatedAt: new Date(), firstName: 'Надія',
+    })
+    const { ctx, sendPhoto } = makeFakeCtx({ chatId: 9911, fromId: 9911, updateId: 9911 })
+    await handleStart(ctx)
+    expect(sendPhoto).not.toHaveBeenCalled()
+    expect(mockPlanMessage).toHaveBeenCalledTimes(1)
+    const [, , kind, text, markup] = mockPlanMessage.mock.calls[0]
+    expect(kind).toBe('start_home_screen')
+    expect(text.startsWith('<b>STARWAY — ТВІЙ РОБОЧИЙ ПРОСТІР</b>')).toBe(true)
+    expect((text.match(/Надія/g) ?? []).length).toBe(1)
+    const buttons = markup.inline_keyboard.flat()
+    expect(buttons[0]).toMatchObject({ callback_data: 'open_focus_payment' })
+    expect(new Set(buttons.map((button: { text: string }) => button.text)).size).toBe(buttons.length)
+    for (const button of buttons) {
+      expect(button.text).toBe(button.text.toLocaleUpperCase('uk-UA'))
+      expect(button.text).not.toMatch(/\p{Extended_Pictographic}/u)
+    }
+  })
   it('TEST_DONE state renders the canonical no-access calendar home', async () => {
     mockResolveLinkedUserId.mockResolvedValue('user-state')
     mockLoadAbTestProgress.mockResolvedValue({
@@ -223,7 +249,7 @@ describe('handleStart — targeted home screen routing', () => {
     expect(mockPlanMessage).toHaveBeenCalledTimes(1)
     const [, , transition, text, replyMarkup] = mockPlanMessage.mock.calls[0]
     expect(transition).toBe('start_home_screen')
-    expect(text).toContain('Тестова\n\n<b>STARWAY — ТВІЙ РОБОЧИЙ ПРОСТІР</b>')
+    expect(text).toContain('<b>STARWAY — ТВІЙ РОБОЧИЙ ПРОСТІР</b>\n\nТестова')
     expect(text).not.toContain('\n\n\n')
     expect(mockPlanMessage.mock.calls[0][5]).toBe('HTML')
     expect(text).toContain('Минулого разу твій тест показав <b>СТАН</b>:')
@@ -280,7 +306,7 @@ describe('handleStart — targeted home screen routing', () => {
     expect(JSON.stringify(replyMarkup)).toMatch(/ОБРАТИ ФОРМАТ У ФОКУСІ/)
   })
 
-  it('active Focus and completed 8Q deliver the cards and canonical navigation', async () => {
+  it('active Focus and completed 8Q deliver one canonical navigation card', async () => {
     mockResolveLinkedUserId.mockResolvedValue('user-focus-1')
     mockLoadAbTestProgress.mockResolvedValue({
       status: 'completed',
@@ -327,33 +353,7 @@ describe('handleStart — targeted home screen routing', () => {
     expect(JSON.stringify(presentation.replyMarkup)).toContain('ab_test:show_result')
     expect(JSON.stringify(presentation.replyMarkup)).not.toContain('open_focus_payment')
     expect(mockSendResultSnapshot).not.toHaveBeenCalled()
-    expect(sendPhoto).toHaveBeenCalledTimes(2)
-    expect(sendPhoto).toHaveBeenNthCalledWith(
-      1,
-      120,
-      expect.stringMatching(/\/images\/telegram-start\/starway-zoom-calendar\.png$/),
-      expect.objectContaining({
-        reply_markup: {
-          inline_keyboard: [[{
-            text: 'ВІДКРИТИ ZOOM-КАЛЕНДАР',
-            web_app: { url: expect.stringMatching(/\/miniapp\/zoom-calendar\?zoomRole=user$/) },
-          }]],
-        },
-      }),
-    )
-    expect(sendPhoto).toHaveBeenNthCalledWith(
-      2,
-      120,
-      expect.stringMatching(/\/images\/telegram-start\/starway-ai-coach\.png$/),
-      expect.objectContaining({
-        reply_markup: {
-          inline_keyboard: [[{
-            text: 'ПРОДОВЖИТИ В TELEGRAM',
-            callback_data: 'continue_ai_mentor',
-          }]],
-        },
-      }),
-    )
+    expect(sendPhoto).not.toHaveBeenCalled()
     expect(mockSyncAccessAwareChatEntryPoints).toHaveBeenCalledWith('120', 'user-focus-1')
     const repeated = makeFakeCtx({ chatId: 120, fromId: 120, updateId: 1107 })
     await handleStart(repeated.ctx)
@@ -361,7 +361,7 @@ describe('handleStart — targeted home screen routing', () => {
     expect(mockSendStateMenu.mock.calls[1][1]).toBe('user-focus-1')
   })
 
-  it('falls back to the existing text delivery when a card asset cannot be delivered', async () => {
+  it('does not request card assets or send duplicate fallback messages', async () => {
     mockResolveLinkedUserId.mockResolvedValue('user-card-fallback')
     mockFindUniqueOrThrow.mockResolvedValue({
       id: 'user-card-fallback',
@@ -397,13 +397,9 @@ describe('handleStart — targeted home screen routing', () => {
       vi.unstubAllGlobals()
     }
 
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(mockPlanMessage).toHaveBeenCalledTimes(3)
-    expect(mockPlanMessage.mock.calls.map((call) => call[2])).toEqual([
-      'start_verified_entry_fallback',
-      'start_verified_entry_fallback',
-      'start_home_screen',
-    ])
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(mockPlanMessage).toHaveBeenCalledTimes(1)
+    expect(mockPlanMessage.mock.calls[0][2]).toBe('start_home_screen')
   })
 
   it('completed returning USER with current NO_ACCESS renders expired state and no booking CTA', async () => {
@@ -547,8 +543,7 @@ describe('handleStart — targeted home screen routing', () => {
     const firstCall = mockPlanMessage.mock.calls[0]
     expect(firstCall[3]).toContain('Твій результат тесту збережено. Щоб розпочати програму «ФОКУС», обери формат участі.')
 
-    expect(secondCtx.sendPhoto).toHaveBeenCalledTimes(2)
-    expect(secondCtx.sendPhoto.mock.calls[0][1]).toMatch(/starway-zoom-calendar\.png$/)
+    expect(secondCtx.sendPhoto).not.toHaveBeenCalled()
   })
 
   it('completed test without access does not fall back to intro', async () => {
@@ -657,8 +652,7 @@ describe('handleStart — targeted home screen routing', () => {
     expect(mockSendResultSnapshot).not.toHaveBeenCalled()
     expect(mockPlanMessage).toHaveBeenCalledTimes(1)
     expect(mockSendStateMenu).toHaveBeenCalledTimes(1)
-    expect(sendPhoto).toHaveBeenCalledTimes(2)
-    expect(sendPhoto.mock.calls[0][1]).toMatch(/starway-zoom-calendar\.png$/)
+    expect(sendPhoto).not.toHaveBeenCalled()
   })
 
   it('new user without first_name asks for name first', async () => {
@@ -681,12 +675,14 @@ describe('handleStart — targeted home screen routing', () => {
 
     await handleStart(ctx)
 
-    expect(sendMessage).toHaveBeenCalledWith(
-      String(ctx.chat.id),
-      'Як тебе звати?',
-      expect.objectContaining({ parse_mode: 'HTML' }),
-    )
-    expect(reply).not.toHaveBeenCalled()
+    expect(sendMessage).not.toHaveBeenCalled()
+    expectLegacyReplyKeyboardRemoved(reply)
+    expect(mockSendStateMenu).toHaveBeenCalledTimes(1)
+    expect(mockSendStateMenu).toHaveBeenCalledWith(ctx, 'user-3', expect.objectContaining({
+      text: expect.stringContaining('Як тебе звати?'),
+      replyMarkup: { inline_keyboard: [] },
+    }))
+    expect(mockSendStateMenu.mock.calls[0][2].text).toContain('STARWAY — ТВІЙ РОБОЧИЙ ПРОСТІР')
     expect(mockSetPendingName).toHaveBeenCalledWith(String(ctx.chat.id))
   })
 

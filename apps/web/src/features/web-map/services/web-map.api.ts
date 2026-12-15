@@ -134,6 +134,7 @@ export interface WebMap extends BaseEntity {
   status: WebMapStatus
 
   goals: WebMapGoal[]
+  historicalGoals?: Array<Pick<WebMapGoal, 'id' | 'title' | 'sphere'>>
   months: MonthPlan[]
   system?: WebMapSystem | null
 }
@@ -242,6 +243,15 @@ export const webMapApi = api.injectEndpoints({
       invalidatesTags: ['WebMap'],
     }),
 
+    editWebMapGoal: builder.mutation<unknown, { id: string; title: string; description: string; actions: string[] }>({
+      query: ({ id, ...body }) => ({ url: `/web-map/goals/${id}`, method: 'PATCH', body }),
+      invalidatesTags: ['WebMap'],
+    }),
+    deleteWebMapGoal: builder.mutation<{ success: boolean }, string>({
+      query: id => ({ url: `/web-map/goals/${id}`, method: 'DELETE' }),
+      invalidatesTags: ['WebMap'],
+    }),
+
     createWebMapGoal: builder.mutation<WebMapGoal, CreateWebMapGoalRequest>({
       query: body => ({
         url: '/web-map/goals',
@@ -304,6 +314,8 @@ export const {
   useGenerateWebMapMutation,
   useUpdateGoalProgressMutation,
   useCreateWebMapGoalMutation,
+  useEditWebMapGoalMutation,
+  useDeleteWebMapGoalMutation,
   useSetPrimaryGoalMutation,
   useRunMonthlyAnalysisMutation,
   useConfirmMonthPlanMutation,

@@ -52,7 +52,7 @@ describe('group booking cancellation history', () => {
     }))
     mockSessionFindUniqueOrThrow.mockResolvedValue({
       id: 'session-1', topic: 'Групова практика', type: 'GROUP',
-      status: 'SCHEDULED', scheduledAt: new Date('2026-11-01T17:00:00.000Z'),
+      status: 'SCHEDULED', scheduledAt: new Date('2099-11-01T17:00:00.000Z'),
       requests: { type: 'group_practice' },
     })
     mockAttendeeFindUnique.mockResolvedValue({ id: 'attendee-1' })

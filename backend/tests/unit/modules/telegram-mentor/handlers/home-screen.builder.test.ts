@@ -144,32 +144,42 @@ beforeEach(() => {
 })
 
 describe('buildHomeScreen — /start funnel regression', () => {
-  it('adds exactly two verified photo cards for an existing Focus user', () => {
-    const messages = buildVerifiedStartEntryMessages(
-      makeSnapshot({ lifecycleState: 'FOCUS_PAID' }),
-    )
-
-    expect(messages).toEqual([
-      {
-        photo: expect.stringMatching(/\/images\/telegram-start\/starway-zoom-calendar\.png$/),
-        text: expect.stringContaining('ТВІЙ ZOOM-КАЛЕНДАР'),
-        buttons: [[{
-          text: 'ВІДКРИТИ ZOOM-КАЛЕНДАР',
-          web_app: { url: expect.stringMatching(/\/miniapp\/zoom-calendar\?zoomRole=user$/) },
-        }]],
-      },
-      {
-        photo: expect.stringMatching(/\/images\/telegram-start\/starway-ai-coach\.png$/),
-        text: expect.stringContaining('AI-КОУЧ STARWAY'),
-        buttons: [[{
-          text: 'ПРОДОВЖИТИ В TELEGRAM',
-          callback_data: 'continue_ai_mentor',
-        }]],
-      },
-    ])
-    expect(JSON.stringify(messages)).not.toMatch(/В МІНІАП|НА САЙТІ/)
+  it('uses one main card with a consistent heading and one greeting across lifecycle states', async () => {
+    expect(buildVerifiedStartEntryMessages(makeSnapshot({ lifecycleState: 'FOCUS_PAID' }))).toEqual([])
+    for (const lifecycleState of ['NEW_USER', 'TEST_NOT_STARTED', 'TEST_IN_PROGRESS', 'TEST_DONE', 'OFFER_SHOWN', 'FOCUS_PAID', 'ZOOM_MEMBER', 'POST_ZOOM_1', 'UPSELL', 'EXPIRED'] as const) {
+      const screen = await buildHomeScreen(makeSnapshot({ lifecycleState, firstName: 'Надія' }), fakeCtx)
+      expect(screen.text.startsWith('<b>STARWAY — ТВІЙ РОБОЧИЙ ПРОСТІР</b>')).toBe(true)
+      expect(screen.text.match(/Надія/g)?.length ?? 0).toBeLessThanOrEqual(1)
+    }
   })
-
+  it('does not present a self-loop as a journey action when the Mini App URL is unavailable', async () => {
+    vi.stubEnv('TELEGRAM_WEBAPP_BASE_URL', 'ftp://example.invalid')
+    mockLoadAbTestProgress.mockResolvedValue({ status: 'completed', result_key: 'state' })
+    const screen = await buildHomeScreen(makeSnapshot({ lifecycleState: 'TEST_DONE' }), fakeCtx)
+    expect(JSON.stringify(screen.reply_markup)).not.toContain('return_main_menu')
+    expect(JSON.stringify(screen.reply_markup)).not.toContain('МІЙ ШЛЯХ')
+  })
+  it.each(['TEST_DONE', 'OFFER_SHOWN', 'FOCUS_PAID', 'ZOOM_MEMBER', 'POST_ZOOM_1', 'UPSELL', 'EXPIRED'] as const)(
+    'keeps the saved result and actual access status for %s', async (lifecycleState) => {
+      mockLoadAbTestProgress.mockResolvedValue({ status: 'completed', result_key: 'goal' })
+      const screen = await buildHomeScreen(makeSnapshot({ lifecycleState, testResultType: 'goal' }), fakeCtx)
+      expect(screen.text).toContain('<b>ЦІЛЬ</b>')
+      expect(screen.text).toContain('Зараз активного доступу до Zoom-практик немає.')
+    },
+  )
+  it.each(['PREMIUM', 'FREE_WEEK1'] as const)('offers the available Zoom calendar as the primary action for %s', async (state) => {
+    mockLoadAbTestProgress.mockResolvedValue({ status: 'completed', result_key: 'goal' })
+    mockGetUserAccessState.mockResolvedValue({ state, isActive: true, hasFocus: false, expiresAt: null })
+    const screen = await buildHomeScreen(makeSnapshot({ lifecycleState: 'FOCUS_PAID', testResultType: 'goal' }), fakeCtx)
+    expect(screen.reply_markup.inline_keyboard[0][0]).toMatchObject({ web_app: { url: expect.stringContaining('/miniapp/zoom-calendar') } })
+  })
+  it.each(['NO_ACCESS', 'FOCUS_ACTIVE'] as const)('renders a personalized result with one name for %s', async (state) => {
+    mockLoadAbTestProgress.mockResolvedValue({ status: 'completed', result_key: 'goal' })
+    mockGetUserAccessState.mockResolvedValue({ state, isActive: state === 'FOCUS_ACTIVE', hasFocus: state === 'FOCUS_ACTIVE', expiresAt: null })
+    const screen = await buildHomeScreen(makeSnapshot({ lifecycleState: 'FOCUS_PAID', firstName: 'Надія', testResultType: 'goal' }), fakeCtx)
+    expect(screen.text).toContain('<b>ЦІЛЬ</b>')
+    expect(screen.text.match(/Надія/g)).toHaveLength(1)
+  })
   it('does not add entry cards that could bypass a new user onboarding state', () => {
     expect(buildVerifiedStartEntryMessages(makeSnapshot({ lifecycleState: 'NEW_USER' }))).toEqual([])
   })
@@ -227,8 +237,8 @@ describe('buildHomeScreen — /start funnel regression', () => {
     expect(screen.text).not.toContain('Після активації ФОКУСУ відкриються практики та запис через календар Zoom.')
     expect(screen.text).not.toContain('Найближча групова Zoom-практика')
     expect(screen.reply_markup.inline_keyboard).toEqual([
-      [{ text: 'МІЙ ШЛЯХ', web_app: { url: 'http://localhost:5173/miniapp/profile?panel=journey&v=dev' } }],
       [{ text: 'ОБРАТИ ФОРМАТ У ФОКУСІ', callback_data: 'open_focus_payment' }],
+      [{ text: 'МІЙ ШЛЯХ', web_app: { url: 'http://localhost:5173/miniapp/profile?panel=journey&v=dev' } }],
       [{ text: 'ПРО ПРОГРАМУ', callback_data: 'show_inside_STATE' }],
       [{ text: 'ПРОБНИЙ ZOOM — 1 ГРН', callback_data: 'trial_zoom' }],
     ])
@@ -379,6 +389,7 @@ describe('buildHomeScreen — /start funnel regression', () => {
     expect(screen.text).toContain('Найближча групова Zoom-практика — 27 серпня о 19:00 за Києвом.')
     expect(screen.text).toContain('Ти ще не записувалась на неї.')
     expect(screen.reply_markup.inline_keyboard).toEqual([
+      [{ text: 'ВІДКРИТИ РОЗКЛАД ZOOM', web_app: { url: expect.stringMatching(/\/miniapp\/zoom-calendar\?zoomRole=user$/) } }],
       [
         { text: 'ОБРАТИ ФОРМАТ У ФОКУСІ', callback_data: 'open_focus_payment' },
         { text: 'ПРО ПРОГРАМУ', callback_data: 'show_inside_STATE' },

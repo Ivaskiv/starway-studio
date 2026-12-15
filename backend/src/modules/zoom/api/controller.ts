@@ -30,6 +30,7 @@ import {
 import { ZoomSessionWithAttendance } from '../types.js';
 import { EXCHANGE_PRICE, getZoomExchangeAccessPolicy } from '../../subscriptions/payments/focus-access.js';
 import { formatKyivTimeLabel } from '../shared/zoom.time.utils.js';
+import type { Prisma } from '@starway/db/prisma-client';
 
 async function notifyCoachAboutZoomBooking(
   userId: string,
@@ -101,14 +102,14 @@ const getCurrentExpertId = async (userId: string | undefined): Promise<string> =
   return user.expertId;
 };
 
-export async function syncZoomRegistrationLifecycle(userId: string, sessionId: string): Promise<void> {
-  await prisma.user.update({
+export async function syncZoomRegistrationLifecycle(userId: string, sessionId: string, options?: { tx: Prisma.TransactionClient; attendeeId: string; state: Awaited<ReturnType<typeof resolveUserState>> | null }): Promise<void> {
+  await (options?.tx ?? prisma).user.update({
     where: { id: userId },
     data: {
       lifecycleState: 'ZOOM_MEMBER',
     },
   });
-  const state = await resolveUserState(userId).catch(() => null);
+  const state = options ? options.state : await resolveUserState(userId).catch(() => null);
   await trackEvent({
     userId,
     type: 'ZOOM_REGISTERED',
@@ -119,8 +120,9 @@ export async function syncZoomRegistrationLifecycle(userId: string, sessionId: s
       attended_live: false,
       zoom_index: 1,
     },
-  });
-  await markAbTestZoomRegistered(userId, sessionId).catch(() => undefined)
+  }, options ? { tx: options.tx, dedupeKey: `zoom-registration:${options.attendeeId}:ZOOM_REGISTERED` } : undefined);
+  if (options) await markAbTestZoomRegistered(userId, sessionId, options)
+  else await markAbTestZoomRegistered(userId, sessionId).catch(() => undefined)
 }
 
 export async function createSession(req: AuthenticatedRequest, res: Response, next: NextFunction) {
@@ -245,21 +247,94 @@ export async function register(req: AuthenticatedRequest, res: Response, next: N
       }
     }
 
-    const attendee = await registerAttendee(userId, sessionId);
     const normalizedQuestionText = String(questionText ?? '').trim()
-    if (normalizedQuestionText) {
-      await saveBookingQuestionForAttendee(userId, sessionId, normalizedQuestionText)
-    }
-    await syncZoomRegistrationLifecycle(userId, sessionId)
+    const state = await resolveUserState(userId)
+    let createdRegistrationEffects = false
+    let savedQuestion = false
+    let alreadyRegistered = false
+    const attendee = await registerAttendee(userId, sessionId, async (tx, registered, existed) => {
+      alreadyRegistered = existed
+      const dedupeKey = `zoom-registration:${registered.id}:ZOOM_REGISTERED`
+      const previousRegistration = await tx.runtimeOutbox.findUnique({ where: { dedupeKey }, select: { id: true } })
+      const previousAbRegistration = existed ? await tx.runtimeOutbox.findUnique({
+        where: { dedupeKey: `zoom-registration:${registered.id}:AB_TEST_ZOOM_REGISTERED` }, select: { id: true },
+      }) : null
+      const missingTypes = [
+        ...(!previousRegistration ? ['ZOOM_REGISTERED'] : []),
+        ...(!previousAbRegistration ? ['AB_TEST_ZOOM_REGISTERED'] : []),
+      ]
+      if (existed && missingTypes.length > 0) {
+        const historyWhere = {
+          userId,
+          type: { in: missingTypes },
+          OR: [
+            { payload: { path: ['sessionId'], equals: sessionId } },
+            { payload: { path: ['session_id'], equals: sessionId } },
+          ],
+        }
+        const [events, outbox] = await Promise.all([
+          tx.event.findMany({ where: historyWhere, select: { payload: true } }),
+          tx.runtimeOutbox.findMany({ where: historyWhere, select: { payload: true, dedupeKey: true } }),
+        ])
+        for (const record of [...events, ...outbox]) {
+          const payload = record.payload && typeof record.payload === 'object' && !Array.isArray(record.payload)
+            ? record.payload as Record<string, unknown> : {}
+          const runtime = payload.runtime && typeof payload.runtime === 'object' && !Array.isArray(payload.runtime)
+            ? payload.runtime as Record<string, unknown> : {}
+          const key = 'dedupeKey' in record ? record.dedupeKey : runtime.idempotency_key
+          const explicitId = typeof payload.attendeeId === 'string' ? payload.attendeeId : null
+          const keyedId = typeof key === 'string' ? /^zoom-registration:([^:]+):/.exec(key)?.[1] : undefined
+          const historicalAttendeeId = explicitId ?? keyedId
+          if (!historicalAttendeeId || historicalAttendeeId === registered.id) {
+            throw new Error('ZOOM_REGISTRATION_HISTORY_RECONCILIATION_REQUIRED')
+          }
+        }
+      }
+      if (normalizedQuestionText) {
+        const questions = await tx.event.findMany({
+          where: { userId, type: 'ZOOM_BOOKING_QUESTION', payload: { path: ['sessionId'], equals: sessionId } },
+          select: { payload: true }, orderBy: { createdAt: 'asc' },
+        })
+        let currentQuestion: string | null = null
+        let hasUnidentifiedQuestion = false
+        for (const question of questions) {
+          const payload = question.payload && typeof question.payload === 'object' && !Array.isArray(question.payload)
+            ? question.payload as Record<string, unknown> : {}
+          if (typeof payload.attendeeId !== 'string') {
+            hasUnidentifiedQuestion = true
+            continue
+          }
+          if (payload.attendeeId === registered.id && typeof payload.questionText === 'string') currentQuestion = payload.questionText
+        }
+        if (existed && currentQuestion === null && hasUnidentifiedQuestion) {
+          throw new Error('ZOOM_REGISTRATION_HISTORY_RECONCILIATION_REQUIRED')
+        }
+        if (currentQuestion === null) {
+          await saveBookingQuestionForAttendee(userId, sessionId, normalizedQuestionText, tx)
+          savedQuestion = true
+        } else if (currentQuestion !== normalizedQuestionText) {
+          throw new Error('ZOOM_BOOKING_QUESTION_ALREADY_EXISTS')
+        }
+      }
+      if (!previousRegistration) {
+        await syncZoomRegistrationLifecycle(userId, sessionId, { tx, attendeeId: registered.id, state })
+        createdRegistrationEffects = true
+      } else {
+        await markAbTestZoomRegistered(userId, sessionId, { tx, attendeeId: registered.id })
+      }
+    })
 
-    void notifyCoachAboutZoomBooking(userId, sessionId, 'booking')
+    if (createdRegistrationEffects) void notifyCoachAboutZoomBooking(userId, sessionId, 'booking')
 
-    if (normalizedQuestionText) {
+    if (savedQuestion) {
       void notifyCoachAboutZoomBooking(userId, sessionId, 'question')
     }
 
-    return res.status(201).json(attendee);
+    return res.status(alreadyRegistered ? 200 : 201).json(attendee);
   } catch (err) {
+    if (err instanceof Error && (err.message === 'ZOOM_REGISTRATION_HISTORY_RECONCILIATION_REQUIRED' || err.message === 'ZOOM_BOOKING_QUESTION_ALREADY_EXISTS')) {
+      return res.status(409).json({ error: err.message })
+    }
     next(err);
   }
 }

@@ -221,7 +221,7 @@ describe('zoom booking service', () => {
   it('saveBookingQuestionForAttendee stores questionText for an existing booking', async () => {
     const createdAt = new Date('2026-07-27T10:05:00.000Z')
 
-    mockZoomSessionAttendeeFindUnique.mockResolvedValue({ id: 'att-1' })
+    mockZoomSessionAttendeeFindUnique.mockResolvedValue({ id: 'att-1', createdAt: new Date('2026-07-27T10:00:00.000Z') })
     mockEventCreate.mockResolvedValue({
       id: 'event-1',
       createdAt,
@@ -246,6 +246,7 @@ describe('zoom booking service', () => {
       },
       select: {
         id: true,
+        createdAt: true,
       },
     })
     expect(mockEventCreate).toHaveBeenCalledWith({
@@ -255,6 +256,8 @@ describe('zoom booking service', () => {
         source: 'web',
         payload: {
           sessionId: 'session-1',
+          attendeeId: 'att-1',
+          registeredAt: '2026-07-27T10:00:00.000Z',
           questionText: 'Як підготуватися до практики?',
         },
       },

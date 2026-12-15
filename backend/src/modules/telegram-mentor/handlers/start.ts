@@ -247,7 +247,7 @@ export type PlainStartPreviewPayload =
       branch: 'name_prompt'
       text: string
       buttons: []
-      parseMode: null
+      parseMode: 'HTML'
     }
 
 type PlainStartPreviewButtons = Exclude<PlainStartPreviewPayload['buttons'], []>
@@ -276,11 +276,12 @@ export async function buildPlainStartPreview(userId: string): Promise<PlainStart
   }
 
   if (user.lifecycleState === 'NEW_USER' && !user.firstName) {
+    const screen = await buildHomeScreen(user, {} as StartContext)
     return {
       branch: 'name_prompt',
-      text: 'Як тебе звати?',
+      text: `${screen.text}\n\nЯк тебе звати?`,
       buttons: [],
-      parseMode: null,
+      parseMode: screen.parseMode ?? 'HTML',
     }
   }
 
@@ -814,7 +815,14 @@ export async function handleStart(ctx: StartContext) {
     })}`)
 
     if (user.lifecycleState === 'NEW_USER' && !ctx.from?.first_name && !user.firstName) {
-      await sendTelegramMessage(ctx, chatId, 'Як тебе звати?')
+      const screen = await buildHomeScreen(user, ctx, { accessState: user.accessState })
+      await clearLegacyReplyKeyboard(ctx)
+      await sendStateMenu(ctx, user.id, {
+        text: `${screen.text}\n\nЯк тебе звати?`,
+        replyMarkup: { inline_keyboard: [] },
+        parseMode: screen.parseMode,
+        lifecycleState: user.lifecycleState,
+      })
       await setPendingName(chatId)
       startMessageSent = true
       await setLifecycleState(user.id, 'TEST_NOT_STARTED')

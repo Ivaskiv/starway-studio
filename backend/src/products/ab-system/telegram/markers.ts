@@ -142,8 +142,11 @@ export async function markAbTestPaymentSuccess(
 export async function markAbTestZoomRegistered(
   userId: string,
   sessionId: string,
+  options?: { tx: Prisma.TransactionClient; attendeeId: string },
 ): Promise<void> {
-  const current = await loadAbTestProgress(userId)
+  const dedupeKey = options ? `zoom-registration:${options.attendeeId}:AB_TEST_ZOOM_REGISTERED` : null
+  if (options && dedupeKey && await options.tx.runtimeOutbox.findUnique({ where: { dedupeKey }, select: { id: true } })) return
+  const current = await loadAbTestProgress(userId, options?.tx)
   const nextStage: AbTestStageId =
     current.stage === 'S5_PAYMENT' ? 'S6_ZOOM' : current.stage
   await saveAbTestProgress(
@@ -154,6 +157,8 @@ export async function markAbTestZoomRegistered(
       stage: nextStage,
       status: 'active',
     }),
+    undefined,
+    options?.tx,
   )
   await trackAbTestEvent({
     userId,
@@ -163,7 +168,7 @@ export async function markAbTestZoomRegistered(
       session_id: sessionId,
       stage: nextStage,
     } satisfies Prisma.JsonObject,
-  })
+  }, options && dedupeKey ? { tx: options.tx, dedupeKey } : undefined)
 }
 
 export async function markAbTestZoomAttended(

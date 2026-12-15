@@ -9,7 +9,7 @@ export async function trackAbTestEvent(input: {
   state?: string | null
   payload?: Prisma.JsonObject
   source?: 'telegram' | 'web' | 'miniapp'
-}) {
+}, options?: { tx: Prisma.TransactionClient; dedupeKey: string }) {
   await trackEvent({
     userId: input.userId,
     type: input.type,
@@ -30,5 +30,5 @@ export async function trackAbTestEvent(input: {
         webhook_trust_source: 'telegram',
       },
     } satisfies Prisma.JsonObject,
-  })
+  }, options)
 }
