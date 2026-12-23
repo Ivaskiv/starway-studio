@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useGetDailyEntryByDateQuery } from '@/features/daily-cycle/services/daily.api'
 import { EVENING_QUESTIONS, STATIC_MORNING_QUESTIONS_LIST } from '@/features/daily-cycle/helpers/dailyCycleFlow.constants'
 import { getSessionAnswersFromContent } from '@/features/daily-cycle/helpers/dailyCycleFlow.utils'
@@ -29,7 +30,9 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
 }
 
 export default function MiniAppJournalSection({ showHeader = true }: { showHeader?: boolean }) {
-  const [date, setDate] = useState(() => toDateKey(new Date()))
+  const [searchParams] = useSearchParams()
+  const requestedDate = searchParams.get('date')
+  const [date, setDate] = useState(() => requestedDate && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) && toDateKey(parseDateKey(requestedDate)) === requestedDate ? requestedDate : toDateKey(new Date()))
   const start = new Date(`${date}T00:00:00`)
   const end = new Date(`${date}T23:59:59.999`)
   const { currentData: entry, isFetching: entryLoading, isError: entryError } = useGetDailyEntryByDateQuery(date)

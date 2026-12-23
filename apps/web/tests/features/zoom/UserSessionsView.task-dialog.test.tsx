@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 
+vi.mock('@/features/daily-cycle/services/daily.api', () => ({ useGetDailyHistoryQuery: () => ({ data: [] }) }))
 vi.mock('@/features/microTask/hooks/useMicroTasks', () => ({ useMicroTasks: () => ({ tasks: [{ id: 't1', title: 'Підтримка', status: 'expired', source: 'aiMentor' }] }) }))
 vi.mock('@/features/microTask/components/MicroTaskCard', () => ({ MicroTaskCard: () => <div>Картка завдання</div> }))
 vi.mock('@/features/zoom/components/calendar/Calendar', () => ({ default: ({ onOpenActivity }: { onOpenActivity: (id: string) => void }) => <button onClick={() => onOpenActivity('t1')}>Відкрити завдання</button> }))
@@ -17,6 +18,7 @@ describe('calendar task dialog', () => {
     const root = createRoot(container)
     const model = { userId: 'u', zoomAccess: { hasFocus: true }, activeTab: 'sessions', mySessionsFilter: 'upcoming', visibleCalendarSessions: [], myCalendarSessions: [], mySessionsPresentation: { counts: {} }, monthStart: new Date(), monthEnd: new Date() }
     await act(async () => root.render(<MemoryRouter><UserSessionsView model={model as never} /></MemoryRouter>))
+    expect(container.textContent).not.toContain('МІЙ ЩОДЕННИК')
     const open = Array.from(container.querySelectorAll('button')).find(button => button.textContent === 'Відкрити завдання')!
     await act(async () => open.click())
     const dialog = container.querySelector('[role="dialog"]')!

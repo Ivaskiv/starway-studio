@@ -12,6 +12,7 @@ import type { EventPayload } from './NotificationService.foundation.js'
 import { asString, STREAK_MILESTONE_REWARDS, TELEGRAM_SAFE_FRONTEND_URL, buildMiniAppStartUrl, buildTelegramSafeWebDeepLink, buildWebFlowUrl, buildMentorTelegramActions, buildWeeklySummaryPayload } from './NotificationService.foundation.js'
 import { buildTelegramCard } from './NotificationService.telegram.js'
 import { resolveTelegramWebappBaseUrl } from '../../config/webapp.js'
+import { resolveGreetingName } from '../../lib/telegram/messageFormatter.js'
 
 function followupLinkMode(value: string): 'web_app' | 'url' {
   try {
@@ -42,7 +43,7 @@ function getValidatedFirstName(firstName: string | null): string | null {
 }
 
 export async function buildNotificationMessage(event: NotificationEvent, user: DeliveryUser, payload?: EventPayload): Promise<DeliveryMessage> {
-    const firstName = user.firstName ?? 'Привіт'
+    const firstName = resolveGreetingName(user.firstName) ?? 'Привіт'
 
     switch (event) {
       case NotificationEvent.COACH_GROUP_REPORT_REMINDER:
@@ -122,10 +123,10 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
         }
 
         return {
-          title: '🌅 Твій фокус',
+          title: 'Твій фокус',
           body: `${firstName}, твій фокус уже визначений. Один короткий крок зараз збере день у систему.`,
           telegramHtml: buildTelegramCard({
-            title: '🌅 Твій фокус',
+            title: 'Твій фокус',
             intro: `${firstName}, один короткий крок зараз збере день у систему.`,
             facts: [
               'Почни там, де тобі зараз зручніше',
@@ -163,10 +164,10 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
         }
 
         return {
-          title: '🌙 Що було найцінніше сьогодні?',
+          title: 'Що було найцінніше сьогодні?',
           body: `${firstName}, один короткий підсумок зараз закриє день у систему і підтримає ритм.`,
           telegramHtml: buildTelegramCard({
-            title: '🌙 Що було найцінніше сьогодні?',
+            title: 'Що було найцінніше сьогодні?',
             intro: `${firstName}, один короткий підсумок зараз закриє день у систему і підтримає ритм.`,
             facts: [
               'Підсумок дня закриває цикл',
@@ -191,7 +192,7 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
           title: content.title,
           body: content.body,
           telegramHtml: buildTelegramCard({
-            title: '⚡ Стрік під загрозою',
+            title: 'Стрік під загрозою',
             intro: `${firstName}, сьогодні ще можна втримати серію.`,
             facts: [
               `Поточний стрік: ${current} днів`,
@@ -199,7 +200,7 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
             ],
             note: 'Не треба робити все. Треба зробити один крок сьогодні.',
           }),
-          ctaText: '🔥 Зберегти стрік',
+          ctaText: 'Зберегти стрік',
           ctaUrl: buildMiniAppStartUrl('tracker'),
         }
       }
@@ -217,9 +218,9 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
           ? ` Нагорода: +${reward.neuroGems} NEUROGEMS${reward.bitMind ? ` · +${reward.bitMind} BITMIND` : ''}.`
           : ''
         return {
-          title: `🔥 Стрік ${current} днів`,
+          title: `Стрік ${current} днів`,
           body: `${firstName}, ${streakMessages[current] ?? 'Ти зафіксувала важливу серію днів.'}${rewardLine}`,
-          ctaText: current >= 30 ? '🏅 Відкрити нагороду' : '📊 Мій прогрес',
+          ctaText: current >= 30 ? 'Відкрити нагороду' : 'Мій прогрес',
           ctaUrl: buildMiniAppStartUrl(current >= 30 ? 'level_up' : 'tracker'),
         }
       }
@@ -231,7 +232,7 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
         return {
           title: content.title,
           body: content.body,
-          ctaText: '💎 Відкрити трекер',
+          ctaText: 'Відкрити трекер',
           ctaUrl: buildMiniAppStartUrl('tracker'),
         }
       }
@@ -250,19 +251,19 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
           Oracle: 300,
         }
         return {
-          title: '🌟 Новий рівень',
+          title: 'Новий рівень',
           body: nextLevel
             ? `${firstName} → ${nextLevel.title}. +${rewardMap[nextLevel.title] ?? 0} NEUROGEMS нараховано. Нові можливості вже відкриті.`
             : `Рівень ${Number(payload?.level ?? 1)} відкрито. Твій прогрес зафіксований, відкрий кабінет і подивись що вже відкрито.`,
-          ctaText: '🌟 Відкрити нові можливості',
+          ctaText: 'Відкрити нові можливості',
           ctaUrl: buildMiniAppStartUrl('level_up'),
         }
       }
       case NotificationEvent.NEAR_LEVEL_UP:
         return {
-          title: '⚡ Майже новий рівень',
+          title: 'Майже новий рівень',
           body: `${firstName}, до рівня ${String(payload?.nextLevel ?? '')} залишилось лише ${Number(payload?.xpLeft ?? 0)} XP. Одна дія — і ти там.`,
-          ctaText: '🎯 Відкрити практику',
+          ctaText: 'Відкрити практику',
           ctaUrl: buildMiniAppStartUrl('tracker'),
         }
       case NotificationEvent.WEEKLY_SUMMARY: {
@@ -285,7 +286,7 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
           title: content.title,
           body: content.body,
           telegramHtml: buildTelegramCard({
-            title: '📚 Тижневий підсумок',
+            title: 'Тижневий підсумок',
             intro: `${firstName}, твій тижневий зріз уже сформований.`,
             facts: [
               `Стрік: ${summary.streak}`,
@@ -330,10 +331,10 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
         }
 
         return {
-          title: '✦ Повернись в ABsystem',
+          title: 'Повернись в ABsystem',
           body: 'Ти давно не поверталась до ABsystem. Обери, де зручно продовжити далі: у мініапі, на сайті або прямо тут у Telegram.',
           telegramHtml: buildTelegramCard({
-            title: '✦ Повернись в ABsystem',
+            title: 'Повернись в ABsystem',
             intro: `${firstName}, твій ритм зараз стоїть без руху.`,
             facts: [
               'Продовжити можна в мініапі',
@@ -416,17 +417,20 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
           renewalUrl,
           paymentUrl: renewalUrl,
         })
+        const isOneDay = Number(payload?.daysLeft ?? payload?.days_left) === 1
+        const title = 'Підписка'
+        const body = isOneDay ? 'До завершення підписки залишився один день.' : content.body
         return {
-          title: content.title,
-          body: content.body,
+          title,
+          body,
           telegramHtml: buildTelegramCard({
-            title: content.title,
-            intro: content.body,
+            title,
+            intro: body,
           }),
-          ctaText: content.ctaText,
+          ctaText: content.ctaUrl ? content.ctaText : 'Відкрити підписку',
           ctaActions: content.ctaUrl
             ? [{ text: content.ctaText ?? 'Відкрити', url: content.ctaUrl, mode: 'url' }]
-            : undefined,
+            : [{ text: 'Відкрити підписку', url: buildMiniAppStartUrl('subscription'), mode: 'web_app' }],
         }
       }
       case NotificationEvent.SUBSCRIPTION_EXPIRED:
@@ -536,7 +540,7 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
           title: content.title,
           body: content.body,
           telegramHtml: buildTelegramCard({
-            title: '📊 Твій рух за 7 днів',
+            title: 'Твій рух за 7 днів',
             intro: `${firstName}, після завершення trial у тебе вже є готовий зріз за 7 днів.`,
             facts: [
               `Стрік: ${summary.streak}`,
@@ -637,16 +641,16 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
       }
       case NotificationEvent.FOCUS_TO_AI_FIRST_LEAD:
       {
-        const name = getValidatedFirstName(user.firstName)
+        const name = getValidatedFirstName(resolveGreetingName(user.firstName))
         const body = name
-          ? `${name}, між практиками є простір для щоденного руху. ABSystem AI допомагає тримати фокус на цілі, рішенні та наступній дії.`
-          : 'Між практиками є простір для щоденного руху. ABSystem AI допомагає тримати фокус на цілі, рішенні та наступній дії.'
+          ? `${name}, між практиками є простір для щоденного руху. ABSystem допомагає тримати фокус на цілі, рішенні та наступній дії.`
+          : 'Між практиками є простір для щоденного руху. ABSystem допомагає тримати фокус на цілі, рішенні та наступній дії.'
 
         return {
-          title: 'ABSystem AI',
+          title: 'ABSystem',
           body,
-          telegramHtml: buildTelegramCard({ title: 'ABSystem AI', intro: body }),
-          ctaText: 'ПРО ABSYSTEM AI',
+          telegramHtml: buildTelegramCard({ title: 'ABSystem', intro: body }),
+          ctaText: 'ПРО ABSYSTEM',
           ctaUrl: buildMiniAppStartUrl('subscription'),
         }
       }

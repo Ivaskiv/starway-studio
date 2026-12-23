@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({ view: {} as any, sessionStatus: 'authenticated', mentorLocked: true, role: 'USER', paid: true, cycleDays: 1, yesterday: null as any, entry: { id: 'entry-1', content: { evening: { energy_in: 'a', energy_out: 'b', program: 'c', power_source: 'd' }, eveningMeta: { lastQuestionIndex: 4 } } } as any, submit: vi.fn(), save: vi.fn(), refetch: vi.fn() }))
@@ -41,12 +41,26 @@ const tasks: any[] = []
 vi.mock('@/features/microTask/hooks/useMicroTasks', () => ({ useMicroTasks: () => ({ tasks: [...tasks], refresh: vi.fn(), createManualTask: vi.fn() }) }))
 vi.mock('@/features/daily-cycle/hooks/useDailyCycle', () => ({ useDailyCycle: () => ({ activeStep: { step: 'morning', resumeFrom: 0 }, hasUnfinishedYesterday: Boolean(state.yesterday), yesterdayEntry: state.yesterday }) }))
 vi.mock('@/features/daily-cycle/services/daily.api', () => ({
+  useRetryDayAnalysisMutation: () => [vi.fn(), {}],
   useGetTodayEntryQuery: () => ({ data: state.entry, refetch: state.refetch }), useGetDailyEntryByDateQuery: () => ({ refetch: vi.fn() }),
   useGetDailyHistoryQuery: () => ({ data: state.yesterday ? [state.yesterday] : undefined, refetch: vi.fn() }), useSaveMorningAnswerMutation: () => [vi.fn()], useSaveSessionAnswerMutation: () => [state.save], useSubmitDailyCycleMutation: () => [state.submit],
 }))
 
 
 describe('existing evening questionnaire', () => {
+  it.each(['morning', 'evening'] as const)('uses the existing close callback from the first %s question', async session => {
+    ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    localStorage.clear()
+    state.entry = { id: 'entry-1', content: {} }
+    const { DailyCycleFlow } = await import('@/features/daily-cycle/pages/DailyCyclePage')
+    const container = document.createElement('div'); const root = createRoot(container); const close = vi.fn()
+    try {
+      await act(async () => root.render(<MemoryRouter><DailyCycleFlow embedded initialSession={session} onClose={close} /></MemoryRouter>))
+      const back = [...container.querySelectorAll('button')].find(button => button.textContent?.trim() === 'НАЗАД')!
+      await act(async () => back.click())
+      expect(close).toHaveBeenCalledOnce()
+    } finally { await act(async () => root.unmount()) }
+  })
   it('restores server-completed evening and ignores a stale unfinished refetch', async () => {
     ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
     localStorage.clear()
@@ -57,12 +71,43 @@ describe('existing evening questionnaire', () => {
     const container = document.createElement('div'); const root = createRoot(container)
     const render = () => root.render(<MemoryRouter><DailyCycleFlow embedded initialSession="evening" /></MemoryRouter>)
     await act(async () => render())
-    expect(container.textContent).toContain('Вечірню сесію збережено')
+    expect(container.textContent).toContain('День завершено')
     state.entry = { id: 'entry-1', status: 'IN_PROGRESS', content: { evening: { energy_in: 'a' } } }
     await act(async () => render())
-    expect(container.textContent).toContain('Вечірню сесію збережено')
+    expect(container.textContent).toContain('День завершено')
     expect(state.submit).not.toHaveBeenCalled()
     await act(async () => root.unmount())
+  })
+  it.each(['COMPLETED', 'COMPLETED_LATE'])('links to goals without resubmitting an embedded %s day', async status => {
+    ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    state.entry = { id: 'entry-1', status, content: { evening: { energy_in: 'a', energy_out: 'b', program: 'c', power_source: 'd', win: 'e' } } }
+    state.submit.mockReset()
+    const { DailyCycleFlow } = await import('@/features/daily-cycle/pages/DailyCyclePage')
+    const container = document.createElement('div'); const root = createRoot(container)
+    function LocationTrace() { const location = useLocation(); return <span data-testid="location">{location.pathname + location.search}</span> }
+    try {
+      await act(async () => root.render(<MemoryRouter initialEntries={['/miniapp/daily-cycle']}><LocationTrace /><DailyCycleFlow embedded initialSession="evening" /></MemoryRouter>))
+      const goals = [...container.querySelectorAll('button')].find(button => button.textContent?.includes('ДО МОЇХ ЦІЛЕЙ'))
+      expect(goals).toBeDefined()
+      await act(async () => goals!.click())
+      expect(container.querySelector('[data-testid="location"]')?.textContent).toBe('/miniapp/tracker')
+      expect(state.submit).not.toHaveBeenCalled()
+    } finally { await act(async () => root.unmount()) }
+  })
+  it('navigates to web goals only from the completed CTA', async () => {
+    ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    state.entry = { id: 'entry-1', status: 'COMPLETED', content: { evening: { win: 'a' } } }
+    state.submit.mockReset()
+    const { DailyCycleFlow } = await import('@/features/daily-cycle/pages/DailyCyclePage')
+    const container = document.createElement('div'); const root = createRoot(container)
+    function LocationTrace() { const location = useLocation(); return <span data-testid="location">{location.pathname}</span> }
+    try {
+      await act(async () => root.render(<MemoryRouter initialEntries={['/app/dashboard/cycle']}><LocationTrace /><DailyCycleFlow embedded initialSession="evening" /></MemoryRouter>))
+      expect(container.textContent).toContain('День завершено')
+      await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent?.includes('ДО МОЇХ ЦІЛЕЙ'))!.click())
+      expect(container.querySelector('[data-testid="location"]')?.textContent).toBe('/app/dashboard/goals')
+      expect(state.submit).not.toHaveBeenCalled()
+    } finally { await act(async () => root.unmount()) }
   })
   it('keeps the summary and all answers when the post-save refresh fails and returns stale data on reload', async () => {
     ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -77,13 +122,13 @@ describe('existing evening questionnaire', () => {
     await act(async () => render())
     const input = container.querySelector('textarea')!
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, 'fifth'); input.dispatchEvent(new Event('input', { bubbles: true })) })
-    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent?.includes('Завершити вечірню сесію'))!.click())
-    expect(container.textContent).toContain('Підсумок дня готовий')
+    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent?.includes('ЗБЕРЕГТИ'))!.click())
+    expect(container.textContent).toContain('Аналіз дня')
     expect(state.submit).toHaveBeenCalledTimes(1)
     expect(state.submit.mock.calls[0][0].answers).toEqual({ energy_in: 'a', energy_out: 'b', program: 'c', power_source: 'd', win: 'fifth' })
     state.entry = { ...state.entry, content: { ...state.entry.content, evening: { ...state.entry.content.evening } } }
     await act(async () => render())
-    expect(container.textContent).toContain('Підсумок дня готовий')
+    expect(container.textContent).toContain('Аналіз дня')
     await act(async () => root.unmount())
     root = createRoot(container)
     await act(async () => render())
@@ -105,20 +150,23 @@ describe('existing evening questionnaire', () => {
     await act(async () => root.render(<MemoryRouter><DailyCycleFlow embedded initialSession="evening" /></MemoryRouter>))
     const input = container.querySelector('textarea')!
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, 'fifth'); input.dispatchEvent(new Event('input', { bubbles: true })) })
-    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent?.includes('Завершити вечірню сесію'))!.click())
+    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent?.includes('ЗБЕРЕГТИ'))!.click())
     expect(container.textContent).toContain('Не вдалося зберегти відповіді. Спробуйте ще раз.')
     expect(container.querySelector('textarea')?.value).toBe('fifth')
     await act(async () => root.unmount())
     localStorage.clear()
     state.submit.mockReset()
   })
-  it('keeps analysis through refetch and finalizes only once', async () => {
+  it.each(['COMPLETED', 'COMPLETED_LATE'])('shows %s confirmation after one finalization', async status => {
     ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
     state.sessionStatus = 'authenticated'; state.paid = true; state.cycleDays = 1
+    localStorage.clear()
+    state.entry = { id: 'entry-1', content: { evening: { energy_in: 'a', energy_out: 'b', program: 'c', power_source: 'd' }, eveningMeta: { lastQuestionIndex: 4 } } }
+    state.submit.mockReset()
     state.save.mockReturnValue({ unwrap: () => Promise.resolve({}) })
     let finish!: () => void
     const finalization = new Promise<void>(resolve => { finish = resolve })
-    state.submit.mockImplementation((payload: { finalize?: boolean }) => ({ unwrap: () => payload.finalize ? finalization.then(() => ({ id: 'entry-1', status: 'COMPLETED' })) : Promise.resolve({ id: 'entry-1' }) }))
+    state.submit.mockImplementation((payload: { finalize?: boolean }) => ({ unwrap: () => payload.finalize ? finalization.then(() => ({ id: 'entry-1', status })) : Promise.resolve({ id: 'entry-1' }) }))
     const { DailyCycleFlow } = await import('@/features/daily-cycle/pages/DailyCyclePage')
     const container = document.createElement('div'); const root = createRoot(container); const complete = vi.fn()
     const render = () => root.render(<MemoryRouter><DailyCycleFlow embedded initialSession="evening" onComplete={complete} /></MemoryRouter>)
@@ -126,25 +174,27 @@ describe('existing evening questionnaire', () => {
     expect(container.textContent).toContain('Яка моя головна перемога')
     const input = container.querySelector('textarea')!
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, 'моя перемога\nдругий рядок'); input.dispatchEvent(new Event('input', { bubbles: true })) })
-    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent?.includes('Попереднє'))!.click())
-    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent?.includes('Далі'))!.click())
+    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent?.includes('НАЗАД'))!.click())
+    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent?.includes('ДАЛІ'))!.click())
     expect(container.querySelector('textarea')!.value).toBe('моя перемога\nдругий рядок')
     await act(async () => {
-      const submit = [...container.querySelectorAll('button')].find(button => button.textContent?.includes('Завершити вечірню сесію'))!
+      const submit = [...container.querySelectorAll('button')].find(button => button.textContent?.includes('ЗБЕРЕГТИ'))!
       submit.click(); submit.click()
     })
     expect(state.submit.mock.calls.filter(([payload]: any[]) => !payload.finalize)).toHaveLength(1)
-    expect(container.textContent).toContain('Підсумок дня готовий')
+    expect(container.textContent).toContain('Аналіз дня')
     state.entry = { ...state.entry, content: { ...state.entry.content, evening: { ...state.entry.content.evening, win: 'моя перемога\nдругий рядок' } } }
     await act(async () => render())
-    expect(container.textContent).toContain('Підсумок дня готовий')
-    const confirm = [...container.querySelectorAll('button')].find(button => button.textContent?.includes('ГОТОВО'))!
+    expect(container.textContent).toContain('Аналіз дня')
+    const confirm = [...container.querySelectorAll('button')].find(button => button.textContent?.includes('ЗАВЕРШИТИ ДЕНЬ'))!
     await act(async () => { confirm.click(); confirm.click() })
     expect(state.submit.mock.calls.filter(([payload]: any[]) => payload.finalize)).toHaveLength(1)
     await act(async () => { finish(); await finalization })
-    expect(complete).toHaveBeenCalledTimes(1)
-    expect(container.textContent).toContain('Вечірню сесію збережено')
-    expect(container.textContent).not.toContain('ГОТОВО')
+    expect(complete).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('День завершено')
+    expect(container.textContent).not.toContain('ЗАВЕРШИТИ ДЕНЬ')
+    expect(container.textContent).toContain('ДО МОЇХ ЦІЛЕЙ')
+    expect(state.submit.mock.calls.filter(([payload]: any[]) => payload.finalize)).toHaveLength(1)
     await act(async () => root.unmount())
   })
   it('restores the pending analysis after the saved entry is reloaded', async () => {
@@ -153,7 +203,7 @@ describe('existing evening questionnaire', () => {
     const { DailyCycleFlow } = await import('@/features/daily-cycle/pages/DailyCyclePage')
     const container = document.createElement('div'); const root = createRoot(container)
     await act(async () => root.render(<MemoryRouter><DailyCycleFlow embedded initialSession="evening" /></MemoryRouter>))
-    expect(container.textContent).toContain('Підсумок дня готовий')
+    expect(container.textContent).toContain('Аналіз дня')
     await act(async () => root.unmount())
   })
 })
@@ -227,4 +277,27 @@ it('does not apply the local day limit to a server administrator', async () => {
     await act(async () => root.unmount())
     store.dispatch(api.util.resetApiState())
   }
+})
+
+it('restores persisted completed-day details after remount without another submission', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  localStorage.clear()
+  const now = new Date()
+  const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  state.entry = { id: 'entry-1', status: 'COMPLETED', aiAnalysis: { main_insight: 'Збережений висновок', tomorrow: ['Збережений орієнтир'] }, content: { morningMeta: { completedAt: now.toISOString() }, evening: { win: 'Збережена перемога' } } }
+  tasks.push({ id: 'today', userId: 'telegram-user', generatedFromEntryId: 'entry-1', status: 'COMPLETED' }, { id: 'other', userId: 'telegram-user', activityDate: '2000-01-01', status: 'COMPLETED' }, { id: 'foreign', userId: 'other', activityDate: day, status: 'COMPLETED' })
+  state.submit.mockReset()
+  const { DailyCycleFlow } = await import('@/features/daily-cycle/pages/DailyCyclePage')
+  const container = document.createElement('div'); let root = createRoot(container)
+  const render = () => root.render(<MemoryRouter><DailyCycleFlow embedded initialSession="evening" /></MemoryRouter>)
+  try {
+    await act(async () => render())
+    for (const text of ['Збережена перемога', 'Збережений висновок', 'Збережений орієнтир', '1 з 1 виконано']) expect(container.textContent).toContain(text)
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await act(async () => render())
+    expect(container.textContent).toContain('Збережена перемога')
+    expect(container.textContent).toContain('1 з 1 виконано')
+    expect(state.submit).not.toHaveBeenCalled()
+  } finally { await act(async () => root.unmount()); tasks.length = 0 }
 })

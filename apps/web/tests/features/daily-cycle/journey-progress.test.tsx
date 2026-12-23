@@ -32,6 +32,7 @@ vi.mock('@/features/auth/services/auth.api', () => ({
 }))
 vi.mock('@/features/auth/services/deeplinks.api', () => ({ useGenerateDeepLinkMutation: () => [vi.fn(), {}] }))
 vi.mock('@/features/daily-cycle/services/daily.api', () => ({
+  useRetryDayAnalysisMutation: () => [vi.fn(), {}],
   useGetTodayEntryQuery: () => ({ data: api.entry }),
   useGetDailyHistoryQuery: () => ({}),
   useSkipPreviousDayMutation: () => [vi.fn(), {}],

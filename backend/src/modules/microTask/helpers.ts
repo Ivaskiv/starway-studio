@@ -1,5 +1,6 @@
 import { Prisma } from '@starway/db/prisma-client'
 import { prisma } from '../../db/client.js'
+import { getJournalDayAnchor } from '../daily-cycle/helpers.js'
 
 export type TaskPriority = 'high' | 'medium' | 'low'
 
@@ -175,10 +176,18 @@ export function withProgressPercent(aiContext: string | null | undefined, progre
 }
 
 export function buildDueDate(daysToComplete: number) {
-  const dueDate = new Date()
-  dueDate.setDate(dueDate.getDate() + Math.max(0, daysToComplete - 1))
-  dueDate.setHours(23, 59, 0, 0)
-  return dueDate
+  const day = getJournalDayAnchor(new Date())
+  const midnight = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() + daysToComplete)
+  const format = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Kyiv', timeZoneName: 'shortOffset' })
+  let candidate = midnight
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const offset = format.formatToParts(new Date(candidate)).find(part => part.type === 'timeZoneName')?.value
+    const match = /^GMT([+-])(\d{1,2})(?::(\d{2}))?$/.exec(offset ?? '')
+    if (!match) throw new Error('invalid_journal_timezone_offset')
+    const minutes = (Number(match[2]) * 60 + Number(match[3] ?? 0)) * (match[1] === '+' ? 1 : -1)
+    candidate = midnight - minutes * 60_000
+  }
+  return new Date(candidate - 1)
 }
 
 export function isManualMicroTaskStatus(status: string) {

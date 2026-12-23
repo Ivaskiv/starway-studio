@@ -15,6 +15,14 @@ vi.mock('@/features/zoom/routes/MiniAppCalendarRoute', () => ({ default: () => n
 vi.mock('@/features/zoom/services/zoom.api', () => ({ useGetUpcomingSessionQuery: () => ({}) }))
 vi.mock('@/features/auth/components/ProtectedRoute', () => ({ default: ({ children }: { children: React.ReactNode }) => children }))
 vi.mock('@/features/vision/hooks/useVisionPage', () => ({ useVisionPage: () => state.view }))
+vi.mock('@/features/daily-cycle/components/DailyCycleCompletionState', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/features/daily-cycle/components/DailyCycleCompletionState')>()
+  const { Provider } = await vi.importActual<typeof import('react-redux')>('react-redux')
+  const { configureStore } = await import('@reduxjs/toolkit')
+  const { api } = await import('@/services/api')
+  const store = configureStore({ reducer: { [api.reducerPath]: api.reducer }, middleware: getDefault => getDefault().concat(api.middleware) })
+  return { ...actual, DailyCycleCompletionState: (props: React.ComponentProps<typeof actual.DailyCycleCompletionState>) => <Provider store={store}><actual.DailyCycleCompletionState {...props} /></Provider> }
+})
 vi.mock('@/features/auth/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'telegram-user' } }) }))
 vi.mock('@/features/app/useAppFlowStore', () => ({ useAppFlowStore: () => vi.fn() }))
 vi.mock('@/features/analytics/services/events.api', () => ({ useTrackFrontendEventMutation: () => [vi.fn()] }))
@@ -49,6 +57,8 @@ vi.mock('@/features/daily-cycle/hooks/useDailyCycle', async (importOriginal) => 
   useDailyCycle: () => ({ activeStep: { step: 'morning', resumeFrom: 0 }, hasUnfinishedYesterday: Boolean(state.yesterday), yesterdayEntry: state.yesterday }),
 }))
 vi.mock('@/features/daily-cycle/services/daily.api', () => ({
+  useRetryDayAnalysisMutation: () => [vi.fn(), {}],
+  useRetryMorningMicrotasksMutation: () => [vi.fn(), {}],
   useGetTodayEntryQuery: (_: unknown, options: { skip: boolean }) => ({ data: options.skip ? undefined : state.entry, isLoading: state.entryPending, isFetching: state.entryPending, isUninitialized: false, isSuccess: !state.entryPending, isError: false, refetch: () => { if (options.skip) throw new Error('Cannot refetch a query that has not been started yet.'); return state.todayRefetch() } }), useGetDailyEntryByDateQuery: (date: string, options: { skip: boolean }) => { if (!options.skip) state.dates.push(date); return { currentData: options.skip ? undefined : state.requested, isSuccess: !state.requestedPending, refetch: state.requestedRefetch } },
   useGetDailyHistoryQuery: () => ({ data: state.yesterday ? [state.yesterday] : undefined, refetch: state.historyRefetch }), useSaveMorningAnswerMutation: () => [vi.fn()], useSaveSessionAnswerMutation: () => [state.save], useSubmitDailyCycleMutation: () => [state.submit, {}], useSkipPreviousDayMutation: () => [vi.fn(), {}],
 }))
@@ -80,6 +90,63 @@ describe('morning recovery query lifecycle', () => {
     await act(async () => render())
     return { container, root, render }
   }
+  it('returns from a completed morning through the existing close callback without submitting again', async () => {
+    state.yesterday = null
+    state.submit.mockClear()
+    const onClose = vi.fn()
+    const { DailyCycleFlow } = await import('@/features/daily-cycle/pages/DailyCyclePage')
+    const container = document.createElement('div')
+    const root = createRoot(container)
+    try {
+      await act(async () => root.render(<MemoryRouter><DailyCycleFlow embedded initialSession="morning" onClose={onClose} /></MemoryRouter>))
+      const back = [...container.querySelectorAll('button')].find(button => button.textContent === 'Зроблю пізніше')
+      expect(back).toBeDefined()
+      await act(async () => back!.click())
+      expect(onClose).toHaveBeenCalledOnce()
+      expect(state.submit).not.toHaveBeenCalled()
+      expect(state.entry.content.morning.identity).toBe('a')
+    } finally {
+      await act(async () => root.unmount())
+    }
+  })
+  it('reopens a completed morning with two active tasks from an earlier entry without submitting', async () => {
+    state.yesterday = null
+    state.submit.mockClear()
+    tasks.push(...['Попереднє завдання А', 'Попереднє завдання Б'].map((title, i) => ({ id: `earlier-${i}`, title, userId: 'telegram-user', generatedFromEntryId: 'earlier-entry', status: 'PENDING', source: 'aiMentor', dueAt: '2026-11-24T12:00:00Z' })))
+    tasks.push(...Array.from({ length: 4 }, (_, i) => ({ id: `manual-${i}`, title: `Власна дія ${i}`, generatedFromEntryId: 'today-entry', status: 'PENDING', source: 'manual', taskKind: 'manual' })))
+    const onOpenMicroTasks = vi.fn()
+    const { DailyCycleFlow } = await import('@/features/daily-cycle/pages/DailyCyclePage')
+    const container = document.createElement('div'); const root = createRoot(container)
+    const render = () => root.render(<MemoryRouter><DailyCycleFlow embedded initialSession="morning" onOpenMicroTasks={onOpenMicroTasks} /></MemoryRouter>)
+    await act(async () => render())
+    try {
+      expect(container.textContent).toContain('У тебе вже є активні завдання. Продовж їх виконання')
+      expect(container.textContent).toContain('Попереднє завдання А')
+      expect(container.textContent).toContain('Попереднє завдання Б')
+      expect(container.textContent).not.toContain('Готуємо твої мікрозавдання')
+      await act(async () => { vi.advanceTimersByTime(28000) })
+      expect(state.taskRefetch).not.toHaveBeenCalled()
+      expect(container.textContent).not.toContain('ПОВТОРИТИ СТВОРЕННЯ')
+      await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === 'ПЕРЕЙТИ ДО ЗАВДАНЬ')!.click())
+      expect(onOpenMicroTasks).toHaveBeenCalledWith('2026-11-23')
+      await act(async () => render())
+      expect(state.submit).not.toHaveBeenCalled()
+      expect(container.textContent?.match(/Попереднє завдання А/g)).toHaveLength(1)
+    } finally { await act(async () => root.unmount()); tasks.length = 0 }
+  })
+  it('opens the tasks route from the morning completion button', async () => {
+    state.yesterday = null
+    tasks.push(...['a', 'b'].map(id => ({ id, title: id, generatedFromEntryId: 'earlier-entry', status: 'PENDING', source: 'aiMentor' })))
+    const { DailyCycleFlow } = await import('@/features/daily-cycle/pages/DailyCyclePage')
+    const paths: string[] = []
+    function Trace() { const location = useLocation(); useEffect(() => { paths.push(location.pathname + location.search) }, [location]); return null }
+    const container = document.createElement('div'); const root = createRoot(container)
+    try {
+      await act(async () => root.render(<MemoryRouter initialEntries={['/miniapp/daily-cycle']}><Trace /><DailyCycleFlow embedded initialSession="morning" /></MemoryRouter>))
+      await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === 'ПЕРЕЙТИ ДО ЗАВДАНЬ')!.click())
+      expect(paths.at(-1)).toBe('/app/dashboard/tasks?date=2026-11-23')
+    } finally { await act(async () => root.unmount()); tasks.length = 0 }
+  })
   it('restores server answers and the unsent final answer after a pending reload', async () => {
     const saved = { identity: 'one', qualities: 'two', goals: 'three', focus: 'four', state: 'five' }
     localStorage.setItem('starway_daily_cycle_draft:telegram-user:morning:2026-11-23', JSON.stringify({ answers: { worthy: 'unsent' }, step: 5 }))
@@ -176,6 +243,17 @@ describe('morning recovery query lifecycle', () => {
     expect(state.taskRefetch).toHaveBeenCalled()
     await act(async () => root.unmount())
   })
+  it('offers a choice when only manual actions exist', async () => {
+    state.yesterday = null
+    tasks.push(...Array.from({ length: 4 }, (_, i) => ({ id: `own-${i}`, title: `Власна дія ${i}`, generatedFromEntryId: 'today-entry', status: 'PENDING', source: 'manual', taskKind: 'manual' })))
+    const { container, root } = await mount(false)
+    try {
+      expect(container.textContent).toContain('Запропонувати дії')
+      expect(container.textContent).not.toContain('У тебе вже є активні завдання')
+      await act(async () => { await vi.advanceTimersByTimeAsync(4000) })
+      expect(state.taskRefetch).toHaveBeenCalled()
+    } finally { await act(async () => root.unmount()); tasks.length = 0 }
+  })
   it('keeps today and its draft when unfinished yesterday arrives after an answer', async () => {
     localStorage.clear()
     state.dates = []
@@ -186,7 +264,7 @@ describe('morning recovery query lifecycle', () => {
     const { container, root, render } = await mount(false)
     const input = container.querySelector('textarea')!
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, 'Моя відповідь'); input.dispatchEvent(new Event('input', { bubbles: true })) })
-    await act(async () => [...container.querySelectorAll('button')].find(x => x.textContent?.includes('Далі'))!.click())
+    await act(async () => [...container.querySelectorAll('button')].find(x => x.textContent?.includes('ДАЛІ'))!.click())
     expect(state.save).toHaveBeenCalledTimes(1)
     expect(state.save).toHaveBeenCalledWith(expect.objectContaining({ date: '2026-11-23T12:00:00.000Z', answer: 'Моя відповідь' }))
     state.yesterday = { id: 'yesterday-entry', date: `${yesterday}T12:00:00.000Z`, content: { morning: { identity: 'вчора' } } }
@@ -195,7 +273,7 @@ describe('morning recovery query lifecycle', () => {
     expect(state.save).toHaveBeenCalledTimes(1)
     expect(state.submit).not.toHaveBeenCalled()
     expect(state.manual).not.toHaveBeenCalled()
-    await act(async () => [...container.querySelectorAll('button')].find(x => x.textContent?.includes('Попереднє'))!.click())
+    await act(async () => [...container.querySelectorAll('button')].find(x => x.textContent?.includes('НАЗАД'))!.click())
     expect(container.querySelector('textarea')!.value).toBe('Моя відповідь')
     await act(async () => root.unmount())
     const recovery = await mount()
@@ -216,7 +294,7 @@ describe('morning recovery query lifecycle', () => {
     const { container, root } = await mount(false)
     const input = container.querySelector('textarea')!
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, 'Моя відповідь'); input.dispatchEvent(new Event('input', { bubbles: true })) })
-    await act(async () => [...container.querySelectorAll('button')].find(x => x.textContent?.includes('Далі'))!.click())
+    await act(async () => [...container.querySelectorAll('button')].find(x => x.textContent?.includes('ДАЛІ'))!.click())
     expect(container.querySelector('textarea')!.value).toBe('Моя відповідь')
     expect(container.textContent).toContain('Не вдалося зберегти відповіді')
     expect(state.submit).not.toHaveBeenCalled()
@@ -229,19 +307,19 @@ describe('morning recovery query lifecycle', () => {
     const { container, root } = await mount(false)
     const input = container.querySelector('textarea')!
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, 'Перша відповідь'); input.dispatchEvent(new Event('input', { bubbles: true })) })
-    await act(async () => [...container.querySelectorAll('button')].find(x => x.textContent?.includes('Далі'))!.click())
+    await act(async () => [...container.querySelectorAll('button')].find(x => x.textContent?.includes('ДАЛІ'))!.click())
     expect(state.save).toHaveBeenCalledTimes(1)
     expect(state.save).toHaveBeenCalledWith(expect.objectContaining({ entryId: expect.any(String), answer: 'Перша відповідь', lastQuestionIndex: 1 }))
     expect(container.querySelector('textarea')!.value).toBe('')
     const second = container.querySelector('textarea')!
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(second, 'Друга відповідь'); second.dispatchEvent(new Event('input', { bubbles: true })) })
-    await act(async () => [...container.querySelectorAll('button')].find(x => x.textContent?.includes('Далі'))!.click())
+    await act(async () => [...container.querySelectorAll('button')].find(x => x.textContent?.includes('ДАЛІ'))!.click())
     expect(state.save).toHaveBeenLastCalledWith(expect.objectContaining({ entryId: 'created-entry', answer: 'Друга відповідь', lastQuestionIndex: 2 }))
     await act(async () => root.unmount())
   })
 })
 
-it('shows the two dated microtasks inline in the authenticated Telegram daily cycle', async () => {
+it('shows the saved recommendation in the authenticated Telegram daily cycle', async () => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-11-23T12:00:00'))
   vi.stubGlobal('Telegram', { WebApp: { initData: 'telegram-session' } })
@@ -284,10 +362,18 @@ it('shows the two dated microtasks inline in the authenticated Telegram daily cy
       </MemoryRouter>,
     ))
 
-    expect(rootContainer.textContent).toContain('Твої мікрозавдання готові')
+    expect(rootContainer.textContent).toContain('РЕКОМЕНДОВАНІ ДІЇ')
     expect(paths).toEqual([start])
-    for (const title of taskTitles) expect(rootContainer.textContent).toContain(title)
+    expect(rootContainer.textContent).toContain(taskTitles[0])
+    expect(rootContainer.textContent).not.toContain(taskTitles[1])
     expect(rootContainer.textContent).not.toContain('Перейти до мікрозавдань')
+    for (const label of ['Ранок', 'День', 'Вечір', 'ПЕРЕЙТИ ДО ЗАВДАНЬ', 'ПЕРЕЙТИ ДО ВЕЧІРНЬОЇ СЕСІЇ', 'НАЗАД']) {
+      expect([...rootContainer.querySelectorAll('button')].some(button => button.textContent === label)).toBe(true)
+    }
+    state.submit.mockClear()
+    await act(async () => [...rootContainer.querySelectorAll('button')].find(button => button.textContent === 'ПЕРЕЙТИ ДО ВЕЧІРНЬОЇ СЕСІЇ')!.click())
+    expect(rootContainer.querySelector('textarea')).not.toBeNull()
+    expect(state.submit).not.toHaveBeenCalled()
   } finally {
     await act(async () => root.unmount())
     tasks.length = 0
@@ -325,13 +411,17 @@ it.each(['morning', 'evening'] as const)('opens tasks from the %s toolbar and re
   const root = createRoot(container)
   const button = (label: string) => [...container.querySelectorAll('button')].find(item => item.textContent === label)
   try {
+    const { Provider } = await vi.importActual<typeof import('react-redux')>('react-redux')
+    const { configureStore } = await import('@reduxjs/toolkit')
+    const { api } = await import('@/services/api')
+    const store = configureStore({ reducer: { [api.reducerPath]: api.reducer }, middleware: getDefault => getDefault().concat(api.middleware) })
     const { default: AppRouter } = await import('@/app/router/AppRouter')
     await import('@/features/daily-cycle/pages/AiMentorDashboardPage')
     await act(async () => root.render(
-      <MemoryRouter initialEntries={[start]}>
+      <Provider store={store}><MemoryRouter initialEntries={[start]}>
         <RouteTrace />
         <Suspense fallback={null}><AppRouter /></Suspense>
-      </MemoryRouter>,
+      </MemoryRouter></Provider>,
     ))
     const input = container.querySelector('textarea')!
     const draft = `Незбережена відповідь (${session})`
@@ -339,11 +429,11 @@ it.each(['morning', 'evening'] as const)('opens tasks from the %s toolbar and re
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, draft)
       input.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    await act(async () => button('Мікрозавдання')!.click())
+    await act(async () => button('День')!.click())
     expect(paths).toEqual([start, `/app/dashboard/tasks?date=${dateKey}`])
     expect(container.querySelector('[data-testid="day-progress"]')).not.toBeNull()
 
-    const returnButton = button(session === 'evening' ? 'Перейти до вечора' : 'History back')
+    const returnButton = button(session === 'evening' ? 'ВЕЧІР' : 'History back')
     expect(returnButton?.disabled).toBe(false)
     await act(async () => returnButton!.click())
     expect(paths).toEqual([start, `/app/dashboard/tasks?date=${dateKey}`, start])

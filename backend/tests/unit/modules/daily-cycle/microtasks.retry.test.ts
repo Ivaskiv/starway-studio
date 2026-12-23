@@ -2,16 +2,16 @@ import express from 'express'
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import type { Server } from 'node:http'
 
-const mocks = vi.hoisted(() => ({ entry: vi.fn(), task: vi.fn(), generate: vi.fn() }))
+const mocks = vi.hoisted(() => ({ entry: vi.fn(), task: vi.fn(), generate: vi.fn(), analysis: vi.fn(), finalize: vi.fn(), reward: vi.fn() }))
 vi.mock('@/db/client.js', () => ({ prisma: { dailyEntry: { findFirst: mocks.entry }, microTask: { findFirst: mocks.task } } }))
 vi.mock('@/modules/auth/middleware/auth-or-bot.js', () => ({ authOrBotRequired: (req: any, res: any, next: any) => { if (!req.header('authorization')) return res.status(401).json({ error: 'Unauthorized' }); req.user = { id: 'user' }; next() } }))
 vi.mock('@/modules/access/guard.js', () => ({ requireClientAccess: (_req: any, _res: any, next: any) => next() }))
 vi.mock('@/core/access/behavioralAccess.js', () => ({ requireBehavioralReadAccess: () => (_req: any, _res: any, next: any) => next() }))
 vi.mock('@/modules/daily-cycle/service.js', () => ({
-  getDailyEntryForDate: vi.fn(), getHistoricalDailyEntryForDate: vi.fn(), getOrCreateTodayEntry: vi.fn(), upsertDailyEntry: vi.fn(), saveDailySession: vi.fn(), saveDailyAnswer: vi.fn(), skipDailyEntry: vi.fn(), queueMorningMicroTaskGeneration: vi.fn(), regenerateMorningMicroTaskGeneration: vi.fn(), resolveEveningMicroTasks: vi.fn(), getMicroTasks: vi.fn(), completeMicroTask: vi.fn(), getDailyEntryHistory: vi.fn(),
+  getDailyEntryForDate: vi.fn(), getHistoricalDailyEntryForDate: vi.fn(), getOrCreateTodayEntry: vi.fn(), upsertDailyEntry: vi.fn(), saveDailySession: mocks.finalize, retryCompletedDayAnalysis: mocks.analysis, saveDailyAnswer: vi.fn(), skipDailyEntry: vi.fn(), queueMorningMicroTaskGeneration: vi.fn(), regenerateMorningMicroTaskGeneration: vi.fn(), resolveEveningMicroTasks: vi.fn(), getMicroTasks: vi.fn(), completeMicroTask: vi.fn(), getDailyEntryHistory: vi.fn(),
 }))
 vi.mock('@/modules/microTask/service.js', () => ({ generateMicroTasksFromEntry: mocks.generate }))
-vi.mock('@/modules/gamification/reward.engine.js', () => ({ rewardEngine: {} }))
+vi.mock('@/modules/gamification/reward.engine.js', () => ({ rewardEngine: { onDailyEntryCreated: mocks.reward } }))
 vi.mock('@/modules/ai-mentor/helpers.js', () => ({ ensureUserExpertId: vi.fn() }))
 import router from '@/modules/daily-cycle/routes.js'
 
@@ -60,4 +60,21 @@ it('reports a concurrent winner and reports failure when no linked tasks exist o
   expect(await retry()).toEqual({ status: 200, body: { result: 'already_existing' } })
   expect(await retry()).toEqual({ status: 500, body: { result: 'failed' } })
   expect(await retry()).toEqual({ status: 500, body: { result: 'failed' } })
+})
+
+it('accepts existing active tasks from an earlier entry when generation has no slots', async () => {
+  mocks.entry.mockResolvedValue({ content: { morningMeta: { completedAt: 'time' } } })
+  mocks.task.mockResolvedValue(null)
+  mocks.generate.mockImplementation(async (_user, _entry, options) => { options.onExisting(); return [{ id: 'older-1' }, { id: 'older-2' }] })
+  expect(await retry()).toEqual({ status: 200, body: { result: 'already_existing' } })
+})
+
+it('analysis retry uses its separate owner without submit or XP', async () => {
+  mocks.analysis.mockResolvedValue({ id: 'entry', status: 'COMPLETED', aiAnalysis: 'saved' })
+  const response = await fetch(base.replace('/microtasks/retry', '/analysis/retry'), { method: 'POST', headers: { authorization: 'test' } })
+  expect(response.status).toBe(200)
+  expect(mocks.analysis).toHaveBeenCalledExactlyOnceWith('user', 'entry')
+  expect(mocks.finalize).not.toHaveBeenCalled()
+  expect(mocks.reward).not.toHaveBeenCalled()
+  expect(mocks.generate).not.toHaveBeenCalled()
 })

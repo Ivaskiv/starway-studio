@@ -5,6 +5,24 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({ view: {} as any, sessionStatus: 'authenticated', mentorLocked: true, paid: true, cycleDays: 1, yesterday: null as any, entry: { id: 'entry-1', content: { morning: { identity: 'Збережена відповідь' }, morningMeta: { lastQuestionIndex: 0 } } } }))
+vi.mock('@/features/progress/services/progress.api', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useGetRetestHistoryQuery: () => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    refetch: vi.fn(),
+  }),
+  useGetEntryHistoryQuery: () => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    refetch: vi.fn(),
+  }),
+}))
+
 vi.mock('framer-motion', () => ({ AnimatePresence: ({ children }: any) => children, motion: { div: ({ children, initial, animate, exit, transition, ...props }: any) => <div {...props}>{children}</div> } }))
 vi.mock('react-redux', () => ({ useSelector: (fn: any) => fn({ auth: { user: { id: 'telegram-user' } } }) }))
 vi.mock('@/app/hooks', () => ({ useAppSelector: () => true }))

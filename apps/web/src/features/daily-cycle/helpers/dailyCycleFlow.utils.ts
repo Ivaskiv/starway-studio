@@ -135,113 +135,38 @@ function trimList(value: unknown, maxItems: number) {
     .slice(0, maxItems)
 }
 
-export function buildEveningFallbackSummary(answers: Record<string, string> | null | undefined) {
-  if (!answers) return null
-
-  const win = answers.win?.trim()
-  const energyIn = answers.energy_in?.trim()
-  const energyOut = answers.energy_out?.trim()
-  const program = answers.program?.trim()
-  const powerSource = answers.power_source?.trim()
-
-  const parts = [
-    win ? `Твоя головна перемога сьогодні: ${win}.` : null,
-    energyIn ? `Силу сьогодні давало: ${energyIn}.` : null,
-    energyOut ? `Енергію забирало: ${energyOut}.` : null,
-    program ? `Варто помітити програму або патерн: ${program}.` : null,
-    powerSource ? `На завтра тримай фокус на дії з точки: ${powerSource}.` : null,
-  ].filter((value): value is string => Boolean(value))
-
-  return parts.length > 0
-    ? parts.join(' ')
-    : 'День зафіксовано. Головне зараз — забрати з нього один висновок і перенести фокус на завтра.'
-}
-
-function buildFallbackDayAnalysis(
-  fallbackAnswers: Record<string, string> | null | undefined,
-): DayAnalysis {
-  const win = trimText(fallbackAnswers?.win)
-  const energyIn = trimText(fallbackAnswers?.energy_in)
-  const energyOut = trimText(fallbackAnswers?.energy_out)
-  const program = trimText(fallbackAnswers?.program)
-  const powerSource = trimText(fallbackAnswers?.power_source)
-
-  return {
-    energy_level: energyIn ? 'medium' : 'low',
-    focus_level: powerSource || win ? 'medium' : 'low',
-    drain_level: energyOut ? 'medium' : 'low',
-    main_insight: buildEveningFallbackSummary(fallbackAnswers)
-      ?? 'День збережено. Вже видно, що саме дало опору, що забирало енергію і куди варто тримати фокус завтра.',
-    what_worked: [win, energyIn, powerSource].filter(Boolean).slice(0, 3),
-    active_pattern: {
-      title: program || 'Патерн дня ще формується',
-      description: program
-        ? `Сьогодні найпомітніше проявлявся патерн «${program}». На завтра важливо помітити його раніше і повернути себе в дію.`
-        : 'По відповідях вже видно напрям, але назву патерну краще уточнити після ще одного завершеного дня.',
-    },
-    energy_drain_summary: energyOut
-      ? `Найбільше енергію забирало: ${energyOut}.`
-      : 'Сильного зливу не зафіксовано, але варто ще поспостерігати, де саме сиплеться увага.',
-    drain_chips: energyOut ? [energyOut].slice(0, 2) : [],
-    tomorrow: [
-      powerSource || 'Одна конкретна дія до 12:00.',
-      win ? `Повтори те, що вже спрацювало: ${win}.` : 'Повтори одну дію, яка сьогодні дала відчуття руху.',
-      energyOut ? `Злови момент, коли знову з’явиться: ${energyOut}.` : 'Познач увечері, що найбільше забрало енергію.',
-    ].filter(Boolean).slice(0, 3),
-  }
-}
-
 export function normalizeDailyAnalysis(
   rawAnalysis: unknown,
-  fallbackAnswers: Record<string, string> | null | undefined,
-) : DayAnalysis {
+  _fallbackAnswers: Record<string, string> | null | undefined,
+): DayAnalysis | null {
   let parsed: unknown = rawAnalysis
-
   if (typeof rawAnalysis === 'string') {
     const trimmed = rawAnalysis.trim()
-    if (!trimmed || trimmed === ANALYSIS_FALLBACK_TEXT) {
-      return buildFallbackDayAnalysis(fallbackAnswers)
-    }
-
+    if (!trimmed || trimmed === ANALYSIS_FALLBACK_TEXT) return null
     try {
       parsed = JSON.parse(trimmed)
     } catch {
-      return {
-        ...buildFallbackDayAnalysis(fallbackAnswers),
-        main_insight: trimmed,
-      }
+      parsed = { main_insight: trimmed }
     }
   }
-
-  const record =
-    parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? parsed as Record<string, unknown>
-      : null
-
-  if (!record) {
-    return buildFallbackDayAnalysis(fallbackAnswers)
-  }
-
-  const activePattern =
-    record.active_pattern && typeof record.active_pattern === 'object' && !Array.isArray(record.active_pattern)
-      ? record.active_pattern as Record<string, unknown>
-      : {}
-
-  const fallback = buildFallbackDayAnalysis(fallbackAnswers)
-
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+  const record = parsed as Record<string, unknown>
+  const activePattern = record.active_pattern && typeof record.active_pattern === 'object' && !Array.isArray(record.active_pattern)
+    ? record.active_pattern as Record<string, unknown> : {}
   return {
     energy_level: normalizeLevel(record.energy_level),
     focus_level: normalizeLevel(record.focus_level),
     drain_level: normalizeLevel(record.drain_level),
-    main_insight: trimText(record.main_insight) || fallback.main_insight,
+    main_insight: trimText(record.main_insight),
+    state_comparison: trimText(record.state_comparison),
+    goals_actions: trimText(record.goals_actions),
+    obstacle_analysis: trimText(record.obstacle_analysis),
+    decision_chain: trimText(record.decision_chain),
     what_worked: trimList(record.what_worked, 3),
-    active_pattern: {
-      title: trimText(activePattern.title) || fallback.active_pattern.title,
-      description: trimText(activePattern.description) || fallback.active_pattern.description,
-    },
-    energy_drain_summary: trimText(record.energy_drain_summary) || fallback.energy_drain_summary,
+    active_pattern: { title: trimText(activePattern.title), description: trimText(activePattern.description) },
+    energy_drain_summary: trimText(record.energy_drain_summary),
     drain_chips: trimList(record.drain_chips, 2),
-    tomorrow: trimList(record.tomorrow, 3).length > 0 ? trimList(record.tomorrow, 3) : fallback.tomorrow,
+    tomorrow: trimList(record.tomorrow, 3),
   }
 }
 

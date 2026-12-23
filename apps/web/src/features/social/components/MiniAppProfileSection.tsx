@@ -10,7 +10,9 @@ import MiniAppSubscriptionPanel from '@/features/social/components/MiniAppSubscr
 import { useGetTrialStatusQuery } from '@/features/trial/services/trial.api'
 import { TRIAL_TOTAL_DAYS } from '@/features/trial/utils/trialProgress'
 import { useGetUserJourneyQuery } from '@/features/progress/services/progress.api'
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
+import { useGenerateDeepLinkMutation } from '@/features/auth/services/deeplinks.api'
+import toast from 'react-hot-toast'
 
 interface MiniAppProfileSectionProps {
   displayName: string
@@ -32,6 +34,52 @@ export default function MiniAppProfileSection({
   const navigate = useNavigate()
   const user = useAppSelector(selectCurrentUser)
   const userId = user?.id ?? ''
+  const [generateDeepLink, { isLoading: isOpeningWeb }] = useGenerateDeepLinkMutation()
+  const openingWebRef = useRef(false)
+
+  const handleOpenWebAccount = async () => {
+    if (!userId || openingWebRef.current) return
+
+    const telegram = (window as Window & {
+      Telegram?: {
+        WebApp?: {
+          openLink?: (url: string) => void
+        }
+      }
+    }).Telegram?.WebApp
+
+    if (!telegram?.openLink) {
+      toast.error('Відкрий профіль через Telegram')
+      return
+    }
+
+    openingWebRef.current = true
+
+    try {
+      const result = await generateDeepLink({
+        action: 'magic_login',
+        source: 'miniapp',
+        target: 'web',
+        path: '/app/dashboard',
+      }).unwrap()
+
+      const url = new URL(result.webUrl)
+
+      if (url.origin !== window.location.origin) {
+        throw new Error('INVALID_WEB_ORIGIN')
+      }
+
+      if (url.pathname !== '/app/dashboard' || !url.searchParams.get('dl')) {
+        throw new Error('INVALID_WEB_LOGIN_LINK')
+      }
+
+      telegram.openLink(url.toString())
+    } catch {
+      toast.error('Не вдалося відкрити вебкабінет')
+    } finally {
+      openingWebRef.current = false
+    }
+  }
   const { accessControl, subscription } = useSystemState()
   const { data: summary } = useGetSummaryQuery(undefined, { skip: !userId })
   const { data: trial } = useGetTrialStatusQuery(undefined, { skip: !userId })
@@ -373,6 +421,14 @@ export default function MiniAppProfileSection({
               <p className="text-sm font-medium text-[var(--text-primary)]">Швидкі дії</p>
             </div>
             <div className="space-y-2">
+              <button
+                type="button"
+                disabled={!userId || isOpeningWeb}
+                onClick={handleOpenWebAccount}
+                className="btn-liquid-dashboard--ice min-h-11 w-full rounded-[18px] px-4 py-3 text-sm font-semibold disabled:opacity-50"
+              >
+                {isOpeningWeb ? 'ВІДКРИВАЄМО…' : 'ВІДКРИТИ ВЕБКАБІНЕТ'}
+              </button>
               {quickActions.map((action) => (
                 <button
                   key={action.label}

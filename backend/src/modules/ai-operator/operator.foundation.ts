@@ -170,6 +170,15 @@ export function docs(): LoadedDocs {
   return loadDocs()
 }
 
+export function loadCoachMethodology(): { lexicon: string; clientDna: string; mentor: string } {
+  const root = resolveDocsRoot()
+  return {
+    lexicon: readFileSync(resolve(root, 'agents/shared/STARWAY-DNA-LEXICON.md'), 'utf8'),
+    clientDna: readFileSync(resolve(root, 'agents/shared/CLIENT-DNA-METHODOLOGY.md'), 'utf8'),
+    mentor: readFileSync(resolve(root, DOC_KEYS.aiMentorMethodPrompt), 'utf8'),
+  }
+}
+
 function buildAiUnavailableStep(): OperatorStep {
   return {
     text: 'AI operator тимчасово недоступний. Перевір документи knowledge pack і спробуй ще раз.',

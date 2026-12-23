@@ -52,7 +52,10 @@ describe('compact months tab', () => {
     const articles = [...container.querySelectorAll('article')]
     expect(articles[0].textContent).toContain('МІСЯЧНИЙ ФОКУС')
     expect(container.textContent).toContain('Ключові дії та пріоритети')
-    expect(container.textContent).toContain('Системні зміни цього місяця')
+    expect(container.textContent).toContain('Зібрати системний ритм цього місяця.')
+    expect(container.textContent).not.toContain('ШЛЯХ РОЗВИТКУ')
+    expect(container.textContent).not.toContain('ЩОДЕННІ ДІЇ')
+    expect(container.textContent).not.toContain('ВІДКРИТИ ПЛАН МІСЯЦЯ')
     expect(container.textContent).not.toContain('МІСЯЦІ РОКУ')
 
     await act(async () => (container.querySelector('[aria-label="Попередній місяць"]') as HTMLButtonElement).click())
@@ -60,11 +63,10 @@ describe('compact months tab', () => {
     await act(async () => (container.querySelector('[aria-label="Наступний місяць"]') as HTMLButtonElement).click())
     expect(selectMonth).toHaveBeenCalledWith(2, 2026)
 
-    await act(async () => [...container.querySelectorAll('button')].find((button) => button.textContent === 'ВІДКРИТИ ПЛАН МІСЯЦЯ')!.click())
-    expect(container.textContent).toContain('1. Визначити ритм')
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Відкрити план місяця"]')!.click())
+    expect(document.body.textContent).toContain('1. Визначити ритм')
 
-    await act(async () => [...container.querySelectorAll('button')].find((button) => button.textContent?.includes('ЩОДЕННІ ДІЇ'))!.click())
-    expect(openDailyCycle).toHaveBeenCalledTimes(1)
+    expect(openDailyCycle).not.toHaveBeenCalled()
     await act(async () => root.unmount())
   })
 
@@ -74,7 +76,7 @@ describe('compact months tab', () => {
     const container = document.createElement('div'), root = createRoot(container)
     const active = { id: 'active', order: 0, isMain: false, sphere: 'health', title: 'Нова ціль', actions: [], progress: 5, status: 'active' as const }
     await act(async () => root.render(createElement(MonthsTab, { months: [januaryPlan], selectedMonth: { month: 1, year: 2026 }, compact: true, goals: [active], historicalGoals: [{ id: 'goal-1', title: 'Збережена ціль', sphere: 'mind' }] })))
-    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === 'ВІДКРИТИ ПЛАН МІСЯЦЯ')!.click())
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Відкрити план місяця"]')!.click())
     expect(document.body.textContent).toContain('Збережена ціль')
     await act(async () => [...document.querySelectorAll('button')].find(button => button.textContent === 'ЗМІНИТИ ПЛАН')!.click())
     const select = document.querySelector('select')!
@@ -97,8 +99,8 @@ describe('compact months tab', () => {
 
     expect(container.textContent).toContain('Місячний фокус ще не сформований.')
     expect(container.querySelector('article')?.textContent).not.toContain('Стабілізувати сферу «Духовність»')
-    expect(container.textContent).toContain('СФОРМУВАТИ ПЛАН')
-    await act(async () => [...container.querySelectorAll('button')].find((button) => button.textContent === 'СФОРМУВАТИ ПЛАН')!.click())
+    expect(container.querySelector('[aria-label="Сформувати план"]')).not.toBeNull()
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Сформувати план"]')!.click())
     expect(document.body.textContent).toContain('ПЛАН МІСЯЦЯ')
     expect(document.body.textContent).toContain('Сформуйте план вручну')
     expect(container.querySelectorAll('input')).toHaveLength(0)
@@ -117,7 +119,7 @@ describe('compact months tab', () => {
     await act(async () => root.render(createElement(MonthsTab, {
       months: [], goals: [goal], selectedMonth: { month: 2, year: 2026 }, compact: true,
     })))
-    await act(async () => [...container.querySelectorAll('button')].find((button) => button.textContent === 'СФОРМУВАТИ ПЛАН')!.click())
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Сформувати план"]')!.click())
     const focusInput = document.body.querySelector('input') as HTMLInputElement
     const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')
     await act(async () => {
@@ -143,7 +145,7 @@ describe('compact months tab', () => {
     await act(async () => root.render(createElement(MonthsTab, {
       months: [januaryPlan], selectedMonth: { month: 1, year: 2026 }, compact: true,
     })))
-    await act(async () => [...container.querySelectorAll('button')].find((button) => button.textContent === 'ВІДКРИТИ ПЛАН МІСЯЦЯ')!.click())
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Відкрити план місяця"]')!.click())
     await act(async () => root.render(createElement(MonthsTab, {
       months: [{ ...januaryPlan, actions: [...januaryPlan.actions], goalIds: [...januaryPlan.goalIds] }], selectedMonth: { month: 1, year: 2026 }, compact: true,
     })))
@@ -162,7 +164,7 @@ describe('compact months tab', () => {
     await act(async () => root.render(createElement(MonthsTab, {
       months: [], selectedMonth: { month: 2, year: 2026 }, compact: true,
     })))
-    await act(async () => [...container.querySelectorAll('button')].find((button) => button.textContent === 'СФОРМУВАТИ ПЛАН')!.click())
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Сформувати план"]')!.click())
     await act(async () => root.render(createElement(MonthsTab, {
       months: [], selectedMonth: { month: 3, year: 2026 }, compact: true,
     })))
@@ -185,7 +187,7 @@ describe('compact months tab', () => {
     await act(async () => root.render(createElement(MemoryRouter, { initialEntries: ['/miniapp/tracker'] }, createElement(MonthsTab, {
       months: [], goals: [goal], selectedMonth: { month: 2, year: 2026 }, compact: true,
     }))))
-    await act(async () => [...container.querySelectorAll('button')].find((button) => button.textContent === 'СФОРМУВАТИ ПЛАН')!.click())
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Сформувати план"]')!.click())
     expect(document.body.textContent).toContain('СТВОРИТИ ВРУЧНУ')
     expect(document.body.textContent).toContain('СФОРМУВАТИ З AI')
     await act(async () => [...document.body.querySelectorAll('button')].find((button) => button.textContent === 'СФОРМУВАТИ З AI')!.click())
@@ -242,7 +244,7 @@ describe('compact months tab', () => {
     await act(async () => root.render(createElement(MemoryRouter, { initialEntries: ['/miniapp/tracker'] }, createElement(MonthsTab, {
       months: [], goals: [goal], selectedMonth: { month: 2, year: 2026 }, compact: true,
     }))))
-    await act(async () => [...container.querySelectorAll('button')].find((button) => button.textContent === 'СФОРМУВАТИ ПЛАН')!.click())
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Сформувати план"]')!.click())
     await act(async () => [...document.body.querySelectorAll('button')].find((button) => button.textContent === 'СФОРМУВАТИ З AI')!.click())
     await act(async () => (document.body.querySelector('input[type="checkbox"]') as HTMLInputElement).click())
     await act(async () => [...document.body.querySelectorAll('button')].find((button) => button.textContent === 'ЗГЕНЕРУВАТИ ЧЕРНЕТКУ')!.click())
@@ -271,7 +273,7 @@ describe('compact months tab', () => {
     const goal = { id: 'goal-1', order: 0, isMain: true, sphere: 'mind', title: 'Стабілізувати сферу mind', actions: [], progress: 0, status: 'active' as const }
 
     await act(async () => root.render(createElement(MemoryRouter, { initialEntries: ['/miniapp/tracker'] }, createElement(MonthsTab, { months: [], goals: [goal], selectedMonth: { month: 2, year: 2026 }, compact: true }))))
-    await act(async () => [...container.querySelectorAll('button')].find((button) => button.textContent === 'СФОРМУВАТИ ПЛАН')!.click())
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Сформувати план"]')!.click())
     await act(async () => [...document.body.querySelectorAll('button')].find((button) => button.textContent === 'СФОРМУВАТИ З AI')!.click())
     await act(async () => (document.body.querySelector('input[type="checkbox"]') as HTMLInputElement).click())
     await act(async () => [...document.body.querySelectorAll('button')].find((button) => button.textContent === 'ЗГЕНЕРУВАТИ ЧЕРНЕТКУ')!.click())
@@ -299,7 +301,7 @@ describe('compact months tab', () => {
     await act(async () => root.render(createElement(MonthsTab, {
       months: [], goals: [goal], selectedMonth: { month: 2, year: 2026 }, compact: true,
     })))
-    await act(async () => [...container.querySelectorAll('button')].find((button) => button.textContent === 'СФОРМУВАТИ ПЛАН')!.click())
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Сформувати план"]')!.click())
     expect(document.body.textContent).toContain('Стабілізувати сферу «Духовність»')
     expect(document.body.textContent).not.toContain('Стабілізувати сферу mind')
     const inputs = [...document.body.querySelectorAll('input')] as HTMLInputElement[]
@@ -328,7 +330,7 @@ describe('compact months tab', () => {
     const root = createRoot(container)
     const goal = { id: 'goal-1', order: 0, isMain: true, sphere: 'mind', title: 'Стабілізувати сферу mind', actions: [], progress: 0, status: 'active' as const }
     await act(async () => root.render(createElement(MonthsTab, { months: [], goals: [goal], selectedMonth: { month: 3, year: 2026 }, compact: true })))
-    await act(async () => [...container.querySelectorAll('button')].find((button) => button.textContent === 'СФОРМУВАТИ ПЛАН')!.click())
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Сформувати план"]')!.click())
     const inputs = [...document.body.querySelectorAll('input')] as HTMLInputElement[]
     const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')
     await act(async () => {
@@ -345,23 +347,34 @@ describe('compact months tab', () => {
     await act(async () => root.unmount())
   })
 
-  it.each([
-    ['planned', 'ПЕРЕГЛЯНУТИ ПЛАН'],
-    ['active', 'ВІДКРИТИ ПЛАН МІСЯЦЯ'],
-    ['done', 'ПЕРЕГЛЯНУТИ РЕЗУЛЬТАТ'],
-  ] as const)('renders one state-specific primary CTA for %s plans', async (status, label) => {
+  it.each(['planned', 'active', 'done'] as const)('opens the single month-plan card for %s plans', async status => {
     ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
     const { MonthsTab } = await import('@/features/vision/components/tabs/MonthsTab')
-    const container = document.createElement('div')
-    const root = createRoot(container)
-    await act(async () => root.render(createElement(MonthsTab, {
-      months: [{ ...januaryPlan, status }], selectedMonth: { month: 1, year: 2026 }, compact: true,
-    })))
-    const primaryButtons = [...container.querySelectorAll('button')].filter((button) => [
-      'СФОРМУВАТИ ПЛАН', 'ПЕРЕГЛЯНУТИ ПЛАН', 'ВІДКРИТИ ПЛАН МІСЯЦЯ', 'ПЕРЕГЛЯНУТИ РЕЗУЛЬТАТ',
-    ].includes(button.textContent ?? ''))
-    expect(primaryButtons).toHaveLength(1)
-    expect(primaryButtons[0]?.textContent).toBe(label)
-    await act(async () => root.unmount())
+    const container = document.createElement('div'), root = createRoot(container)
+    try {
+      await act(async () => root.render(createElement(MonthsTab, { months: [{ ...januaryPlan, status }], selectedMonth: { month: 1, year: 2026 }, compact: true })))
+      const cards = container.querySelectorAll<HTMLButtonElement>('[aria-label="Відкрити план місяця"]')
+      expect(cards).toHaveLength(1)
+      await act(async () => cards[0].click())
+      expect(document.body.querySelector('[role="dialog"]')).not.toBeNull()
+      expect(document.body.textContent).toContain(status === 'planned' ? 'Сформуйте план вручну' : 'Визначити ритм')
+    } finally { await act(async () => root.unmount()) }
   })
+})
+
+it('closes the month plan with X and returns focus to its card', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const { MonthsTab } = await import('@/features/vision/components/tabs/MonthsTab')
+  const container = document.createElement('div'); document.body.append(container)
+  const root = createRoot(container)
+  try {
+    await act(async () => root.render(createElement(MonthsTab, { months: [januaryPlan], selectedMonth: { month: 1, year: 2026 }, compact: true })))
+    const trigger = container.querySelector<HTMLButtonElement>('[aria-label="Відкрити план місяця"]')!
+    await act(async () => trigger.click())
+    const close = document.body.querySelector<HTMLButtonElement>('[aria-label="Закрити план місяця"]')!
+    expect(close.closest('[role="dialog"]')).not.toBeNull()
+    await act(async () => close.click())
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+  } finally { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals() }
 })

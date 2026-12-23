@@ -39,6 +39,7 @@ import {
 } from '../coach-content/index.js'
 
 import { analyticsHandler } from './analytics.js'
+import { registerWebMapReplyHandlers } from './web-map-reply.js'
 import {
   hoursMenuHandler,
   nextWeekDoneHandler,
@@ -170,6 +171,7 @@ async function resolveOpsPaymentIssueMessage(ctx: any, text: string): Promise<bo
 export function registerCoachBotHandlers(telegramBot: Telegraf): void {
   validateCoachContentCatalog()
 
+  registerWebMapReplyHandlers(telegramBot)
   registerZoomMenuAfterHandlerEnforcement(telegramBot, { zoomRole: 'coach' })
   registerCoachZoomRescheduleTelegramHandlers(telegramBot)
 

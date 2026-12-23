@@ -216,6 +216,36 @@ describe('daily.jobs product-scoped notifications', () => {
     expect(mockScheduleDailyCycleOnce).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['morning', '2026-03-29T06:04:00Z', 'Europe/Kyiv', 9 * 60, '2026-03-29'],
+    ['evening', '2026-12-09T19:04:00Z', 'Europe/Kyiv', 21 * 60, '2026-12-09'],
+    ['morning', '2026-12-09T22:04:00Z', 'Europe/Kyiv', 23 * 60 + 59, '2026-12-09'],
+    ['evening', '2026-12-09T15:19:00Z', 'Asia/Kathmandu', 21 * 60, '2026-12-09'],
+  ])('recovers a missed %s reminder in %s without duplicate jobs', async (kind, instant, timezone, time, localDate) => {
+    vi.setSystemTime(new Date(instant))
+    mockNotificationPreferenceFindMany.mockResolvedValue([{ userId: 'u', timezone, dailyMorningTime: time, dailyEveningTime: time }])
+    mockIsWithinScheduledMinute.mockImplementation((tick, zone, minute) => {
+      const parts = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(tick)
+      return Number(parts.find(p => p.type === 'hour')?.value) * 60 + Number(parts.find(p => p.type === 'minute')?.value) === minute
+    })
+    const jobs = new Set<string>()
+    mockScheduleDailyCycleOnce.mockImplementation(async (event, userId, _at, day) => { jobs.add(`${userId}:${day}:${event}`) })
+    const run = kind === 'morning' ? dailyMorningCron : dailyEveningCron
+    await run(); await run()
+    expect(jobs).toEqual(new Set([`u:${localDate}:${kind === 'morning' ? 'DAILY_MORNING_DUE' : 'DAILY_EVENING_DUE'}`]))
+  })
+
+  it('does not send before the configured minute or beyond the recovery window', async () => {
+    mockNotificationPreferenceFindMany.mockResolvedValue([{ userId: 'u', timezone: 'Europe/Kyiv', dailyMorningTime: 540 }])
+    mockIsWithinScheduledMinute.mockImplementation((tick, zone, minute) => {
+      const parts = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(tick)
+      return Number(parts.find(p => p.type === 'hour')?.value) * 60 + Number(parts.find(p => p.type === 'minute')?.value) === minute
+    })
+    vi.setSystemTime(new Date('2026-12-09T06:59:00Z')); await dailyMorningCron()
+    vi.setSystemTime(new Date('2026-12-09T07:11:00Z')); await dailyMorningCron()
+    expect(mockScheduleDailyCycleOnce).not.toHaveBeenCalled()
+  })
+
   it('dispatches the configured 21:00 evening in the user timezone', async () => {
     vi.setSystemTime(new Date('2026-10-25T19:00:00.000Z'))
     mockNotificationPreferenceFindMany.mockResolvedValue([

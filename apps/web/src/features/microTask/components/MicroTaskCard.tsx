@@ -1,10 +1,12 @@
+import { Textarea } from '@/ui/Textarea'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
 import { useNavigate } from 'react-router-dom'
-import { BadgeCheck, Clock3, ExternalLink, MessageCircle, PencilLine, Smartphone, Sparkles, Target, Trash2, X } from 'lucide-react'
+import { BadgeCheck, Check, Clock3, ExternalLink, MessageCircle, MoreHorizontal, PencilLine, Smartphone, Sparkles, Target, Trash2, X } from 'lucide-react'
 import { useGenerateDeepLinkMutation } from '@/features/auth/services/deeplinks.api'
 import type { MicroTask, MicroTaskStatus } from '../types/types'
 import { getMicroTaskSphereMeta, safeText } from '../utils/sphereMeta'
+import { deadlineFields, formatDeadline } from './TaskDeadlineFields'
 import { useCompleteMicroTaskMutation, useGetMicroTaskResponsesQuery, useSaveMicroTaskResponseMutation } from '../services/microTask.api'
 
 const STATUS_CONFIG: Record<
@@ -21,7 +23,7 @@ const STATUS_CONFIG: Record<
     dotClass: 'bg-[rgb(255,173,74)]',
   },
   COMPLETED: {
-    label: '✓ Виконано',
+    label: 'Виконано',
     className: 'bg-[var(--color-success-bg)] text-[var(--color-success)]',
     dotClass: 'bg-[var(--color-success)]',
   },
@@ -62,6 +64,7 @@ interface Props {
   onEdit?: () => void
   onSetProgress?: (progressPercent: number) => void
   onToggleStep?: (stepIndex: number, done: boolean) => void
+  compactOwn?: boolean
 }
 
 function formatDaysLabel(days: number) {
@@ -120,14 +123,6 @@ function formatCalendarDate(date: Date) {
   return `${year}-${month}-${day}`
 }
 
-function formatDisplayDate(date: Date) {
-  return date.toLocaleDateString('uk-UA', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  })
-}
-
 function formatCalendarStamp(date: Date) {
   const year = date.getFullYear()
   const month = `${date.getMonth() + 1}`.padStart(2, '0')
@@ -171,18 +166,7 @@ function formatTaskDate(value?: string | null) {
     : date.toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit' })
 }
 
-function getCategoryTone(label: string) {
-  const normalized = label.toLowerCase()
-  if (normalized.includes('стан') || normalized.includes('внутріш')) {
-    return 'border-[rgba(29,158,117,0.24)] bg-[rgba(29,158,117,0.12)] text-[#35C597]'
-  }
-  if (normalized.includes('ціль') || normalized.includes('фокус')) {
-    return 'border-[rgba(239,159,39,0.24)] bg-[rgba(239,159,39,0.12)] text-[#F2B24B]'
-  }
-  return 'border-[rgba(55,138,221,0.24)] bg-[rgba(55,138,221,0.12)] text-[#73B6FF]'
-}
-
-export function MicroTaskCard({ task, position, onComplete, onSkip, onDelete, onEdit, onSetProgress, onToggleStep }: Props) {
+export function MicroTaskCard({ task, position, onComplete, onSkip, onDelete, onEdit, onSetProgress, onToggleStep, compactOwn = false }: Props) {
   const navigate = useNavigate()
   const [generateDeepLink, { isLoading: isGeneratingTelegramLink }] = useGenerateDeepLinkMutation()
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -191,6 +175,22 @@ export function MicroTaskCard({ task, position, onComplete, onSkip, onDelete, on
   const [saveResponse] = useSaveMicroTaskResponseMutation()
   const [completeTask] = useCompleteMicroTaskMutation()
   const [resultOpen, setResultOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const compactMenuRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!menuOpen) return
+
+    const closeOnOutsidePress = (event: PointerEvent) => {
+      if (event.target instanceof Node && !compactMenuRef.current?.contains(event.target)) {
+        setMenuOpen(false)
+      }
+    }
+
+    document.addEventListener('pointerdown', closeOnOutsidePress)
+    return () => document.removeEventListener('pointerdown', closeOnOutsidePress)
+  }, [menuOpen])
+
   const [resultText, setResultText] = useState('')
   const [allowAnalysis, setAllowAnalysis] = useState(false)
   const [resultState, setResultState] = useState<'loading' | 'ready' | 'saved' | 'dirty' | 'saving' | 'error'>('loading')
@@ -285,10 +285,9 @@ export function MicroTaskCard({ task, position, onComplete, onSkip, onDelete, on
   }
   const showActions = canMutate && Boolean(onEdit || onDelete)
   const hasSteps = Array.isArray(task.steps) && task.steps.length > 0
-  const durationDays = Math.min(Math.max(task.daysToComplete ?? 1, 1), 3)
+  const durationDays = Math.min(Math.max(task.daysToComplete ?? 1, 1), 7)
   const scheduleLabel = task.schedule?.isMultiDay ? (task.schedule.label ?? `День ${task.schedule.currentDay} з ${task.schedule.totalDays}`) : null
   const sphereMeta = getMicroTaskSphereMeta(task.sphere)
-  const categoryTone = getCategoryTone(sphereMeta.label)
   const sourceLabel = task.status === 'manual' ? 'Вручну' : null
   const createdLabel = formatTaskDate(task.createdAt)
   const showSource = Boolean(sourceLabel || (createdLabel && createdLabel !== 'сьогодні'))
@@ -312,12 +311,10 @@ export function MicroTaskCard({ task, position, onComplete, onSkip, onDelete, on
   const daysLeft = expiresAt
     ? Math.max(0, Math.ceil((expiresAt.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)))
     : null
-  const completedAt = task.completedAt ? new Date(task.completedAt) : null
   const progressBadgeValue = normalizedProgressPercent !== null && normalizedProgressPercent > 0 && normalizedProgressPercent < 100
     ? normalizedProgressPercent
     : null
 
-  const isUrgent = daysLeft !== null && daysLeft <= 1 && isActive
   const noteCount = useMemo(
     () => Object.entries(stepNotes)
       .filter(([key, value]) => !key.startsWith('calendar:') && value.trim().length > 0)
@@ -496,230 +493,19 @@ export function MicroTaskCard({ task, position, onComplete, onSkip, onDelete, on
   const taskTitle = safeText(stripTaskPrefix(task.title))
   const openDetails = () => setIsModalOpen(true)
 
-  return (
-    <>
-      <div
-        data-testid={`task-card-${task.id}`}
-        className={[
-          'relative overflow-hidden rounded-2xl border transition-all',
-          'bg-[rgba(255,255,255,0.045)]',
-          canComplete
-            ? 'cursor-pointer border-[rgba(255,255,255,0.09)] hover:border-[rgba(var(--accent-rgb),0.24)]'
-            : isCompleted
-              ? 'border-[rgba(29,158,117,0.25)] opacity-65'
-              : 'border-transparent opacity-45',
-        ].join(' ')}
-        onClick={() => {
-          if (canComplete) openDetails()
-        }}
-      >
-        {isUrgent && (
-          <div className="absolute inset-x-0 top-0 h-1 bg-[linear-gradient(90deg,rgb(255,173,74),rgba(255,173,74,0.35))]" />
-        )}
-
-        {showActions ? (
-          <div className="absolute right-2 top-2 z-10 flex items-center gap-2">
-            {onEdit ? (
-              <button
-                type="button"
-                aria-label="Редагувати"
-                title="Редагувати"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.04)] text-[var(--text-muted)] transition-colors hover:border-[rgba(55,138,221,0.28)] hover:bg-[rgba(55,138,221,0.12)] hover:text-[#73B6FF]"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  onEdit()
-                }}
-              >
-                <PencilLine className="h-3.5 w-3.5" />
-              </button>
-            ) : null}
-            {onDelete ? (
-              <button
-                type="button"
-                aria-label="Видалити"
-                title="Видалити"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.04)] text-[var(--text-muted)] transition-colors hover:border-[rgba(255,92,92,0.28)] hover:bg-[rgba(255,92,92,0.12)] hover:text-[rgb(255,92,92)]"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  onDelete()
-                }}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-
-        <div className={[
-          'p-3.5 sm:p-4',
-          (isCompleted || isManualSkipped) ? 'opacity-60' : '',
-        ].join(' ')}>
-          <div className="flex items-start gap-3">
-            <div className={[
-              'flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl border',
-              'border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.06)]',
-              reasonMeta.className,
-            ].join(' ')}>
-              <Icon className="h-5 w-5" />
-            </div>
-
-            <div className="min-w-0 flex-1">
-              <div className={`flex items-start justify-between gap-3 ${showActions ? 'pr-16' : ''}`}>
-                <div className="min-w-0 flex-1">
-                  {(showCategory || showSource) && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      {showCategory && <span className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${categoryTone}`}>{sphereMeta.label}</span>}
-                      {showSource && (
-                        <span className="rounded-full border border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.04)] px-2.5 py-1 text-[11px] text-[var(--text-muted)]">
-                          {sourceLabel && createdLabel ? `${sourceLabel} · ${createdLabel}` : sourceLabel || createdLabel}
-                        </span>
-                      )}
-                    </div>
-                  )}
-
-                  <p
-                    className={[
-                      'tc-title break-words text-[18px] font-semibold leading-[1.35]',
-                      showCategory || showSource ? 'mt-3' : '',
-                      isCompleted ? 'text-[var(--text-muted)] line-through' : 'text-[var(--text-primary)]',
-                    ].join(' ')}
-                  >
-                    {canComplete ? (
-                      <button
-                        type="button"
-                        aria-haspopup="dialog"
-                        className="max-w-full rounded text-left underline decoration-[var(--border)] underline-offset-4 hover:decoration-current focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
-                        onClick={event => {
-                          event.stopPropagation()
-                          openDetails()
-                        }}
-                      >
-                        {position}. {taskTitle}
-                      </button>
-                    ) : <>{position}. {taskTitle}</>}
-                  </p>
-                </div>
-
-                <div className="flex flex-col items-end gap-2">
-                  <span className="mt-0.5 flex h-2.5 w-2.5 flex-shrink-0 rounded-full" title={cfg.label}>
-                    <span className={['h-2.5 w-2.5 rounded-full', cfg.dotClass].join(' ')} />
-                  </span>
-                  {durationDays > 1 ? (
-                    <span className="rounded-full border border-[rgba(239,159,39,0.2)] bg-[rgba(239,159,39,0.1)] px-2.5 py-1 text-[11px] font-medium text-[#F2B24B]">
-                      {formatDaysLabel(durationDays)}
-                    </span>
-                  ) : null}
-                  {task.schedule?.isMultiDay ? (
-                    <span className="text-[11px] text-[var(--text-muted)]">
-                      день {task.schedule.currentDay}/{task.schedule.totalDays}
-                    </span>
-                  ) : null}
-                </div>
-              </div>
-
-              {insight ? (
-                <p className="tc-insight mt-2">
-                  {insight}
-                </p>
-              ) : null}
-
-              {hasSteps ? (
-                <div className="mt-3 space-y-1">
-                  {task.steps!.slice(0, 3).map((step, index) => (
-                    <p key={`${task.id}-step-${index}`} className="text-[12px] leading-6 text-[var(--text-secondary)]">
-                      <span className="mr-2 text-[11px] font-semibold text-[var(--text-muted)]">{index + 1}</span>
-                      {step}
-                    </p>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="mt-3 border-t border-[rgba(255,255,255,0.08)] pt-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                {!task.schedule?.isMultiDay && daysLeft !== null && isActive ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.04)] px-2.5 py-1 text-[var(--text-muted)]">
-                    <Clock3 className="h-3.5 w-3.5" />
-                    {isDueToday ? 'До 23:59' : daysLeft === 0 ? 'Сьогодні' : `${daysLeft} дн. залишилось`}
-                  </span>
-                ) : null}
-                {task.schedule?.isMultiDay && isActive ? (
-                  <span className="rounded-full border border-[rgba(var(--accent-rgb),0.16)] bg-[rgba(var(--accent-rgb),0.08)] px-2.5 py-1 text-[rgb(var(--accent-soft-rgb))]">
-                    {task.schedule.label}
-                  </span>
-                ) : null}
-                {noteCount > 0 ? (
-                  <span className="rounded-full border border-[rgba(var(--accent-rgb),0.16)] bg-[rgba(var(--accent-rgb),0.08)] px-2.5 py-1 text-[rgb(var(--accent-soft-rgb))]">
-                    {noteCount} нот.
-                  </span>
-                ) : null}
-                {progressBadgeValue !== null ? (
-                  <span className="rounded-full border border-[rgba(29,158,117,0.18)] bg-[rgba(29,158,117,0.08)] px-2.5 py-1 text-[rgb(29,158,117)]">
-                    {progressBadgeValue}%
-                  </span>
-                ) : null}
-              </div>
-
-              <div className="flex items-center gap-2">
-                {isCompleted ? (
-                  <span className="text-[12px] font-medium text-[var(--color-success)]">
-                    {completedAt ? `Виконано ${formatDisplayDate(completedAt)}` : 'Виконано'}
-                  </span>
-                ) : isManualSkipped ? (
-                  <span className="text-[12px] font-medium text-[rgb(248,113,113)]">
-                    Пропущено сьогодні
-                  </span>
-                ) : canComplete ? (
-                  <>
-                    {onSkip && isActive ? (
-                      <button
-                        type="button"
-                        data-testid={`skip-btn-${task.id}`}
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          onSkip()
-                        }}
-                        className="rounded-full border border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.02)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[rgba(255,255,255,0.05)]"
-                      >
-                        Пропустити
-                      </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      data-testid={`done-btn-${task.id}`}
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        setResultOpen(true)
-                      }}
-                      className="rounded-full bg-[rgb(29,158,117)] px-3 py-1.5 text-[11px] font-medium text-white transition-colors hover:brightness-105"
-                    >
-                      ВИКОНАТИ ЗАВДАННЯ
-                    </button>
-                  </>
-                ) : null}
-              </div>
-            </div>
-          </div>
-        </div>
-        {isCompleted && resultText ? (
-          <div className="mx-3.5 mb-3.5 rounded-2xl border border-white/10 bg-white/5 p-3 text-sm text-[var(--text-primary)]">
-            <p className="mb-1 text-[11px] font-semibold tracking-widest text-[var(--text-muted)]">МІЙ РЕЗУЛЬТАТ</p>
-            <p className="whitespace-pre-wrap break-words">{resultText}</p>
-          </div>
-        ) : null}
-        {canComplete && resultOpen ? (
-          <section onClick={event => event.stopPropagation()} className="mx-3.5 mb-3.5 space-y-3 rounded-2xl border border-white/10 bg-white/5 p-4 backdrop-blur-xl">
+  const resultEditor = canComplete && resultOpen ? (
+          <section onClick={event => event.stopPropagation()} className="mx-3 mb-3 min-w-0 space-y-2">
             <label className="block text-xs font-semibold tracking-widest text-[var(--text-primary)]" htmlFor={`task-result-${task.id}`}>МІЙ РЕЗУЛЬТАТ</label>
             {task.persist === false ? (
               <p role="alert" className="text-sm text-amber-200">Це локальне завдання. Запис результату для нього недоступний.</p>
             ) : responsesError && initializedTask.current !== task.id ? (
-              <div role="alert" className="text-sm text-rose-200">Не вдалося завантажити результат. <button type="button" className="underline" onClick={() => void refetchResponses()}>Спробувати ще раз</button></div>
+              <div role="alert" className="text-sm text-rose-200">Не вдалося завантажити результат. <button type="button" className="min-h-11 underline" onClick={() => void refetchResponses()}>Спробувати ще раз</button></div>
             ) : (
               <>
-                <textarea id={`task-result-${task.id}`} value={resultText} disabled={finishing || initializedTask.current !== task.id} onChange={event => changeResult(event.target.value, allowAnalysis)} placeholder="Запиши результат (необов’язково)" className="min-h-28 w-full rounded-2xl border border-white/10 bg-white/5 px-3 py-3 text-sm text-[var(--text-primary)] outline-none focus:border-sky-300/50 disabled:opacity-50" />
-                <label className="flex items-start gap-2 text-sm text-[var(--text-secondary)]"><input type="checkbox" checked={allowAnalysis} disabled={finishing || initializedTask.current !== task.id} onChange={event => changeResult(resultText, event.target.checked)} className="mt-1" />Дозволяю автоматизований аналіз цього запису</label>
+                <Textarea id={`task-result-${task.id}`} value={resultText} disabled={finishing || initializedTask.current !== task.id} onChange={event => changeResult(event.target.value, allowAnalysis)} placeholder="Запиши результат (необов’язково)"
+                  rows={4}
+                  size="sm" />
+                <label className="flex items-start gap-2 text-sm text-[var(--text-secondary)]"><input type="checkbox" checked={allowAnalysis} disabled={finishing || initializedTask.current !== task.id} onChange={event => changeResult(resultText, event.target.checked)} className="mt-1" />Дозволяю враховувати цей запис для персонального аналізу мого прогресу та підготовки рекомендацій, зокрема за допомогою автоматизованих інструментів</label>
                 <p aria-live="polite" className={resultState === 'error' ? 'text-xs text-rose-300' : 'text-xs text-[var(--text-muted)]'}>{resultState === 'error' ? 'Не вдалося зберегти або завершити. Текст залишився тут — спробуй ще раз.' : resultState === 'saving' ? 'Зберігаємо…' : resultState === 'saved' ? 'Збережено' : resultState === 'dirty' ? 'Є незбережені зміни' : resultState === 'loading' ? 'Завантажуємо…' : ''}</p>
               </>
             )}
@@ -727,16 +513,139 @@ export function MicroTaskCard({ task, position, onComplete, onSkip, onDelete, on
               {task.persist === false ? (
                 <button type="button" onClick={() => { onComplete(); setResultOpen(false) }} className="min-h-11 flex-1 rounded-2xl bg-[rgb(29,158,117)] px-4 py-2 text-sm font-semibold text-white">ПОЗНАЧИТИ ВИКОНАНИМ</button>
               ) : (
-                <button type="button" disabled={finishing || initializedTask.current !== task.id} onClick={() => void finishResult()} className="min-h-11 flex-1 rounded-2xl bg-[rgb(29,158,117)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">ЗБЕРЕГТИ І ЗАВЕРШИТИ</button>
+                <button type="button" disabled={finishing || initializedTask.current !== task.id} onClick={() => void finishResult()} className="hero-cta-primary min-h-11 min-w-0 flex-1 !px-3 !text-xs disabled:opacity-40">ЗБЕРЕГТИ І ЗАВЕРШИТИ</button>
               )}
               <button type="button" disabled={finishing} onClick={() => setResultOpen(false)} className="min-h-11 rounded-2xl border border-white/10 bg-white/5 px-4 py-2 text-sm text-[var(--text-secondary)]">ЗГОРНУТИ</button>
             </div>
           </section>
-        ) : null}
+        ) : null
+
+  const compactCard = (() => {
+    const due = task.dueAt ? deadlineFields(task.dueAt) : null
+    const today = deadlineFields(new Date().toISOString()).date
+    const deadlineLabel = due?.date ? `${due.date === today ? 'Сьогодні' : `${due.date.slice(8, 10)}.${due.date.slice(5, 7)}`}, ${due.time}` : null
+    return <div data-testid={`task-card-${task.id}`} className={`min-w-0 rounded-2xl border p-3 ${isCompleted ? 'border-[rgba(var(--semantic-success-rgb),0.35)] bg-[rgba(var(--semantic-success-rgb),0.07)]' : 'border-[var(--border-strong)] bg-[var(--bg-secondary)]'}`}>
+      <div className="flex min-w-0 items-start gap-3">
+        <button type="button" role="checkbox" aria-checked={isCompleted} aria-label={`Виконати ${task.title}`} disabled={!canComplete} onClick={() => setResultOpen(true)} className={`mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border ${isCompleted ? 'border-[var(--semantic-success)] text-[var(--semantic-success)]' : 'border-[var(--border-strong)] text-[var(--text-muted)]'}`}>
+          {isCompleted ? <Check className="h-4 w-4" aria-hidden="true" /> : null}
+        </button>
+        <div className="min-w-0 flex-1">
+          {canComplete ? (
+            <button type="button" aria-haspopup="dialog" onClick={openDetails}
+              className="min-h-11 max-w-full whitespace-pre-wrap break-words text-left text-sm font-semibold text-[var(--text-primary)]">
+              {task.title}
+            </button>
+          ) : (
+            <p className={`whitespace-pre-wrap break-words text-sm font-semibold ${isCompleted ? 'text-[var(--text-muted)] line-through' : 'text-[var(--text-primary)]'}`}>{task.title}</p>
+          )}
+          {task.description ? <p className="mt-1 whitespace-pre-wrap break-words text-xs text-[var(--text-muted)]">{task.description}</p> : null}
+          {deadlineLabel ? <span className={`mt-2 inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs ${isCompleted ? 'bg-[rgba(var(--semantic-success-rgb),0.13)] text-[var(--semantic-success)]' : 'bg-[var(--glass-bg)] text-[var(--text-secondary)]'}`}><Clock3 className="h-3.5 w-3.5" aria-hidden="true" />{deadlineLabel}</span> : null}
+        </div>
+        <div ref={compactMenuRef} className="relative shrink-0">
+          <button type="button" aria-label={`Дії з ${task.title}`} aria-expanded={menuOpen} onClick={() => setMenuOpen(open => !open)} className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--text-muted)]"><MoreHorizontal className="h-5 w-5" aria-hidden="true" /></button>
+          {menuOpen && <div className="absolute right-0 z-10 min-w-36 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-primary)] p-1 shadow-lg">
+            {onEdit && canMutate ? <button type="button" onClick={() => { setMenuOpen(false); onEdit() }} className="min-h-11 w-full px-3 text-left text-sm">Редагувати</button> : null}
+            {onSkip && isActive ? <button type="button" onClick={() => { setMenuOpen(false); onSkip() }} className="min-h-11 w-full px-3 text-left text-sm">Пропустити</button> : null}
+            {onDelete ? <button type="button" onClick={() => { setMenuOpen(false); onDelete() }} className="min-h-11 w-full px-3 text-left text-sm text-[var(--semantic-danger)]">Видалити</button> : null}
+          </div>}
+        </div>
       </div>
+      {isManualSkipped || status === 'skipped' ? <p className="mt-2 text-xs text-[var(--text-muted)]">Пропущено</p> : null}
+      {isCompleted && resultText ? (
+        <div className="mt-2 text-sm text-[var(--text-primary)]">
+          <p className="mb-1 text-[11px] font-semibold tracking-widest text-[var(--text-muted)]">МІЙ РЕЗУЛЬТАТ</p>
+          <p className="whitespace-pre-wrap break-words">{resultText}</p>
+        </div>
+      ) : null}
+      {resultEditor}
+    </div>
+  })()
+
+  return (
+    <>
+      {compactOwn ? compactCard : (
+      <div
+        data-testid={`task-card-${task.id}`}
+        className="relative min-w-0 overflow-hidden rounded-2xl bg-[var(--bg-secondary)]"
+        onClick={() => {
+          if (canComplete) openDetails()
+        }}
+      >
+        <div className={['flex min-w-0 flex-col gap-2 p-3', (isCompleted || isManualSkipped) ? 'opacity-60' : ''].join(' ')}>
+          {(showCategory || showSource || showActions) ? (
+            <div data-card-header className="flex min-w-0 items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                {showCategory && <span className="rounded-full border border-[var(--border)] bg-[var(--icon-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)]">{sphereMeta.label}</span>}
+                {showSource && <span className="text-[11px] text-[var(--text-muted)]">{sourceLabel && createdLabel ? `${sourceLabel} · ${createdLabel}` : sourceLabel || createdLabel}</span>}
+              </div>
+              {showActions ? (
+                <div className="flex shrink-0 items-center gap-2">
+                  {onEdit ? (
+                    <button type="button" aria-label="Редагувати" title="Редагувати" className="inline-flex h-11 w-11 items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)]" onClick={event => { event.stopPropagation(); onEdit() }}>
+                      <PencilLine className="h-4 w-4" />
+                    </button>
+                  ) : null}
+                  {onDelete ? (
+                    <button type="button" aria-label="Видалити" title="Видалити" className="inline-flex h-11 w-11 items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)]" onClick={event => { event.stopPropagation(); onDelete() }}>
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          <p className={['tc-title min-w-0 break-words text-[18px] font-semibold leading-[1.35]', isCompleted ? 'text-[var(--text-muted)] line-through' : 'text-[var(--text-primary)]'].join(' ')}>
+            {canComplete ? (
+              <button type="button" aria-haspopup="dialog" className="min-h-11 max-w-full rounded text-left underline decoration-[var(--border)] underline-offset-4 hover:decoration-current focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]" onClick={event => { event.stopPropagation(); openDetails() }}>
+                {position}. {taskTitle}
+              </button>
+            ) : <>{position}. {taskTitle}</>}
+          </p>
+
+          {(!isActive || durationDays > 1 || task.schedule?.isMultiDay) ? (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
+              {!isActive ? <><Icon className={`h-4 w-4 ${reasonMeta.className}`} aria-hidden="true" /><span>{isCompleted ? 'Виконано' : isManualSkipped ? 'Пропущено' : cfg.label}</span></> : null}
+              {durationDays > 1 ? <span>{formatDaysLabel(durationDays)}</span> : null}
+              {task.schedule?.isMultiDay ? <span>день {task.schedule.currentDay}/{task.schedule.totalDays}</span> : null}
+            </div>
+          ) : null}
+
+          {task.description ? <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-[var(--text-secondary)]">{task.description}</p> : null}
+          {formatDeadline(task.dueAt) ? <p className="text-xs text-[var(--text-muted)]">Дедлайн: {formatDeadline(task.dueAt)} (за Києвом)</p> : null}
+          {insight && insight.trim() !== task.description?.trim() ? <p className="tc-insight break-words">{insight}</p> : null}
+          {task.steps?.slice(0, 3).map((step, index) => ({ step, index })).filter(({ step }) => step.trim() !== task.description?.trim()).map(({ step, index }) => (
+            <p key={`${task.id}-step-${index}`} className="break-words text-[12px] leading-6 text-[var(--text-secondary)]"><span className="mr-2 text-[11px] font-semibold text-[var(--text-muted)]">{index + 1}</span>{step}</p>
+          ))}
+
+          {((!task.schedule?.isMultiDay && daysLeft !== null && isActive) || (task.schedule?.isMultiDay && isActive) || noteCount > 0 || progressBadgeValue !== null) ? (
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)]">
+              {!task.schedule?.isMultiDay && daysLeft !== null && isActive ? <span className="inline-flex items-center gap-1.5"><Clock3 className="h-3.5 w-3.5" />{isDueToday ? 'До 23:59' : daysLeft === 0 ? 'Сьогодні' : `${daysLeft} дн. залишилось`}</span> : null}
+              {task.schedule?.isMultiDay && isActive ? <span>{task.schedule.label}</span> : null}
+              {noteCount > 0 ? <span>{noteCount} нот.</span> : null}
+              {progressBadgeValue !== null ? <span>{progressBadgeValue}%</span> : null}
+            </div>
+          ) : null}
+
+          {canComplete ? (
+            <div data-card-actions className="flex min-w-0 items-center justify-center gap-2">
+              {onSkip && isActive ? <button type="button" data-testid={`skip-btn-${task.id}`} onClick={event => { event.stopPropagation(); onSkip() }} className="hero-cta-secondary min-h-11 min-w-0 !px-2 !text-xs uppercase">Пропустити</button> : null}
+              <button type="button" data-testid={`done-btn-${task.id}`} onClick={event => { event.stopPropagation(); setResultOpen(true) }} className="hero-cta-primary min-h-11 min-w-0 !px-2 !text-xs">ВИКОНАТИ ЗАВДАННЯ</button>
+            </div>
+          ) : null}
+        </div>
+        {isCompleted && resultText ? (
+          <div className="mx-3 mb-3 text-sm text-[var(--text-primary)]">
+            <p className="mb-1 text-[11px] font-semibold tracking-widest text-[var(--text-muted)]">МІЙ РЕЗУЛЬТАТ</p>
+            <p className="whitespace-pre-wrap break-words">{resultText}</p>
+          </div>
+        ) : null}
+        {resultEditor}
+      </div>
+      )}
 
       {isModalOpen ? (
-        <div className="fixed inset-0 z-[90] flex items-end justify-center bg-[rgba(4,8,16,0.72)] p-3 sm:items-center sm:p-6">
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[rgba(4,8,16,0.72)] p-3 sm:p-6">
           <div
             className="absolute inset-0"
             onClick={() => setIsModalOpen(false)}

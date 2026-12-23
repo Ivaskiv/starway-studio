@@ -106,7 +106,6 @@ export function useDailyCycleFlowActions({
   refetchRequestedEntry,
   refetchDailyHistory,
   refetchMicroTasks,
-  onComplete,
   onEveningConfirmed,
   onOpenMicroTasks,
   navigate,
@@ -117,42 +116,14 @@ export function useDailyCycleFlowActions({
   setSubmitted,
   setStep,
 }: UseDailyCycleFlowActionsParams) {
-  const finalizingEveningRef = useRef({ dateKey, active: false })
+  const finalizingEveningRef = useRef({ dateKey, active: false, confirmed: false })
   const nextInFlightRef = useRef(false)
   const newEntryRef = useRef<{ key: string; id: string } | null>(null)
   const submitDate = `${dateKey}T12:00:00.000Z`
   const effectiveAnswers = Object.keys(answers).length > 0 ? answers : (sessionAnswersFromContent ?? {})
 
   const handleFinishDay = async () => {
-    try {
-      await submitDailyCycle({
-        session,
-        answers: effectiveAnswers,
-        date: submitDate,
-        finalize: true,
-      }).unwrap()
-    } catch {
-      toast.error('Не вдалося завершити день. Спробуйте ще раз.')
-      return
-    }
-
-    try {
-      await Promise.all([
-        refetchTodayEntry(),
-        refetchRequestedEntry?.(),
-        refetchDailyHistory(),
-        refetchMicroTasks(),
-      ])
-    } catch {
-      // ignore refresh issues
-    }
-
-    if (embedded) {
-      await Promise.resolve(onComplete?.())
-      return
-    }
-
-    navigate('/dashboard/ai-mentor?section=cycle')
+    await handleFinalizeEvening()
   }
 
   const handleNext = async () => {
@@ -301,37 +272,39 @@ export function useDailyCycleFlowActions({
   }
 
   const handleFinalizeEvening = async () => {
-    if (finalizingEveningRef.current.dateKey !== dateKey) finalizingEveningRef.current = { dateKey, active: false }
+    if (finalizingEveningRef.current.dateKey !== dateKey) finalizingEveningRef.current = { dateKey, active: false, confirmed: false }
     if (finalizingEveningRef.current.active) return
     finalizingEveningRef.current.active = true
-    let finalized = false
+    const loadingId = toast.loading('Завершуємо день…')
     try {
-      const saved = await submitDailyCycle({
-        session: 'evening',
-        answers: effectiveAnswers,
-        date: submitDate,
-        finalize: true,
-      }).unwrap()
-      if (saved.status === 'COMPLETED' || saved.status === 'COMPLETED_LATE') onEveningConfirmed?.()
-      finalized = true
-      await Promise.all([refetchTodayEntry(), refetchDailyHistory()]).catch(error => {
-        console.warn('[DailyCycle] refresh after evening finalization failed', error)
-      })
-      setEveningAnalysisPending(false)
-      if (embedded) {
-        await Promise.resolve(onComplete?.())
-        return
+      if (!sessionAlreadyCompleted && !finalizingEveningRef.current.confirmed) {
+        const saved = await submitDailyCycle({
+          session: 'evening',
+          answers: effectiveAnswers,
+          date: submitDate,
+          finalize: true,
+        }).unwrap()
+        if (saved.status !== 'COMPLETED' && saved.status !== 'COMPLETED_LATE') {
+          throw new Error('Day completion was not confirmed')
+        }
+        finalizingEveningRef.current.confirmed = true
+        onEveningConfirmed?.()
+        setEveningAnalysisPending(false)
+        await Promise.all([
+          Promise.resolve().then(() => recoveryMode ? refetchRequestedEntry?.() : refetchTodayEntry()),
+          Promise.resolve().then(() => refetchDailyHistory()),
+        ]).catch(error => {
+          console.warn('[DailyCycle] refresh after evening finalization failed', error)
+        })
+      } else {
+        setEveningAnalysisPending(false)
       }
-      if (recoveryMode) {
-        navigate('/dashboard/cycle?session=morning')
-        return
-      }
-      navigate('/dashboard/ai-mentor?section=cycle')
     } catch (error) {
       console.error('[DailyCycle] finalize evening failed', { session, dateKey, error })
       toast.error('Не вдалося завершити вечір. Спробуйте ще раз.')
     } finally {
-      if (!finalized) finalizingEveningRef.current.active = false
+      toast.dismiss(loadingId)
+      finalizingEveningRef.current.active = false
     }
   }
 

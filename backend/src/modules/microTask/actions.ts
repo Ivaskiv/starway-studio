@@ -2,8 +2,10 @@ import { prisma } from '../../db/client.js'
 import { applyRewardInTransaction } from '../gamification/service.js'
 import { onXpGained } from '../gamification/triggers.js'
 import { notificationService } from '../../services/notifications/NotificationService.js'
+import { getJournalDayAnchor } from '../daily-cycle/helpers.js'
 import {
   normalizeProgressPercent,
+  safeJsonParse,
   toJson,
   withProgressPercent,
 } from './helpers.js'
@@ -52,6 +54,28 @@ export async function deleteMicroTask(taskId: string, userId?: string) {
   return prisma.microTask.delete({
     where: { id: taskId },
   })
+}
+
+export async function updateMicroTaskDetails(taskId: string, userId: string, title: string, description: string | null, dueAt?: Date) {
+  const where = { id: taskId, userId, status: { in: ['active', 'manual'] }, isCompleted: false }
+  let deadlineData: { dueAt: Date; daysToComplete: number; aiContext: string } | undefined
+  let previousContext: string | null | undefined
+  if (dueAt) {
+    const task = await prisma.microTask.findFirst({ where, select: { createdAt: true, aiContext: true } })
+    if (!task) return false
+    const start = getJournalDayAnchor(task.createdAt).getTime()
+    const end = getJournalDayAnchor(dueAt).getTime()
+    const parsed = task.aiContext ? safeJsonParse<unknown>(task.aiContext) : null
+    const context = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed : task.aiContext ? { rawContext: task.aiContext } : {}
+    previousContext = task.aiContext
+    deadlineData = { dueAt, daysToComplete: Math.max(1, Math.round((end - start) / 86_400_000) + 1), aiContext: JSON.stringify({ ...context, userSetDueAt: true }) }
+  }
+  const result = await prisma.microTask.updateMany({
+    where: dueAt ? { ...where, aiContext: previousContext } : where,
+    data: { title, description, ...deadlineData },
+  })
+  return result.count > 0
 }
 
 export async function updateMicroTaskProgress(taskId: string, userId: string, progressPercent: number) {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { CalendarDays, ChevronLeft, ChevronRight, Route, Target } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight, Target } from 'lucide-react'
 
 import { BaseModal } from '@/features/modals/BaseModal'
 import { useConfirmMonthPlanMutation, useGenerateMonthPlanAiDraftMutation, type MonthPlan, type WebMapGoal } from '@/features/web-map/services/web-map.api'
@@ -29,7 +29,7 @@ type MonthsTabProps = {
   historicalGoals?: Array<Pick<WebMapGoal, 'id' | 'title' | 'sphere'>>
 }
 
-export function MonthsTab({ months, selectedMonth, selectMonth, compact = false, onOpenDailyCycle, goals = EMPTY_GOALS, historicalGoals = [] }: MonthsTabProps) {
+export function MonthsTab({ months, selectedMonth, selectMonth, compact = false, goals = EMPTY_GOALS, historicalGoals = [] }: MonthsTabProps) {
   const [modalMode, setModalMode] = useState<ModalMode>(null)
   const [focus, setFocus] = useState('')
   const [actions, setActions] = useState(['', '', ''])
@@ -48,7 +48,8 @@ export function MonthsTab({ months, selectedMonth, selectMonth, compact = false,
   const month = selectedMonth?.month ?? fallbackDate.getMonth() + 1
   const year = selectedMonth?.year ?? fallbackDate.getFullYear()
   const plan = months.find((item) => item.month === month && item.year === year) ?? null
-  const isResult = plan?.status === 'done' || plan?.status === 'skipped'
+  const planSphere = [...goals, ...historicalGoals].find(goal => goal.id === plan?.goalIds[0])?.sphere ?? ''
+  const displayPlan = (value: string) => displayWebMapText(value, planSphere)
   const selectAdjacentMonth = (direction: -1 | 1) => {
     const next = adjacentMonth(month, year, direction)
     selectMonth?.(next.month, next.year)
@@ -185,41 +186,16 @@ export function MonthsTab({ months, selectedMonth, selectMonth, compact = false,
           <Target aria-hidden="true" className="mt-0.5 h-7 w-7 shrink-0 text-sky-300" />
           <div className="min-w-0">
             <h2 className="text-base font-semibold">МІСЯЧНИЙ ФОКУС</h2>
-            <p className="mt-1 break-words text-sm text-slate-300">{plan?.focus?.trim() || 'Місячний фокус ще не сформований.'}</p>
+            <p className="mt-1 break-words text-sm text-slate-300">{plan?.focus?.trim() ? displayPlan(plan.focus) : 'Місячний фокус ще не сформований.'}</p>
           </div>
         </div>
       </article>
 
-      <details className="rounded-2xl border border-blue-400/25 bg-[#0c2037] px-3">
-        <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold">
-          <span className="min-w-0"><span className="flex items-center gap-2"><CalendarDays aria-hidden="true" className="h-5 w-5 text-sky-300" /> МІСЯЧНИЙ ПЛАН</span><span className="mt-1 block text-xs font-normal text-slate-300">Ключові дії та пріоритети</span></span>
-          <ChevronRight aria-hidden="true" className="h-5 w-5 text-sky-200" />
-        </summary>
-        {plan?.actions.length ? <ol className="space-y-2 pb-3 text-sm leading-5 text-slate-300">{plan.actions.slice(0, 3).map((action, index) => <li key={`${index}-${action}`} className="break-words">{index + 1}. {action}</li>)}</ol> : <p className="pb-3 text-sm leading-5 text-slate-300">Дії для цього місяця ще не сформовані.</p>}
-      </details>
-
-      <button type="button" onClick={onOpenDailyCycle} disabled={!onOpenDailyCycle} className="flex min-h-11 w-full items-center gap-3 rounded-2xl border border-blue-400/25 bg-[#0c2037] p-3 text-left disabled:opacity-60">
-        <CalendarDays aria-hidden="true" className="h-7 w-7 shrink-0 text-sky-300" />
-        <span className="min-w-0 flex-1"><span className="block text-base font-semibold">ЩОДЕННІ ДІЇ</span><span className="mt-1 block text-sm text-slate-300">Ранок · День · Вечір</span></span>
-        <ChevronRight aria-hidden="true" className="h-5 w-5 text-sky-200" />
+      <button type="button" aria-label={plan ? 'Відкрити план місяця' : 'Сформувати план'} disabled={confirmState.isLoading} onClick={event => openModal(!plan || plan.status === 'planned' ? 'edit' : 'view', event.currentTarget)} className="flex min-h-14 w-full items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-secondary)] p-3 text-left disabled:opacity-55">
+        <span className="min-w-0"><span className="flex items-center gap-2 text-sm font-semibold"><CalendarDays aria-hidden="true" className="h-5 w-5 text-[rgb(var(--accent-soft-rgb))]" /> МІСЯЧНИЙ ПЛАН</span><span className="mt-1 block text-xs text-[var(--text-secondary)]">{plan ? 'Ключові дії та пріоритети' : 'План на цей місяць ще не сформований'}</span></span>
+        <ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0 text-[rgb(var(--accent-soft-rgb))]" />
       </button>
-
-      <details className="rounded-2xl border border-blue-400/25 bg-[#0c2037] px-3">
-        <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold">
-          <span className="min-w-0"><span className="flex items-center gap-2"><Route aria-hidden="true" className="h-5 w-5 text-sky-300" /> ШЛЯХ РОЗВИТКУ</span><span className="mt-1 block text-xs font-normal text-slate-300">Системні зміни цього місяця</span></span>
-          <ChevronRight aria-hidden="true" className="h-5 w-5 text-sky-200" />
-        </summary>
-        <p className="pb-3 text-sm leading-5 text-slate-300">{plan?.aiAnalysis?.trim() || 'Системні зміни цього місяця ще не збережені.'}</p>
-      </details>
-
-      <button
-        type="button"
-        disabled={confirmState.isLoading}
-        onClick={(event) => openModal(!plan || plan.status === 'planned' ? 'edit' : 'view', event.currentTarget)}
-        className="hero-cta-primary min-h-11 w-full rounded-2xl text-sm disabled:cursor-not-allowed disabled:opacity-55"
-      >
-        {!plan ? 'СФОРМУВАТИ ПЛАН' : plan.status === 'planned' ? 'ПЕРЕГЛЯНУТИ ПЛАН' : isResult ? 'ПЕРЕГЛЯНУТИ РЕЗУЛЬТАТ' : 'ВІДКРИТИ ПЛАН МІСЯЦЯ'}
-      </button>
+      {plan?.aiAnalysis?.trim() ? <section className="rounded-2xl bg-[var(--bg-secondary)] p-3"><h2 className="text-sm font-semibold">АНАЛІЗ МІСЯЦЯ</h2><p className="mt-2 text-sm leading-5 text-[var(--text-secondary)]">{displayPlan(plan.aiAnalysis)}</p></section> : null}
 
       <BaseModal isOpen={modalMode !== null} onClose={closeModal} fitVisualViewport containerClassName="z-[100] px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(5.5rem,env(safe-area-inset-bottom))]" panelClassName="max-h-[80vh] max-w-lg overflow-y-auto overscroll-contain rounded-2xl border border-blue-400/25 bg-[#07192d] p-4 shadow-xl">
         <section ref={modalRef} role="dialog" aria-modal="true" aria-labelledby="month-plan-title" onKeyDown={trapFocus} className="min-w-0 text-white">
@@ -230,8 +206,8 @@ export function MonthsTab({ months, selectedMonth, selectMonth, compact = false,
           {saveSuccess && <p role="status" className="mt-3 text-sm text-emerald-200">План збережено.</p>}
           {modalMode === 'view' ? <div className="mt-4 space-y-3 text-sm text-slate-200">
             <p><span className="text-slate-400">Річна ціль:</span> {plan ? displayWebMapText([...goals, ...historicalGoals].find((goal) => goal.id === plan.goalIds[0])?.title ?? 'Не вказано', [...goals, ...historicalGoals].find((goal) => goal.id === plan.goalIds[0])?.sphere ?? '') : 'Дані оновлюються…'}</p>
-            <p><span className="text-slate-400">Фокус:</span> {plan?.focus ?? 'Дані оновлюються…'}</p>
-            {plan?.actions.length ? <ol className="space-y-2"><li className="text-slate-400">Дії:</li>{plan.actions.slice(0, 3).map((action, index) => <li key={`${index}-${action}`}>{index + 1}. {action}</li>)}</ol> : null}
+            <p><span className="text-slate-400">Фокус:</span> {plan?.focus ? displayPlan(plan.focus) : 'Дані оновлюються…'}</p>
+            {plan?.actions.length ? <ol className="space-y-2"><li className="text-slate-400">Дії:</li>{plan.actions.slice(0, 3).map((action, index) => <li key={`${index}-${action}`}>{index + 1}. {displayPlan(action)}</li>)}</ol> : null}
             {plan?.status === 'active' && <button type="button" onClick={() => { setSaveSuccess(false); setModalMode('edit') }} className="mt-2 min-h-11 w-full rounded-xl border border-blue-400/25 text-sm font-semibold text-sky-100">ЗМІНИТИ ПЛАН</button>}
           </div> : <div className="mt-4">
             <div className="grid grid-cols-2 gap-2" role="group" aria-label="Спосіб формування плану">

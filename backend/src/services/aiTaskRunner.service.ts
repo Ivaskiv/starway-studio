@@ -75,6 +75,7 @@ export async function runRegisteredAiTask<T>(
       throttleMs: descriptor.throttleMs ?? config.throttleMs,
       duplicateWindowMs: descriptor.duplicateWindowMs ?? Math.max(config.cachePolicy.ttlSeconds * 1000, config.timeoutMs),
       disableCooldownMs: descriptor.disableCooldownMs,
+      rememberPayloadOnSuccess: taskType === 'daily_analysis',
       retries: descriptor.retries ?? config.retryPolicy.retries,
       baseDelayMs: descriptor.baseDelayMs ?? config.retryPolicy.baseDelayMs,
     },

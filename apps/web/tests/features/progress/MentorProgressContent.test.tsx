@@ -12,7 +12,8 @@ const latestWheel = vi.fn(() => ({ data: undefined, isLoading: false, isFetching
 const wheelEligibility = vi.fn(() => ({ data: { eligibility: 'subscription_required' }, isLoading: false, isFetching: false, isError: false, refetch: vi.fn() }))
 const downloadWheelPdf = vi.fn(() => ({ unwrap: () => Promise.resolve() }))
 const navigate = vi.fn()
-vi.mock('react-router-dom', () => ({ useLocation: () => routeState, useNavigate: () => navigate }))
+vi.mock('react-router-dom', () => ({
+  useSearchParams: () => [new URLSearchParams(routeState.search), vi.fn()], useLocation: () => routeState, useNavigate: () => navigate }))
 vi.mock('@/features/progress/services/progress.api', () => ({ useGetEntryHistoryQuery: (...args: unknown[]) => entryQuery(...args) }))
 const progressQueries = {
   summary: vi.fn(() => ({ data: { xp: { level: 4, nextLevelXp: 100, currentLevelXp: 25 }, rewards: { bitMind: 99 }, streak: { current: 6 } } })),
@@ -99,7 +100,7 @@ describe('MentorProgressContent', () => {
     routeState.search = '?panel=web-map'
     await act(async () => root.render(createElement(MiniAppTrackerSection, { currentDay: 9 })))
     expect(container.textContent).toContain('WEB MAP EXISTING VIEW')
-    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent?.includes('МОЇ ЦІЛІ'))!.click())
+    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent?.includes('ABSYSTEM'))!.click())
     expect(navigate).toHaveBeenCalledWith('/miniapp/tracker')
     await act(async () => root.unmount())
     routeState.search = ''
@@ -358,7 +359,7 @@ describe('MentorProgressContent', () => {
     await act(async () => root.render(createElement(MiniAppTrackerSection, { currentDay: 9 })))
     expect(container.textContent).toContain('КОЛЕСО БАЛАНСУ')
     expect(entryQuery).toHaveBeenLastCalledWith(undefined, { skip: true })
-    const back = [...container.querySelectorAll('button')].find(button => button.textContent?.includes('МОЇ ЦІЛІ'))!
+    const back = [...container.querySelectorAll('button')].find(button => button.textContent?.includes('ABSYSTEM'))!
     await act(async () => back.click())
     expect(navigate).toHaveBeenLastCalledWith('/miniapp/tracker')
     routeState.search = ''
@@ -372,11 +373,11 @@ describe('MentorProgressContent', () => {
     routeState.search = ''
     const { default: MiniAppTrackerSection } = await import('@/features/social/components/MiniAppTrackerSection')
     const markup = renderToStaticMarkup(createElement(MiniAppTrackerSection, { currentDay: 9 }))
-    expect((markup.match(/Мої цілі/g) ?? [])).toHaveLength(1)
+    expect((markup.match(/ABSYSTEM/g) ?? [])).toHaveLength(1)
     expect(markup).toContain('Прогрес програми та ключові блоки')
     expect(markup).toContain('lucide-target')
-    expect(markup.indexOf('Мої цілі')).toBeLessThan(markup.indexOf('data-compact-metrics'))
-    expect((markup.match(/data-program-milestone/g) ?? [])).toHaveLength(5)
+    expect(markup.indexOf('ABSYSTEM')).toBeLessThan(markup.indexOf('data-compact-metrics'))
+    expect((markup.match(/data-program-milestone/g) ?? [])).toHaveLength(4)
     expect(markup).toContain('aria-label="Відкрити історію точки запуску"')
   })
 
@@ -463,7 +464,7 @@ describe('MentorProgressContent', () => {
     await click('Мій результат')
     expect(container.textContent).toContain('Збережений звіт не підтверджено')
     expect(container.textContent).not.toContain('Питання 1')
-    await click('Мої цілі')
+    await click('ABSYSTEM')
     expect(navigate).toHaveBeenCalledWith('/miniapp/tracker')
     expect(container.querySelector('.sticky')).not.toBeNull()
     await act(async () => root.unmount())
@@ -536,38 +537,60 @@ describe('MentorProgressContent', () => {
     expect(markup).toContain('>4<')
     expect(markup).toContain('Сесії')
     expect(markup).toContain('>2<')
-    expect(markup).toContain('Streak')
+    expect(markup).toContain('Дні поспіль')
     expect(markup).toContain('>6<')
     expect(markup).not.toContain('BITMIND')
     expect(markup).not.toContain('Наступний крок')
     expect(markup).not.toContain('Наступна віха')
     expect(markup).toContain('WEB-Карта')
-    expect((markup.match(/data-program-milestone/g) ?? [])).toHaveLength(5)
-    expect((markup.match(/data-program-timeline=/g) ?? [])).toHaveLength(1)
+    expect((markup.match(/data-program-milestone/g) ?? [])).toHaveLength(4)
+    expect((markup.match(/data-program-stages=/g) ?? [])).toHaveLength(1)
+    expect(markup).not.toContain('data-program-timeline=')
+    expect(markup).not.toContain('data-active-arc=')
     expect((markup.match(/data-milestone-state="active"/g) ?? [])).toHaveLength(1)
     expect((markup.match(/data-milestone-state="completed"/g) ?? [])).toHaveLength(2)
-    expect((markup.match(/data-milestone-state="future"/g) ?? [])).toHaveLength(2)
+    expect((markup.match(/data-milestone-state="future"/g) ?? [])).toHaveLength(1)
     const activeMilestone = markup.split('data-milestone-state="active"')[1].split('data-program-milestone')[0]
-    expect(activeMilestone).toContain('data-active-arc="true"')
-    expect(activeMilestone).toContain('border-t-[rgb(var(--accent-soft-rgb))]')
-    expect(activeMilestone).toContain('border-[rgba(var(--accent-soft-rgb),0.55)]')
+    expect(activeMilestone).toContain('WEB-Карта')
+    expect(activeMilestone).toContain('border-[var(--border)]')
     expect(activeMilestone).toContain('lucide-chevron-right')
-    expect(activeMilestone).toContain('shadow-[0_0_8px_rgba(var(--accent-rgb),0.3)]')
-    expect(activeMilestone).toContain('py-2.5')
-    expect(activeMilestone).toContain('shadow-sm')
+    expect(activeMilestone).toContain('p-3')
+    expect(activeMilestone).not.toContain('shadow-sm')
     expect((activeMilestone.match(/<svg/g) ?? [])).toHaveLength(2)
     expect((markup.split('data-milestone-state="completed"')[1].split('data-program-milestone')[0].match(/<svg/g) ?? [])).toHaveLength(2)
-    expect(markup).toContain('before:bg-[rgb(var(--accent-soft-rgb))]')
+    expect(markup).not.toContain('before:bg-[rgb(var(--accent-soft-rgb))]')
     expect(markup.split('data-milestone-state="completed"')[1].split('data-program-milestone')[0]).toContain('text-[var(--semantic-success)]')
-    expect(markup).toContain('before:left-3')
-    expect(markup).toContain('before:-translate-x-1/2')
-    expect(markup.split('data-milestone-state="completed"')[1].split('data-program-milestone')[0]).toContain('border-[var(--semantic-success)]')
-    expect(markup.split('data-milestone-state="future"')[1].split('data-program-milestone')[0]).toContain('border-[var(--text-muted)]')
+    expect(markup).not.toContain('before:left-3')
+    expect(markup).not.toContain('before:-translate-x-1/2')
+    expect(markup.split('data-milestone-state="completed"')[1].split('data-program-milestone')[0]).toContain('border-[var(--border)]')
+    expect(markup.split('data-milestone-state="future"')[1].split('data-program-milestone')[0]).toContain('Мій день')
     expect((markup.match(/Колесо балансу/g) ?? [])).toHaveLength(1)
-    expect(['Точка запуску', 'Колесо балансу', 'WEB-Карта', 'ABsystem', 'Щоденний цикл'].map(label => markup.indexOf(label))).toEqual(
-      ['Точка запуску', 'Колесо балансу', 'WEB-Карта', 'ABsystem', 'Щоденний цикл'].map(label => markup.indexOf(label)).sort((a, b) => a - b),
+    expect(['Точка запуску', 'Колесо балансу', 'WEB-Карта', 'Мій день'].map(label => markup.indexOf(label))).toEqual(
+      ['Точка запуску', 'Колесо балансу', 'WEB-Карта', 'Мій день'].map(label => markup.indexOf(label)).sort((a, b) => a - b),
     )
     expect(markup).toContain('grid-cols-3')
+  })
+
+  it('uses the shared journey card geometry in compact mode', async () => {
+    const { default: MentorProgressContent } = await import('@/features/progress/components/MentorProgressContent')
+    const { dashboardDesignSystem } = await import('@/styles/design-system')
+    const markup = renderToStaticMarkup(createElement(MentorProgressContent, { compact: true }))
+    const doc = new DOMParser().parseFromString(markup, 'text/html')
+    const cards = [...doc.querySelectorAll('[data-card-id]')]
+
+    expect(cards).toHaveLength(4)
+
+    const sharedClasses = dashboardDesignSystem.journey.cardWrap.split(/\s+/)
+    for (const [index, card] of cards.entries()) {
+      expect([...card.classList]).toEqual(expect.arrayContaining(sharedClasses))
+      expect(card.classList.contains('flex-1')).toBe(false)
+
+      const node = index % 2 === 0
+        ? card.nextElementSibling
+        : card.previousElementSibling
+
+      expect(node?.getAttribute('data-node-id')).toBe(card.getAttribute('data-card-id'))
+    }
   })
 
   it('keeps the non-compact progress structure available', async () => {
@@ -577,45 +600,169 @@ describe('MentorProgressContent', () => {
 
     expect(markup).toContain('Структура прогресу')
     expect(markup).toContain('BITMIND')
+    expect(markup).toContain('Ранок: не розпочато')
+    expect(markup).toContain('Вечір: не розпочато')
     expect(markup).not.toContain('data-mentor-progress="compact"')
   })
 
   it('shows persisted cycle activity independently of onboarding and opens the existing cycle route', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    })
     routeState.search = ''
     navigate.mockClear()
     webMapStatus = 'done'
     const entries = [{
-      id: 'daily-1',
+      id: 'daily-1', userId: 'user-1', date: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date()) + 'T12:00:00.000Z', status: 'PARTIAL',
       content: { morning: { identity: 'Відповідь' }, morningMeta: { completedAt: '2026-11-26T08:30:00Z' } },
     }]
     const taskResponse = { data: Array.from({ length: 7 }, () => ({ status: 'PENDING', sphere: 'health' })) }
-    progressQueries.dailyHistory.mockReturnValueOnce({ data: entries })
-    progressQueries.microTasks.mockReturnValueOnce(taskResponse)
+    const previousDailyHistory = progressQueries.dailyHistory.getMockImplementation()!
+    const previousMicroTasks = progressQueries.microTasks.getMockImplementation()!
+
+    progressQueries.dailyHistory.mockReturnValue({ data: entries })
+    progressQueries.microTasks.mockReturnValue(taskResponse)
     const { default: MiniAppTrackerSection } = await import('@/features/social/components/MiniAppTrackerSection')
     const container = document.createElement('div')
     const root = createRoot(container)
     try {
       await act(async () => root.render(createElement(MiniAppTrackerSection, { currentDay: 9 })))
       const cycle = [...container.querySelectorAll('[data-program-milestone]')].find(
-        row => row.textContent?.includes('Щоденний цикл'),
+        row => row.textContent?.includes('Мій день'),
       )!
       expect(cycle.getAttribute('data-milestone-state')).toBe('active')
-      expect(cycle.textContent).toContain('Ранок збережено')
-      expect(cycle.textContent).toContain('7 активних · 0/7')
+      expect(cycle.querySelector('[data-session-status="morning"]')?.textContent?.trim()).toBe('Збережено')
+      expect(cycle.textContent).toContain('Завдання на день')
+      expect(cycle.textContent).toContain('Власні та рекомендовані')
+      expect(cycle.querySelectorAll('[data-day-overview]')).toHaveLength(1)
+      expect(cycle.textContent).not.toContain('7 активних · 0/7')
       expect(cycle.textContent).not.toContain('Ще ні')
       const webMap = [...container.querySelectorAll('[data-program-milestone]')].find(
         row => row.textContent?.includes('WEB-Карта'),
       )!
       expect(webMap.getAttribute('data-milestone-state')).toBe('completed')
       expect(webMap.textContent).toContain('Готово')
-      expect(container.textContent).toContain('Ціль не підтверджено')
-      await act(async () => cycle.querySelector<HTMLButtonElement>('button[aria-label="Відкрити щоденний цикл"]')!.click())
-      expect(navigate.mock.calls).toEqual([['/miniapp/daily-cycle']])
+      expect(container.textContent).not.toContain('Ціль не підтверджено')
+      await act(async () => cycle.querySelector<HTMLButtonElement>('button[aria-label="Почати вечір"]')!.click())
+      expect(document.querySelector('[data-cycle-session="evening"]')).not.toBeNull()
+      expect(navigate).not.toHaveBeenCalled()
+
+      const taskButton = [...document.querySelectorAll('button')]
+        .find(button => button.textContent === 'ПЕРЕЙТИ ДО ЗАВДАНЬ')
+
+      expect(taskButton).toBeDefined()
+      await act(async () => taskButton!.click())
+
+      const { ROUTES } = await import('@/config/routes')
+      expect(navigate.mock.calls).toEqual([
+        [`${ROUTES.TASKS}?date=2026-12-17`],
+      ])
+      expect(document.querySelector('[data-cycle-session]')).toBeNull()
+      await act(async () => cycle.querySelector<HTMLButtonElement>('button[aria-label="Відкрити ранкову сесію"]')!.click())
+      expect(document.querySelector('[data-cycle-session="morning"]')).not.toBeNull()
+      expect(navigate).toHaveBeenCalledTimes(1)
+
+      const closeMorning = document.querySelector<HTMLButtonElement>(
+        '[aria-labelledby="day-session-title"] button[aria-label="Закрити"]',
+      )
+      expect(closeMorning).not.toBeNull()
+      await act(async () => closeMorning!.click())
+      expect(document.querySelector('[data-cycle-session]')).toBeNull()
+      await act(async () => cycle.querySelector<HTMLButtonElement>('button[aria-label="Відкрити завдання на день"]')!.click())
+      expect(navigate).toHaveBeenLastCalledWith(ROUTES.TASKS)
+      const openDay = [...cycle.querySelectorAll('button')].find(button => button.textContent?.trim() === 'ВІДКРИТИ МІЙ ДЕНЬ')!
+      await act(async () => openDay.click())
+      expect(navigate).toHaveBeenLastCalledWith('/miniapp/daily-cycle')
     } finally {
       await act(async () => root.unmount())
+      progressQueries.dailyHistory.mockImplementation(previousDailyHistory)
+      progressQueries.microTasks.mockImplementation(previousMicroTasks)
       webMapStatus = 'active'
       vi.unstubAllGlobals()
     }
   })
+  it('isolates today by Kyiv date and user and distinguishes persisted states', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-15T22:30:00Z'))
+    const { default: MentorProgressContent } = await import('@/features/progress/components/MentorProgressContent')
+    const entry = (date: string, content: object, status = 'IN_PROGRESS', userId = 'user-1') => ({ id: date + userId, userId, date: `${date}T12:00:00.000Z`, status, content })
+    const morning = { morning: { identity: 'а' }, morningMeta: { completedAt: '2026-12-16T08:00:00Z' } }
+    const evening = { energy_in: 'а', energy_out: 'б', program: 'в', power_source: 'г', win: 'д' }
+    const render = (entries: any[], flags = {}) => {
+      progressQueries.dailyHistory.mockReturnValueOnce({ data: entries, ...flags } as any)
+      return renderToStaticMarkup(createElement(MentorProgressContent, { compact: true, onOpenDailyCycle: vi.fn() }))
+    }
+    try {
+      const yesterday = entry('2026-12-15', { ...morning, evening, eveningMeta: { completedAt: '2026-12-15T20:00:00Z' } }, 'COMPLETED')
+      const other = entry('2026-12-16', morning, 'COMPLETED', 'other-user')
+      let html = render([yesterday, other])
+      expect(html).toContain('16.12.2026')
+      expect(html).toMatch(/data-session-status="morning"[^>]*>\s*Не розпочато\s*<\//)
+      expect(html).toContain('Почати ранок')
+      expect(html).not.toContain('Ранок і вечір збережено')
+      html = render([entry('2026-12-16', { morning: { identity: 'а' } })])
+      expect(html).toMatch(/data-session-status="morning"[^>]*>\s*Чернетка\s*<\//)
+      html = render([entry('2026-12-16', morning)])
+      expect(html).toMatch(/data-session-status="morning"[^>]*>\s*Збережено\s*<\//)
+      expect(html).toMatch(/data-session-status="evening"[^>]*>\s*Не розпочато\s*<\//)
+      expect(html).toContain('Почати вечір')
+      html = render([entry('2026-12-16', { ...morning, evening })])
+      expect(html).toMatch(/data-session-status="evening"[^>]*>\s*Збережено\s*<\//)
+      expect(html).toContain('День не завершено')
+      expect(html).toContain('Переглянути аналіз')
+      html = render([entry('2026-12-16', { ...morning, evening }, 'COMPLETED')])
+      expect(html).toContain('День завершено')
+      expect(html).toContain('Переглянути день')
+      expect(render([entry('2026-12-16', { ...morning, evening }, 'COMPLETED_LATE')])).toContain('День завершено')
+      expect(render([yesterday], { isLoading: true })).toContain('Завантажуємо')
+      expect(render([yesterday], { isError: true })).toContain('Не вдалося завантажити')
+      vi.setSystemTime(new Date('2026-12-16T22:30:00Z'))
+      expect(render([entry('2026-12-16', morning)])).toContain('17.12.2026')
+      expect(render([entry('2026-12-16', morning)])).toMatch(/data-session-status="morning"[^>]*>\s*Не розпочато\s*<\//)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('updates the visible date and refreshes history at the Kyiv day boundary', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-16T21:59:30Z'))
+    const refetch = vi.fn()
+    progressQueries.dailyHistory.mockReturnValue({ data: [], refetch } as any)
+    const { default: MentorProgressContent } = await import('@/features/progress/components/MentorProgressContent')
+    const container = document.createElement('div'); const root = createRoot(container)
+    try {
+      await act(async () => root.render(createElement(MentorProgressContent, { compact: true })))
+      expect(container.textContent).toContain('16.12.2026')
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+      expect(container.textContent).toContain('17.12.2026')
+      expect(refetch).toHaveBeenCalledOnce()
+    } finally {
+      await act(async () => root.unmount())
+      progressQueries.dailyHistory.mockReset().mockReturnValue({ data: [{ id: 'session-1' }, { id: 'session-2' }] })
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    }
+  })
+
 })
+
+
+vi.mock('@/features/daily-cycle/pages/DailyCyclePage', () => ({
+  DailyCycleFlow: ({
+    initialSession,
+    onOpenMicroTasks,
+  }: {
+    initialSession: 'morning' | 'evening'
+    onOpenMicroTasks?: (dateKey?: string) => void
+  }) => createElement(
+    'div',
+    { 'data-cycle-session': initialSession },
+    createElement('button', {
+      type: 'button',
+      onClick: () => onOpenMicroTasks?.('2026-12-17'),
+    }, 'ПЕРЕЙТИ ДО ЗАВДАНЬ'),
+  ),
+}))

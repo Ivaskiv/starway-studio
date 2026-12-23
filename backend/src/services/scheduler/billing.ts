@@ -8,7 +8,9 @@ import { sendOpsTelegramMessage } from '../../lib/telegram.js'
 import { buildEcosystemPaymentCheckoutUrl,resolveEcosystemPaymentTarget } from '../../modules/subscriptions/payments/business/service.js'
 import { NotificationEvent } from '../notifications/NotificationEvent.js'
 import { notificationService } from '../notifications/NotificationService.js'
-import { ensureNotificationPreferenceTableAvailability,getActivityGapDays,getUtcDateKey,readSettingsText,resolvePrimaryProductKey,type SchedulerNotifier } from './common.js'
+import { notificationJobService } from '../notifications/services/NotificationJobService.js'
+import { resolveNotificationType } from '../notifications/domain/notificationPolicy.js'
+import { ensureNotificationPreferenceTableAvailability,getActivityGapDays,getMinutesInTimezone,getUtcDateKey,readSettingsText,resolvePrimaryProductKey,subscriptionExpiryIdempotencyKey,type SchedulerNotifier } from './common.js'
 
 export async function scheduleInactivityComeback(
   thresholdDays: number,
@@ -135,16 +137,15 @@ export async function scheduleInactivityComeback(
 
 export async function scheduleBillingExpiryWarning(deps?: {
   db?: typeof prisma
-  notifier?: SchedulerNotifier
   now?: Date
   skipAvailabilityCheck?: boolean
+  enqueueOnce?: typeof notificationJobService.enqueueOnce
 }): Promise<void> {
   if (!(deps?.skipAvailabilityCheck ?? false) && !(await ensureNotificationPreferenceTableAvailability())) return
 
   const database = deps?.db ?? prisma
-  const notifier = deps?.notifier ?? notificationService
   const now = deps?.now ?? new Date()
-  const limit = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000)
+  const limit = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
 
   const subscriptions = await database.productSubscription.findMany({
     where: {
@@ -158,6 +159,7 @@ export async function scheduleBillingExpiryWarning(deps?: {
       },
     },
     select: {
+      id: true,
       userId: true,
       amount: true,
       expiresAt: true,
@@ -172,6 +174,7 @@ export async function scheduleBillingExpiryWarning(deps?: {
             select: {
               telegramEnabled: true,
               subscriptionEnabled: true,
+              timezone: true,
             },
           },
         },
@@ -179,25 +182,47 @@ export async function scheduleBillingExpiryWarning(deps?: {
     },
   })
 
-  for (const subscription of subscriptions) {
+  const prioritized = [...subscriptions].sort((left, right) => {
+    const matches = (item: typeof left) => {
+      const target = resolveEcosystemPaymentTarget(Number(item.amount ?? 0))
+      return target?.productId === (item.product.code === 'absystem' ? 'absystem_ai' : item.product.code)
+    }
+    return Number(matches(right)) - Number(matches(left))
+  })
+  for (const subscription of prioritized) {
     const preferences = subscription.user.notificationPreference
     if (!preferences?.telegramEnabled || !preferences.subscriptionEnabled) continue
+    const localMinutes = getMinutesInTimezone(now, preferences.timezone)
+    if (localMinutes < 10 * 60 || localMinutes >= 10 * 60 + 15) continue
 
+    const daysLeft = Math.ceil((subscription.expiresAt!.getTime() - now.getTime()) / (24 * 60 * 60 * 1000))
+    if (daysLeft !== 3 && daysLeft !== 1) continue
     const amount = Number(subscription.amount ?? 0)
     const target = resolveEcosystemPaymentTarget(amount)
-    if (!target) continue
-
-    const paymentUrl = await buildEcosystemPaymentCheckoutUrl(target.productId, target.planId, subscription.userId)
-    await notifier.schedule(NotificationEvent.SUBSCRIPTION_EXPIRING, subscription.userId, new Date(), {
+    const productCode = subscription.product.code
+    let paymentUrl: string | null = null
+    if (target && target.productId === (productCode === 'absystem' ? 'absystem_ai' : productCode)) {
+      try { paymentUrl = await buildEcosystemPaymentCheckoutUrl(target.productId, target.planId, subscription.userId) }
+      catch (error) { console.warn('[scheduler] subscription renewal URL unavailable', { userId: subscription.userId, error: error instanceof Error ? error.message : 'unknown_error' }) }
+    }
+    const idempotencyKey = subscriptionExpiryIdempotencyKey(subscription.userId, daysLeft, now, preferences.timezone)
+    const payload = {
+      idempotencyKey,
+      productSubscriptionId: subscription.id,
       expires_at: subscription.expiresAt?.toISOString() ?? null,
       payment_url: paymentUrl,
       renewal_url: paymentUrl,
       product_code: subscription.product.code,
       amount,
-      daysLeft: Math.ceil((subscription.expiresAt!.getTime() - now.getTime()) / (24 * 60 * 60 * 1000)),
-      days_left: Math.ceil((subscription.expiresAt!.getTime() - now.getTime()) / (24 * 60 * 60 * 1000)),
+      daysLeft,
+      days_left: daysLeft,
       lifecycle_stage: 'focus_active',
-    }).catch(error => {
+    }
+    await (deps?.enqueueOnce ?? notificationJobService.enqueueOnce.bind(notificationJobService))(
+      resolveNotificationType(NotificationEvent.SUBSCRIPTION_EXPIRING),
+      { event: NotificationEvent.SUBSCRIPTION_EXPIRING, userId: subscription.userId, payload },
+      now, idempotencyKey,
+    ).catch(error => {
       console.error('[scheduler] failed to schedule subscription expiry warning', {
         userId: subscription.userId,
         error: error instanceof Error ? error.message : 'unknown_error',

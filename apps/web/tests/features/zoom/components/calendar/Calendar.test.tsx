@@ -128,7 +128,10 @@ describe('Zoom Calendar coach presentation', () => {
     expect(empty).toContain('09:00')
     expect(empty).toContain('21:00')
     expect(empty).toContain('session=morning&amp;date=2026-09-01')
-    expect(render([{ date: '2026-09-01T12:00:00Z', content: { morning: { q1: 'відповідь' } } }])).toContain('У процесі')
+    const saved = render([{ date: '2026-09-01T12:00:00Z', content: { morning: { q1: 'відповідь' } } }])
+    expect(saved).toContain('У процесі')
+    expect(saved).toContain('/miniapp/journal?date=2026-09-01')
+    expect(saved).toContain('ПЕРЕГЛЯНУТИ ПІДСУМОК ДНЯ')
     state.currentDate = previousDate
     state.weekDays = previousDays
   })

@@ -88,6 +88,19 @@ describe('MainLayout zoom shell ownership', () => {
     }
   })
 
+  it('hides breadcrumbs only for Mini App tasks', async () => {
+    state.auth.user = { id: 'user-1', role: 'USER' }
+    state.auth.role = 'USER'
+    const { default: MainLayout } = await import('./MainLayout')
+    const renderPath = (path: string) => renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [path] },
+      createElement(Routes, undefined, createElement(Route, { element: createElement(MainLayout, { dashboard: true }) },
+        createElement(Route, { path, element: createElement('div', undefined, 'CONTENT') })))))
+    expect(renderPath('/app/dashboard/tasks')).not.toContain('BREADCRUMB')
+    expect(renderPath('/app/dashboard/cycle')).toContain('BREADCRUMB')
+    telegramRuntime.miniApp = false
+    expect(renderPath('/app/dashboard/tasks')).toContain('BREADCRUMB')
+  })
+
   it('hides USER bottom nav for privileged staff on /app/dashboard/zoom', async () => {
     state.auth.user = { id: 'staff-1', role: 'ADMIN' }
     state.auth.role = 'ADMIN'

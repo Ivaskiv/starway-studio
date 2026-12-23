@@ -27,7 +27,7 @@ beforeEach(() => {
   mocks.find.mockImplementation(async ({ select }) => select ? Object.fromEntries(Object.keys(select).map(key => [key, structuredClone(row[key])])) : structuredClone(row))
   mocks.upsert.mockImplementation(async ({ update }) => { row = { ...row, ...update }; return structuredClone(row) })
   mocks.update.mockImplementation(async ({ data }) => { row = { ...row, ...data }; return structuredClone(row) })
-  mocks.generate.mockResolvedValue([])
+  mocks.generate.mockResolvedValue([{ id: 'generated' }])
 })
 afterEach(() => vi.useRealTimers())
 
@@ -38,13 +38,13 @@ async function post(regenerateMicroTasks = false) {
   return res
 }
 
-it('queues initial generation without rewriting a finalized entry', async () => {
+it('does not generate without selection or rewrite a finalized entry', async () => {
   const original = structuredClone(row)
   expect((await post()).statusCode).toBe(200)
   expect(row).toEqual(original)
   expect(mocks.upsert).not.toHaveBeenCalled()
   await vi.runAllTimersAsync()
-  expect(mocks.generate).toHaveBeenCalledWith('user', 'entry')
+  expect(mocks.generate).not.toHaveBeenCalled()
 })
 
 it('regenerates once, preserving finalized data and caching the complete entry', async () => {

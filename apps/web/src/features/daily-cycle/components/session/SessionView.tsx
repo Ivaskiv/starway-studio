@@ -32,6 +32,20 @@ interface SessionViewProps {
   onBack: () => void
 }
 
+const PROGRESS_WIDTH = [
+  'w-0',
+  'w-[10%]',
+  'w-[20%]',
+  'w-[30%]',
+  'w-[40%]',
+  'w-[50%]',
+  'w-[60%]',
+  'w-[70%]',
+  'w-[80%]',
+  'w-[90%]',
+  'w-full',
+] as const
+
 export function SessionView({
   session,
   dayNumber,
@@ -52,10 +66,11 @@ export function SessionView({
   onNext,
   onBack,
 }: SessionViewProps) {
+  const widthClass = PROGRESS_WIDTH[Math.max(0, Math.min(10, Math.round(progress / 10)))]
   const canProceed = answer.trim().length > 0
 
   return (
-    <div className={embedded ? 'space-y-4' : 'mx-auto max-w-3xl space-y-3 p-3.5'}>
+    <div className={embedded ? 'min-w-0 space-y-3' : 'mx-auto max-w-3xl min-w-0 space-y-3'}>
       <SessionHeader
         session={session}
         dayNumber={dayNumber}
@@ -82,14 +97,14 @@ export function SessionView({
             onSubmit={onNext}
           />
           {errorMessage ? (
-            <div className="mt-3 glass-card px-4 py-3">
+            <div className="mt-3 px-1 py-1">
               <p className="text-xs font-medium text-[rgb(248,113,113)]">
                 {errorMessage}
               </p>
             </div>
           ) : null}
           {isSubmitting && loadingMessage ? (
-            <div className="mt-3 glass-card px-4 py-3">
+            <div className="mt-3 px-1 py-1">
               <p className="flex items-center gap-2 text-xs font-medium text-[var(--text-muted)]">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 {loadingMessage}
@@ -99,22 +114,26 @@ export function SessionView({
         </MotionDiv>
       </AnimatePresence>
 
+      <div className="space-y-2">
+      <div role="progressbar" aria-label="Прогрес сесії" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.max(0, Math.min(100, progress))} className="mt-3 h-1.5 rounded-full bg-white/8">
+        <div className={`h-full rounded-full bg-[rgb(var(--accent-soft-rgb))] transition-all duration-300 ${widthClass}`} />
+      </div>
+      </div>
+
       <BottomNavBar
-        backLabel={current > 1 ? 'Попереднє' : 'Щоденник'}
-        centerText={`Крок ${current} з ${total}`}
+        backLabel="НАЗАД"
+        centerText={`КРОК ${current} З ${total}`}
+        appearance="daily-cycle"
         nextLabel={
           isSubmitting
-            ? (loadingMessage ?? 'Зберігаємо...')
+            ? (loadingMessage ?? 'ЗБЕРІГАЄМО…')
             : isLast
-              ? session === 'morning'
-                ? 'Зберегти і отримати завдання'
-                : 'Завершити вечірню сесію'
-              : 'Далі'
+              ? 'ЗБЕРЕГТИ'
+              : 'ДАЛІ'
         }
         nextDisabled={!canProceed || isSubmitting}
         onNext={onNext}
-        onBack={current > 1 ? onBack : undefined}
-        backHref={current > 1 ? undefined : '/dashboard/journal'}
+        onBack={onBack}
       />
     </div>
   )

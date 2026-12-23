@@ -1,6 +1,7 @@
 import toast from 'react-hot-toast'
 import { useEffect, useRef } from 'react'
 
+import { useRetryMorningMicrotasksMutation } from '@/features/daily-cycle/services/daily.api'
 import type { MicroTask as MicroTaskItem } from '@/features/microTask/types/types'
 import type { MicrotaskPromptIntent } from '@/features/daily-cycle/utils/dashboard.types'
 import {
@@ -20,6 +21,7 @@ export function useMicrotasks(
   derived: DashboardDerived,
   recovery: DashboardRecovery,
 ) {
+  const [retryMorningMicrotasks] = useRetryMorningMicrotasksMutation()
   const generationPollRef = useRef<number | null>(null)
   const {
     dashboardUser,
@@ -56,6 +58,7 @@ export function useMicrotasks(
     activeMicrotaskDateLabel,
     isRecoveryMicrotaskDate,
     morningAnswers,
+    microtaskContextEntry,
     visibleMicroTasks,
     visibleMicroTaskProgress,
     hasMorningAnswers,
@@ -116,7 +119,7 @@ export function useMicrotasks(
   }
 
   const handleGenerateMicroTasks = async () => {
-    if (!hasMorningAnswers || !morningAnswers) {
+    if (!hasMorningAnswers || !morningAnswers || !microtaskContextEntry?.id) {
       toast.error('Спершу закрий ранок')
       return
     }
@@ -124,11 +127,9 @@ export function useMicrotasks(
     closeMicrotaskPrompt()
 
     try {
-      await submitDailyCycle({
-        session: 'morning',
-        answers: morningAnswers,
-        date: `${activeMicrotaskDateKey}T12:00:00.000Z`,
-      }).unwrap()
+      const result = await retryMorningMicrotasks(microtaskContextEntry.id).unwrap()
+      if (result.result === 'failed') throw new Error('Generation failed')
+      await refetchMicroTasks()
       if (generationPollRef.current !== null) window.clearInterval(generationPollRef.current)
       let attempts = 0
       generationPollRef.current = window.setInterval(() => {

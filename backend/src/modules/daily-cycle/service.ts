@@ -10,6 +10,7 @@ export {
 export {
   saveDailyAnswer,
   saveDailySession,
+  retryCompletedDayAnalysis,
   skipDailyEntry,
 } from './session.js'
 

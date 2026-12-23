@@ -21,7 +21,8 @@ import { getTelegramAppUrl } from '../keyboards.js'
 import {
   buildCanonicalResultKeyboard,
 } from '@/products/ab-system/telegram/keyboard-policy.js'
-import { bold, escapeTelegramHtml, joinBlocks } from '../../../lib/telegram/messageFormatter.js'
+import { bold, escapeTelegramHtml, joinBlocks, resolveGreetingName } from '../../../lib/telegram/messageFormatter.js'
+export { resolveGreetingName } from '../../../lib/telegram/messageFormatter.js'
 import { telegramContentRegistry } from '../content/contentRegistry.js'
 import {
   type StartMessagePayload,
@@ -437,16 +438,6 @@ export async function buildUserSessionsMessage(userId: string): Promise<StartMes
     ]),
     buttons: [...paymentButtons, [{ text: '📅 ВІДКРИТИ МІЙ КАЛЕНДАР ZOOM', web_app: { url: userZoomCalendarUrl } }]],
   }
-}
-
-const NAME_PLACEHOLDER = /telegram-guest|\b(?:guest|admin|bot|test|team)\b|команд/i
-const NAME_INVALID_CHARS = /[&@#/_<>\d]|\p{Extended_Pictographic}/u
-
-/** Returns a usable first name or null for empty values and technical placeholders. */
-export function resolveGreetingName(raw: string | null | undefined): string | null {
-  const name = (raw ?? '').trim()
-  if (!name || NAME_PLACEHOLDER.test(name) || NAME_INVALID_CHARS.test(name)) return null
-  return name
 }
 
 // Same behaviour in every runtime: the paid trial Zoom offer is shown only

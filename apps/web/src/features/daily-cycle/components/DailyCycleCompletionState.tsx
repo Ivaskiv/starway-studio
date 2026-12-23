@@ -1,45 +1,46 @@
-import { useEffect, useRef, useState } from 'react'
-import { api } from '@/services/api'
-import { Button } from '@/ui'
+import { useRef, useState } from 'react'
+import { useRetryMorningMicrotasksMutation } from '@/features/daily-cycle/services/daily.api'
 import SessionSuccess from '@/features/daily-cycle/components/session/SessionSuccess'
 import type { DayAnalysis } from '@/features/daily-cycle/types/daily.types'
 import type { MicroTask } from '@/features/microTask/types/types'
-
-const retryApi = api.injectEndpoints({
-  endpoints: builder => ({
-    retryMorningMicrotasks: builder.mutation<{ result: 'completed' | 'already_existing' | 'failed' }, string>({
-      query: entryId => ({ url: `/daily/entry/${encodeURIComponent(entryId)}/microtasks/retry`, method: 'POST', timeout: 60000 }),
-    }),
-  }),
-})
 
 type DailyCycleCompletionStateProps = {
   session: 'morning' | 'evening'
   embedded: boolean
   tasks: MicroTask[]
+  taskCapacityReached?: boolean
   analysis: DayAnalysis | null
   onFinishDay: () => void
   onFinalizeEvening: () => void
   eveningAnalysisPending: boolean
   entryId?: string | null
   tasksError?: boolean
+  tasksLoading?: boolean
   refetchTasks?: () => Promise<MicroTask[]>
+  onGoToTasks?: () => void
+  onGoToEvening?: () => void
+  onReturnToJournal?: () => void
 }
 
 export function DailyCycleCompletionState({
   session,
   embedded,
   tasks,
+  taskCapacityReached = false,
   analysis,
   onFinishDay,
   onFinalizeEvening,
   eveningAnalysisPending,
   entryId,
   tasksError = false,
+  tasksLoading = false,
   refetchTasks,
+  onGoToTasks,
+  onGoToEvening,
+  onReturnToJournal,
 }: DailyCycleCompletionStateProps) {
   if (session === 'morning' && entryId && refetchTasks) {
-    return <MorningCompletion embedded={embedded} tasks={tasks} entryId={entryId} tasksError={tasksError} refetchTasks={refetchTasks} onFinishDay={onFinishDay} />
+    return <MorningCompletion embedded={embedded} tasks={tasks} taskCapacityReached={taskCapacityReached} entryId={entryId} tasksError={tasksError} tasksLoading={tasksLoading} refetchTasks={refetchTasks} onFinishDay={onFinishDay} onGoToTasks={onGoToTasks} onGoToEvening={onGoToEvening} onReturnToJournal={onReturnToJournal} />
   }
 
   if (session === 'evening' && eveningAnalysisPending) {
@@ -60,6 +61,9 @@ export function DailyCycleCompletionState({
     <SessionSuccess
       session={session}
       tasks={tasks}
+      onGoToTasks={onGoToTasks}
+      onGoToEvening={onGoToEvening}
+      onReturnToJournal={onReturnToJournal}
       embedded={embedded}
       analysis={session === 'evening' ? analysis : null}
       onFinishDay={() => {
@@ -69,27 +73,23 @@ export function DailyCycleCompletionState({
   )
 }
 
-function MorningCompletion({ embedded, tasks, entryId, tasksError, refetchTasks, onFinishDay }: {
+function MorningCompletion({ embedded, tasks, taskCapacityReached, entryId, tasksError, tasksLoading, refetchTasks, onFinishDay, onGoToTasks, onGoToEvening, onReturnToJournal }: {
   embedded: boolean
   tasks: MicroTask[]
+  taskCapacityReached: boolean
   entryId: string
   tasksError: boolean
+  tasksLoading: boolean
   refetchTasks: () => Promise<MicroTask[]>
   onFinishDay: () => void
+  onGoToTasks?: () => void
+  onGoToEvening?: () => void
+  onReturnToJournal?: () => void
 }) {
-  const [timedOut, setTimedOut] = useState(false)
   const [error, setError] = useState(false)
   const inFlight = useRef(false)
   const [pending, setPending] = useState(false)
-  const [retry] = retryApi.useRetryMorningMicrotasksMutation()
-
-  useEffect(() => {
-    setTimedOut(false)
-    setError(false)
-    if (tasks.length > 0) return
-    const timer = window.setTimeout(() => setTimedOut(true), 24000)
-    return () => window.clearTimeout(timer)
-  }, [entryId, tasks.length])
+  const [retry] = useRetryMorningMicrotasksMutation()
 
   const handleRetry = async () => {
     if (inFlight.current) return
@@ -104,7 +104,8 @@ function MorningCompletion({ embedded, tasks, entryId, tasksError, refetchTasks,
         refetchTasks(),
         new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(new Error('Task refresh timed out')), 15000) }),
       ]).finally(() => window.clearTimeout(timer))
-      if (!refreshed.some(task => task.generatedFromEntryId === entryId)) throw new Error('Tasks not found')
+      const activeAutoTasks = refreshed.filter(task => task.taskKind !== 'manual' && task.source !== 'manual' && task.status === 'PENDING' && (!task.dueAt || new Date(task.dueAt).getTime() >= Date.now()))
+      if (!refreshed.some(task => task.generatedFromEntryId === entryId) && activeAutoTasks.length < 2) throw new Error('Tasks not found')
     } catch {
       setError(true)
     } finally {
@@ -113,20 +114,10 @@ function MorningCompletion({ embedded, tasks, entryId, tasksError, refetchTasks,
     }
   }
 
-  if (tasks.length > 0 || (!timedOut && !tasksError)) {
-    return <SessionSuccess session="morning" embedded={embedded} tasks={tasks} onFinishDay={onFinishDay} />
-  }
-
-  const card = (
-    <div className="mx-auto w-full max-w-4xl rounded-[28px] border border-white/10 bg-[rgba(7,10,21,0.92)] px-5 py-8 text-center">
-      <h2 className="text-2xl font-semibold text-white">Ранкова сесія збережена</h2>
-      <p className="mt-2 text-sm text-white/65">{error ? 'Не вдалося створити або завантажити мікрозавдання. Спробуй ще раз.' : 'Не вдалося завантажити мікрозавдання.'}</p>
-      <div className="mt-5">
-        <Button onClick={() => { void handleRetry() }} disabled={pending} size="lg" variant="solid">
-          ПОВТОРИТИ СТВОРЕННЯ ЗАВДАНЬ
-        </Button>
-      </div>
-    </div>
+  return (
+    <SessionSuccess session="morning" embedded={embedded} tasks={tasks} taskCapacityReached={taskCapacityReached} onFinishDay={onFinishDay}
+      onGoToTasks={onGoToTasks} onGoToEvening={onGoToEvening} onReturnToJournal={onReturnToJournal}
+      tasksLoading={tasksLoading} tasksUnavailable={tasksError} generationPending={pending} generationError={error}
+      onSuggestActions={() => { void handleRetry() }} onRetryTasks={() => { void refetchTasks().catch(() => undefined) }} />
   )
-  return embedded ? card : <div className="fixed inset-0 z-40 overflow-y-auto bg-black/70 px-4 py-6">{card}</div>
 }

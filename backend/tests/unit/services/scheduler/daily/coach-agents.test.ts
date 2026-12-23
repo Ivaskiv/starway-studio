@@ -15,7 +15,7 @@ const mockContentPlanCount = vi.fn()
 const mockContentItemCount = vi.fn()
 const mockQueryRaw = vi.fn()
 
-vi.mock('../../../../db/client.ts', () => ({
+vi.mock('../../../../../src/db/client.ts', () => ({
   prisma: {
     user: {
       findFirst: (...args: unknown[]) => mockUserFindFirst(...args),
@@ -36,7 +36,9 @@ vi.mock('../../../../db/client.ts', () => ({
     },
     zoomSession: {
       count: (...args: unknown[]) => mockZoomSessionCount(...args),
+      findMany: vi.fn(async () => []),
     },
+    event: { findMany: vi.fn(async () => []) },
     runtimeOutbox: {
       count: (...args: unknown[]) => mockRuntimeOutboxCount(...args),
     },
@@ -51,7 +53,7 @@ vi.mock('../../../../db/client.ts', () => ({
   withRetry: (operation: () => unknown) => operation(),
 }))
 
-vi.mock('../../../../lib/telegram.ts', () => ({
+vi.mock('../../../../../src/lib/telegram.ts', () => ({
   bot: {},
   coachBot: {
     telegram: {
@@ -61,15 +63,15 @@ vi.mock('../../../../lib/telegram.ts', () => ({
   sendOpsTelegramMessage: vi.fn(),
 }))
 
-vi.mock('../../../notifications/NotificationService.ts', () => ({
+vi.mock('../../../../../src/services/notifications/NotificationService.ts', () => ({
   notificationService: { emit: vi.fn() },
 }))
 
-vi.mock('../../../../modules/ai-mentor/weekly-analysis/service.ts', () => ({
+vi.mock('../../../../../src/modules/ai-mentor/weekly-analysis/service.ts', () => ({
   runWeeklyAnalysis: vi.fn(),
 }))
 
-vi.mock('../../../../modules/analytics/service.ts', () => ({
+vi.mock('../../../../../src/modules/analytics/service.ts', () => ({
   getCanonicalRevenueMetrics: vi.fn(async () => ({
     revenueByCurrency: [{ currency: 'UAH', sumCents: 100, count: 1 }],
     revenueByProduct: [{ code: 'focus', name: 'Focus', currency: 'UAH', sumCents: 100, users: 1 }],
@@ -86,11 +88,11 @@ vi.mock('../../../../modules/analytics/service.ts', () => ({
   })),
 }))
 
-vi.mock('../../../notifications/mentorLifecycle.ts', () => ({
+vi.mock('../../../../../src/services/notifications/mentorLifecycle.ts', () => ({
   resolvePausedMentorContext: vi.fn(),
 }))
 
-vi.mock('../../common.ts', () => ({
+vi.mock('../../../../../src/services/scheduler/common.ts', () => ({
   ensureNotificationPreferenceTableAvailability: vi.fn(async () => true),
   getMinutesInTimezone: vi.fn(),
   getStartOfUtcDay: vi.fn(),
@@ -100,22 +102,22 @@ vi.mock('../../common.ts', () => ({
   isWithinScheduledMinute: vi.fn(),
 }))
 
-vi.mock('../../daily-briefing.ai.ts', () => ({
+vi.mock('../../../../../src/services/scheduler/daily-briefing.ai.ts', () => ({
   generateAiBriefingInsights: vi.fn(async () => []),
 }))
 
-vi.mock('../../../../modules/zoom/reports/zoomPostReport.types.ts', () => ({
+vi.mock('../../../../../src/modules/zoom/reports/zoomPostReport.types.ts', () => ({
   parseZoomPostReport: vi.fn(() => null),
 }))
 
-vi.mock('../../../../modules/deeplinks/service.ts', () => ({
+vi.mock('../../../../../src/modules/deeplinks/service.ts', () => ({
   generateCoachAgentsWebDeepLink: (...args: unknown[]) => mockGenerateCoachAgentsWebDeepLink(...args),
 }))
 
 import {
   coachDailyBriefingCron,
   coachMonthlyStrategicPlannerCron,
-} from '../index.ts'
+} from '../../../../../src/services/scheduler/daily/index.ts'
 
 describe('daily.jobs coach agents CTA', () => {
   beforeEach(() => {

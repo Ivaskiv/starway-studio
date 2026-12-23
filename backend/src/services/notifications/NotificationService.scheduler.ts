@@ -8,6 +8,7 @@ import type { EventPayload, WeeklySummaryPayload } from './NotificationService.f
 import { TELEGRAM_SAFE_FRONTEND_URL, minutesToDate, nextMorningNine, startOfDay, buildMiniAppStartUrl, buildTelegramSafeWebDeepLink, buildMentorTelegramActions } from './NotificationService.foundation.js'
 import { buildTelegramCard, loadEligibleUsers, loadDeliveryUser } from './NotificationService.telegram.js'
 import { NotificationServiceQueue } from './NotificationService.queue.js'
+import { resolveGreetingName } from '../../lib/telegram/messageFormatter.js'
 
 export abstract class NotificationServiceScheduler extends NotificationServiceQueue {
   async scheduleDailyMorningDue(): Promise<void> {
@@ -120,25 +121,30 @@ export abstract class NotificationServiceScheduler extends NotificationServiceQu
       return
     }
 
+    const name = resolveGreetingName(firstName === 'Привіт' ? null : firstName)
+    const form = new Intl.PluralRules('uk').select(titles.length)
+    const countText = `${titles.length} ${form === 'one' ? 'дія' : form === 'few' ? 'дії' : 'дій'}`
+    const intro = `${name ? `${name}, н` : 'Н'}а сьогодні: ${countText}.`
+
     await this.sendDirectTelegramNotification({
       userId,
       type: NotificationType.AI_REMINDER,
-      title: '✦ AI склав твої завдання на сьогодні',
+      title: 'Дії на сьогодні',
       body: [
-        `${firstName}, готово ${titles.length} мікрозавдання.`,
+        intro,
         '',
         ...titles.slice(0, 3).map(title => `• ${title}`),
         '',
-        'Почни з першого — він найважливіший.',
+        'Почни з першої дії.',
       ].join('\n'),
       telegramHtml: buildTelegramCard({
-        title: '✦ AI склав твої завдання на сьогодні',
-        intro: `${firstName}, готово ${titles.length} мікрозавдання.`,
+        title: 'Дії на сьогодні',
+        intro,
         facts: titles.slice(0, 3),
-        note: 'Почни з першого — він зараз дасть найбільший рух.',
+        note: 'Почни з першої дії.',
       }),
       templateKey: `microtasks_${startOfDay().toISOString().slice(0, 10)}`,
-      ctaText: '🗂 Відкрити завдання',
+      ctaText: 'ВІДКРИТИ ДІЇ',
       ctaUrl: buildMiniAppStartUrl('tasks'),
       data: { titles },
       isEnabled: preferences => preferences.aiRemindersEnabled,

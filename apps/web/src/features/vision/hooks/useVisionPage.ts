@@ -42,8 +42,10 @@ export function useVisionPage() {
       return webMap?.months.find((item) => item.year === year && item.month === month) ?? { month, year }
     }
 
-    return currentMonth
-  }, [currentMonth, selectedMonthKey, webMap?.months])
+    const now = new Date()
+    return webMap?.months.find(item => item.year === now.getFullYear() && item.month === now.getMonth() + 1)
+      ?? { month: now.getMonth() + 1, year: now.getFullYear() }
+  }, [selectedMonthKey, webMap?.months])
 
   return {
     locked,

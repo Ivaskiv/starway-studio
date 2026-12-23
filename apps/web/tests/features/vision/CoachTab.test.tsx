@@ -35,6 +35,8 @@ describe('human coach question', () => {
     await act(async () => root.render(<CoachTab />))
     const checkbox = container.querySelector('input[type="checkbox"]') as HTMLInputElement
     expect(checkbox.checked).toBe(false)
+    expect(container.textContent).toContain('передати моє запитання до OpenAI для автоматизованої підготовки чернетки')
+    expect(container.textContent).not.toContain('AI-чернетки')
     const input = container.querySelector('textarea')!
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, 'Питання')

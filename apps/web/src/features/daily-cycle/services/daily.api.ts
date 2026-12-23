@@ -36,6 +36,15 @@ export type SkipPreviousDayInput = {
 
 export const dailyCycleApi = api.injectEndpoints({
   endpoints: builder => ({
+    retryMorningMicrotasks: builder.mutation<{ result: 'completed' | 'already_existing' | 'failed' }, string>({
+      query: entryId => ({ url: `/daily/entry/${encodeURIComponent(entryId)}/microtasks/retry`, method: 'POST', timeout: 60000 }),
+    }),
+
+    retryDayAnalysis: builder.mutation<DailyCycleEntry, string>({
+      query: entryId => ({ url: `/daily/entry/${encodeURIComponent(entryId)}/analysis/retry`, method: 'POST', timeout: 60000 }),
+      invalidatesTags: [{ type: 'DailyCycle' as const, id: 'ENTRY' }, { type: 'DailyCycle' as const, id: 'HISTORY' }],
+    }),
+
     saveMorningAnswer: builder.mutation<DailyCycleEntry, SaveMorningAnswerInput>({
       query: payload => ({
         url: '/daily/morning/answer',
@@ -113,6 +122,8 @@ export const dailyCycleApi = api.injectEndpoints({
 })
 
 export const {
+  useRetryMorningMicrotasksMutation,
+  useRetryDayAnalysisMutation,
   useSaveMorningAnswerMutation,
   useSaveSessionAnswerMutation,
   useSkipPreviousDayMutation,

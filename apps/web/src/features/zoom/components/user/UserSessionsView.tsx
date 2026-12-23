@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
 import { X } from 'lucide-react';
 import type { MicroTask } from '@/features/microTask/types/types';
 import { useMicroTasks } from '@/features/microTask/hooks/useMicroTasks';
@@ -133,7 +132,6 @@ export function UserSessionsView({ model }: { model: UserZoomPanelModel }) {
           onFindAvailableSlots={openIndividualSlotSelection}
         />} />
       </div>
-      <Link to="/miniapp/journal" className="mt-3 block rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-center text-sm font-semibold text-white">МІЙ ЩОДЕННИК</Link>
       {!canBookVisibleGroupPractice && (
         <section className="mt-3 rounded-2xl border border-sky-300/20 bg-sky-500/[0.08] p-3 text-center">
           <button

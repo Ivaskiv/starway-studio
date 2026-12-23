@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 
 import { cn } from '@/lib/utils'
 
-export type BottomNavTab = 'home' | 'library' | 'ai' | 'tracker' | 'profile' | 'participants' | 'battle' | 'analytics' | 'more'
+export type BottomNavTab = 'focus' | 'home' | 'library' | 'ai' | 'tracker' | 'profile' | 'participants' | 'battle' | 'analytics' | 'more'
 export type BottomNavVariant = 'user' | 'coach'
 
 export interface BottomNavProps {
@@ -15,6 +15,24 @@ type NavItem = {
   id: BottomNavTab
   label: string
   Icon: () => ReactNode
+}
+
+function FocusIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className="h-6 w-6" aria-hidden="true">
+      <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  )
+}
+
+function CalendarIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className="h-6 w-6" aria-hidden="true">
+      <rect x="4" y="5" width="16" height="16" rx="3" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M8 3v4M16 3v4M4 10h16" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  )
 }
 
 function HomeIcon() {
@@ -148,10 +166,10 @@ function ProfileIcon() {
 }
 
 const USER_NAV_ITEMS: NavItem[] = [
-  { id: 'home', label: 'Календар', Icon: HomeIcon },
-  { id: 'tracker', label: 'Мої цілі', Icon: TrackerIcon },
-  { id: 'ai', label: 'AI-КОУЧ', Icon: AIIcon },
-  { id: 'library', label: 'Матеріали', Icon: LibraryIcon },
+  { id: 'focus', label: 'ФОКУС', Icon: FocusIcon },
+  { id: 'tracker', label: 'ABSYSTEM', Icon: TrackerIcon },
+  { id: 'home', label: 'Календар', Icon: CalendarIcon },
+  { id: 'ai', label: 'КОУЧ', Icon: AIIcon },
   { id: 'profile', label: 'ПРОФІЛЬ', Icon: ProfileIcon },
 ]
 

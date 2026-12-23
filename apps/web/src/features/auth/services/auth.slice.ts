@@ -2,7 +2,7 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 import type { User, UserRole } from '@/features/user/types/user.types';
 import type { AuthState } from '@/features/auth/types/auth.types';
-import { getStoredUser, getToken, saveRefreshToken, saveStoredUser, saveToken, removeToken } from './token';
+import { getStoredUser, getToken, getRefreshToken, hasSessionHint, saveRefreshToken, saveStoredUser, saveToken, removeToken } from './token';
 
 const token = getToken();
 const storedUser = getStoredUser<User>();
@@ -94,6 +94,32 @@ const authSlice = createSlice({
       if (state.user) saveStoredUser(state.user);
     },
 
+    syncFromStorage: (state) => {
+      const token = getToken();
+      const user = getStoredUser<User>();
+
+      if (token && user) {
+        if (
+          state.status === 'authenticated' &&
+          state.accessToken === token &&
+          areUsersEqual(state.user, user)
+        ) return;
+
+        state.user = user;
+        state.role = user.role;
+        state.accessToken = token;
+        state.status = 'authenticated';
+        return;
+      }
+
+      if (!token && !user && !getRefreshToken() && !hasSessionHint()) {
+        state.user = null;
+        state.role = null;
+        state.accessToken = null;
+        state.status = 'guest';
+      }
+    },
+
     setLoading: (state) => { state.status = 'loading'; },
 
     clearAuth: (state) => {
@@ -123,6 +149,7 @@ export const {
   setUserRole,
   setLoading,
   clearAuth,
+  syncFromStorage,
   restoreToken,
 } = authSlice.actions;
 

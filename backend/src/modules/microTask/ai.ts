@@ -1,5 +1,5 @@
 import { openai } from '../../lib/openai.js'
-import { cacheGet, cacheSet } from '../../lib/cache/index.js'
+import { cacheDel, cacheGet, cacheSet } from '../../lib/cache/index.js'
 import { MODEL_FOR_TASK } from '../../lib/openaiModels.js'
 import { stableHash } from '../../services/aiGuard.service.js'
 import {
@@ -12,115 +12,13 @@ import {
 
 const MODEL = MODEL_FOR_TASK.morning_tasks
 
+// A missing personalized result must never become a fabricated action.
 export function buildFallbackTasks(
-  staticAnswers: Record<string, string>,
-  slotsAvailable: number,
-  carryOverTasks: Array<{
-    title: string
-    progressPercent: number | null
-    daysToComplete: number
-  }> = [],
+  _answers: Record<string, string>,
+  _slotsAvailable: number,
+  _carryOverTasks: Array<{ title: string; progressPercent: number | null; daysToComplete: number }> = [],
 ): GeneratedTask[] {
-  const energyRaw = [
-    staticAnswers.state,
-    staticAnswers.focus,
-    staticAnswers.worthy,
-    staticAnswers.identity,
-  ]
-    .filter(Boolean)
-    .map(value => String(value).trim())
-    .join(' · ')
-  const energyNum = parseInt(energyRaw.match(/\d+/)?.[0] ?? '5', 10)
-  const lowEnergy = energyNum <= 4
-    || /втом|виснаж|важк|не можу|завис/i.test(energyRaw)
-  const highEnergy = energyNum >= 7
-    || /готов|можу|сила|заряд/i.test(energyRaw)
-  const focus = staticAnswers.focus?.trim() || ''
-  const goals = staticAnswers.goals?.split('\n').map(item => item.trim()).filter(Boolean) ?? []
-  const state = [staticAnswers.state, staticAnswers.identity, staticAnswers.worthy]
-    .filter(Boolean)
-    .map(value => String(value).trim())
-    .join(' · ')
-
-  const targetCount = Math.min(slotsAvailable, highEnergy && carryOverTasks.length === 0 ? 2 : 1)
-  const tasks: GeneratedTask[] = []
-
-  const normalizeTitle = (title: string) => title.trim().replace(/\s+/g, ' ').slice(0, 72)
-
-  const addTask = (task: GeneratedTask | null) => {
-    if (!task || tasks.length >= targetCount) return
-    tasks.push({
-      ...task,
-      title: normalizeTitle(task.title),
-      steps: Array.isArray(task.steps) ? task.steps.slice(0, 2) : [],
-      daysToComplete: 1,
-      deadline: 'До 23:59',
-    })
-  }
-
-  const carryOverTask = carryOverTasks
-    .filter(task => task.progressPercent !== null && task.progressPercent < 80)
-    .sort((left, right) => (left.progressPercent ?? 100) - (right.progressPercent ?? 100))[0]
-
-  addTask(carryOverTask
-    ? {
-        title: `Продовжити: ${carryOverTask.title}`,
-        insight: `Попередня задача вже на ${carryOverTask.progressPercent ?? 0}%. Краще дотиснути її сьогодні, ніж починати спочатку.`,
-        steps: lowEnergy
-          ? []
-          : [
-              'Відкрити саме цю задачу',
-              'Зробити один конкретний крок саме сьогодні',
-            ],
-        sphere: 'growth',
-        daysToComplete: 1,
-        xpReward: 18,
-        priority: 'high',
-      }
-    : null)
-
-  addTask(focus
-    ? {
-        title: focus,
-        insight: 'Ти вже назвав це фокусом дня. Сьогодні потрібен один реальний рух, не ще один список.',
-        steps: lowEnergy ? [] : ['Зробити перший конкретний крок без доведення до ідеалу'],
-        sphere: 'growth',
-        daysToComplete: 1,
-        xpReward: 20,
-        priority: 'high',
-      }
-    : null)
-
-  addTask(tasks.length < targetCount && goals[0]
-    ? {
-        title: `Просунути ціль: ${goals[0]}`,
-        insight: 'Річна ціль має перейти в дію вже сьогодні, без розпорошення.',
-        steps: lowEnergy
-          ? []
-          : [
-              'Обрати один вимірюваний крок',
-              'Зробити тільки перший крок сьогодні',
-            ],
-        sphere: 'vision',
-        daysToComplete: 1,
-        xpReward: 15,
-        priority: 'medium',
-      }
-    : null)
-
-  addTask(tasks.length < targetCount
-    ? {
-        title: `Закріпити стан дня${staticAnswers.identity ? `: ${staticAnswers.identity}` : ''}`,
-        insight: 'Стан без дії швидко розсіюється. Малий крок допомагає перевести рефлексію в реальність.',
-        steps: ['Записати одним реченням, як саме ти дієш із цього стану'],
-        sphere: 'inner',
-        daysToComplete: 1,
-        xpReward: 10,
-        priority: 'medium',
-      }
-    : null)
-
-  return tasks.slice(0, targetCount)
+  return []
 }
 
 function buildPromptContext(input: {
@@ -131,6 +29,9 @@ function buildPromptContext(input: {
   userGoal: string
   userState: string
   userPain: string
+  webMapGoals?: string[]
+  monthFocus?: string | null
+  monthActions?: string[]
   weakSpheres: string[]
   existingTasks: Array<{
     title: string
@@ -162,6 +63,9 @@ function buildPromptContext(input: {
     user_goal: input.userGoal,
     user_state: input.userState,
     user_pain: input.userPain,
+    web_map_goals: input.webMapGoals ?? [],
+    month_focus: input.monthFocus ?? null,
+    month_actions: input.monthActions ?? [],
     level: input.level ?? null,
     xp: input.xp ?? 0,
     streak: input.streak ?? 0,
@@ -173,6 +77,10 @@ function buildPromptContext(input: {
   }, null, 2)
 }
 
+export async function clearUnusableTaskGeneration(input: Parameters<typeof generateTasksWithAi>[0]) {
+  await cacheDel(`morning-output:v3:${stableHash(input)}`)
+}
+
 export async function generateTasksWithAi(input: {
   userName: string
   level?: number | null
@@ -181,6 +89,9 @@ export async function generateTasksWithAi(input: {
   userGoal: string
   userState: string
   userPain: string
+  webMapGoals?: string[]
+  monthFocus?: string | null
+  monthActions?: string[]
   weakSpheres: string[]
   existingTasks: Array<{
     title: string
@@ -199,7 +110,7 @@ export async function generateTasksWithAi(input: {
     daysToComplete: number
   }>
 }) {
-  const cacheKey = `morning-output:${stableHash(input)}`
+  const cacheKey = `morning-output:v3:${stableHash(input)}`
   const cached = await cacheGet<{ raw: string; tasks: GeneratedTask[] | null } | null>(cacheKey)
   if (cached) {
     return cached
@@ -212,18 +123,18 @@ export async function generateTasksWithAi(input: {
     'Це фундамент особистості і довгострокових намірів.',
     '',
     'Правила генерації:',
+    'Використовуй власні цілі та підтверджений фокус місяця з WEB-карти разом із відповідями людини. Не вигадуй цілей або відсутніх даних.',
     '1. Кількість завдань: найчастіше 1, інколи 2. Не давай 3 завдання у звичайному денному циклі.',
-    '   Якщо видно втому або перевантаження → дай 1 завдання.',
+    '   Якщо видно втому або перевантаження → не більше 1 завдання.',
     '   Якщо стан чіткий, є енергія і це справді доречно → максимум 2.',
-    '   Якщо даних мало → 1.',
-    '2. Якщо є carry_over_tasks з progressPercent < 80 → пріоритетно продовж їх.',
-    '   Не починай день з нуля якщо є незавершені.',
+    '   Якщо неможливо запропонувати конкретну персоналізовану дію, поверни tasks: []. Не заповнюй список шаблонами.',
+    '2. Враховуй existing_tasks та carry_over_tasks; не створюй копію активного завдання і не перенось його як нове.',
+    '   Пропонуй конкретні посильні дії з огляду на стан, а не переказ цілі чи фокусу.',
     '3. Кожне завдання: title (до 12 слів), insight (до 15 слів, конкретно),',
-    '   steps: [] або 1–2 кроки (ніколи не 3), durationDays: завжди 1.',
-    '   Якщо задача велика — не розтягуй її на кілька днів, а дай лише один конкретний крок на сьогодні.',
-    '   deadline: "До 23:59".',
+    '   steps: [] або 1–2 кроки (ніколи не 3), durationDays: ціле число від 1 до 7.',
+    '   Обери тривалість відповідно до обсягу дії та стану користувача.',
     '4. Tone: прямо, по-дорослому, без мотиваційної води. Без знаків оклику.',
-    '5. Мова: тільки українська.',
+    '5. Мова: тільки українська. У текстах завдань не згадуй AI або ШІ.',
     '6. Відповідай тільки валідним JSON:',
     '   { "tasks": [{ "title": string, "insight": string, "steps": string[],',
     '     "sphere": string, "durationDays": number, "deadline": string | null,',
@@ -249,6 +160,6 @@ export async function generateTasksWithAi(input: {
     raw,
     tasks: Array.isArray(parsed?.tasks) ? parsed.tasks : null,
   }
-  await cacheSet(cacheKey, result, 3600)
+  if (result.tasks?.length) await cacheSet(cacheKey, result, 3600)
   return result
 }

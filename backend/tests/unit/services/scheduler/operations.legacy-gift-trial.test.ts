@@ -101,6 +101,7 @@ vi.mock('../../../../src/db/client.ts', () => ({
         }))
       )),
     },
+    productSubscription: { findMany: vi.fn(async () => []) },
     subscription: {
       findMany: vi.fn(async () => mockState.subscriptions),
     },
@@ -135,7 +136,12 @@ vi.mock('../../../../src/services/scheduler/common.ts', () => ({
   getStartOfUtcDay: vi.fn(),
   hasMentorNotificationAccess: vi.fn(async (userId: string) => mockState.mentorAccessUsers.has(userId)),
   isWithinScheduledMinute: vi.fn(() => true),
+  subscriptionExpiryIdempotencyKey: vi.fn(() => 'test-key'),
 }))
+
+vi.mock('../../../../src/services/notifications/services/NotificationJobService.ts', () => ({ notificationJobService: {
+  enqueueOnce: vi.fn(async (_type: string, envelope: any) => { mockState.emitCalls.push(envelope); return {} }),
+} }))
 
 vi.mock('../../../../src/services/notifications/NotificationService.ts', () => ({
   notificationService: {
@@ -179,12 +185,31 @@ vi.mock('../../../../src/services/notifications/services/NotificationRecordServi
 
 import { subscriptionExpiredCron, subscriptionExpiringCron } from '../../../../src/../src/services/scheduler/operations.ts'
 import { buildEcosystemPaymentCheckoutUrl } from '../../../../src/modules/subscriptions/payments/business/service.ts'
+import { getMinutesInTimezone } from '../../../../src/services/scheduler/common.ts'
 
 describe('operations.jobs legacy gift ABSystem trial lifecycle', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     mockState.reset()
     vi.mocked(buildEcosystemPaymentCheckoutUrl).mockClear()
+  })
+
+  it.each([
+    ['Europe/Kyiv', '2026-01-10T08:00:00Z'],
+    ['Europe/Kyiv', '2026-07-10T07:00:00Z'],
+    ['Asia/Kathmandu', '2026-01-10T04:15:00Z'],
+  ])('runs at the quarter-hour tick at 10:00 in %s', async (timezone, tick) => {
+    vi.mocked(getMinutesInTimezone).mockImplementation((date, zone) => {
+      const parts = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(date)
+      return Number(parts.find(p => p.type === 'hour')?.value) * 60 + Number(parts.find(p => p.type === 'minute')?.value)
+    })
+    mockState.setNow(tick)
+    seedTrialUser({ id: 'scheduled', trialExpiresAt: '2026-12-01T00:00:00Z' })
+    mockState.users[0].notificationPreference.timezone = timezone
+    mockState.subscriptions.push({ userId: 'scheduled', currentPeriodEnd: new Date(new Date(tick).getTime() + 2.5 * 86_400_000), trialEndsAt: null })
+    await subscriptionExpiringCron()
+    expect(mockState.emitCalls).toHaveLength(1)
+    vi.mocked(getMinutesInTimezone).mockImplementation(() => 600)
   })
 
   it('does not create a promotional checkout for a trial-only user', async () => {

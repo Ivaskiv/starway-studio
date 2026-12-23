@@ -7,11 +7,11 @@ import WheelChart from '@/features/wheel/components/WheelChart'
 import { getWheelCategoryById } from '@/features/wheel/constants/wheelContent'
 import type { WheelAssessment, WheelSphereId } from '@/features/wheel/types/wheel.types'
 import { cn } from '@/lib/utils'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 
-export type JourneyStepId = 'wheel' | 'goals' | 'vision' | 'cycle'
-type JourneyStepStatus = 'done' | 'active' | 'locked'
+export type JourneyStepId = 'entry' | 'wheel' | 'goals' | 'vision' | 'cycle'
+type JourneyStepStatus = 'done' | 'active' | 'locked' | 'pending'
 
 export type JourneyStep = {
   id: JourneyStepId
@@ -22,6 +22,9 @@ export type JourneyStep = {
 }
 
 type Props = {
+  embedded?: boolean
+  renderStep?: (step: JourneyStep, index: number) => ReactNode
+  onOpenStep?: (id: JourneyStepId) => void
   steps: readonly JourneyStep[]
   expandedStep: JourneyStepId | null
   onToggleStep: (id: JourneyStepId) => void
@@ -32,11 +35,19 @@ type Props = {
 
 type Point = { x: number; y: number }
 
-const STEP_META: Record<JourneyStepId, { subtitle: string; reward: string }> = {
-  wheel: { subtitle: 'Діагностика · 8 сфер', reward: '+50 XP · виконано' },
-  goals: { subtitle: 'Фокус · пріоритет · напрям', reward: '+40 XP · в процесі' },
-  vision: { subtitle: "Зв'язки · ресурси · обмеження", reward: '+60 XP · Pro' },
-  cycle: { subtitle: 'СТАН → ЦІЛЬ → ВИБІР → ДІЯ', reward: '+30 XP/день · Pro' },
+const STEP_META: Record<JourneyStepId, { subtitle: string }> = {
+  entry: { subtitle: 'Фіксація старту' },
+  wheel: { subtitle: 'Діагностика · 8 сфер' },
+  goals: { subtitle: 'Фокус · пріоритет · напрям' },
+  vision: { subtitle: "Зв'язки · ресурси · обмеження" },
+  cycle: { subtitle: 'Ранок · День · Вечір' },
+}
+
+const STEP_STATUS_LABEL: Record<JourneyStepStatus, string> = {
+  done: 'Виконано',
+  active: 'Доступно',
+  locked: 'Доступ обмежено',
+  pending: 'Попереду',
 }
 
 const journeyTokens = dashboardDesignSystem.journey
@@ -45,12 +56,14 @@ const STEP_PROGRESS_CLASS: Record<JourneyStepStatus, string> = {
   done: journeyTokens.progressDone,
   active: journeyTokens.progressActive,
   locked: journeyTokens.progressLocked,
+  pending: journeyTokens.progressLocked,
 }
 
 const STEP_REWARD_CLASS: Record<JourneyStepStatus, string> = {
   done: journeyTokens.rewardDone,
   active: journeyTokens.rewardActive,
   locked: journeyTokens.rewardLocked,
+  pending: journeyTokens.rewardLocked,
 }
 
 const SCORE_BAR_WIDTH_CLASS: Record<number, string> = {
@@ -230,6 +243,9 @@ function NodeCircle({ step, index, isOdd }: { step: JourneyStep; index: number; 
 }
 
 export default function JourneyPathBoard({
+  embedded = false,
+  renderStep,
+  onOpenStep,
   steps,
   expandedStep,
   onToggleStep,
@@ -285,14 +301,10 @@ export default function JourneyPathBoard({
   const wheelMax = wheelScoresInOrder.length ? Math.max(...wheelScoresInOrder.map((item) => item.score)) : 0
   const wheelImbalance = wheelMax - wheelMin
 
-  const goalRows = useMemo(() => {
-    if (goals?.length) return goals.slice(0, 3)
-    return [
-      { id: 'fallback-1', title: 'Написати одному контакту — просто "як ти?"', actions: [] },
-      { id: 'fallback-2', title: 'Запланувати вечір. Конкретна дата в календарі.', actions: [] },
-      { id: 'fallback-3', title: '10 хв рефлексії щоранку без телефону.', actions: [] },
-    ] as Array<Pick<WebMapGoal, 'id' | 'title' | 'actions'>>
-  }, [goals])
+  const goalRows = useMemo(
+    () => goals?.slice(0, 3) ?? [],
+    [goals],
+  )
 
   useEffect(() => {
     const container = journeyRef.current
@@ -396,6 +408,27 @@ export default function JourneyPathBoard({
   }, [expandedStep, steps])
 
   const renderPanelContent = (step: JourneyStep) => {
+    if (embedded) {
+      return (
+        <div className="min-w-0 space-y-3">
+          <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+            {step.hint}
+          </p>
+          <button
+            type="button"
+            disabled={step.status === 'locked'}
+            onClick={() => onOpenStep?.(step.id)}
+            className={cn(
+              journeyTokens.buttonPrimary,
+              'min-h-11 w-full',
+            )}
+          >
+            ВІДКРИТИ
+          </button>
+        </div>
+      )
+    }
+
     if (step.id === 'wheel') {
       return (
         <div>
@@ -633,6 +666,33 @@ export default function JourneyPathBoard({
       <div className={journeyTokens.list}>
         {steps.map((step, index) => {
           const isOdd = index % 2 === 0
+          if (embedded && renderStep) {
+            return (
+              <div key={step.id} className="min-w-0">
+                <div className={cn(
+                  journeyTokens.row,
+                  isOdd ? journeyTokens.rowLeft : journeyTokens.rowRight,
+                )}>
+                  {!isOdd && (
+                    <NodeCircle step={step} index={index} isOdd={isOdd} />
+                  )}
+                  <div
+                    data-card-id={step.id}
+                    className={cn(journeyTokens.cardWrap, 'min-w-0')}
+                  >
+                    {renderStep(step, index)}
+                  </div>
+                  {isOdd && (
+                    <NodeCircle step={step} index={index} isOdd={isOdd} />
+                  )}
+                </div>
+                {index < steps.length - 1 && (
+                  <div className={journeyTokens.spacer} />
+                )}
+              </div>
+            )
+          }
+
           const isExpanded = expandedStep === step.id
           const meta = STEP_META[step.id]
           const panelBorderClass = step.status === 'active' ? journeyTokens.panelActive : journeyTokens.panelLocked
@@ -672,7 +732,7 @@ export default function JourneyPathBoard({
                             <div className={cn(journeyTokens.progressBar, STEP_PROGRESS_CLASS[step.status])} />
                           </div>
                           <span className={cn(journeyTokens.rewardBase, STEP_REWARD_CLASS[step.status])}>
-                            {meta.reward}
+                            {STEP_STATUS_LABEL[step.status]}
                           </span>
                           {step.status !== 'locked' ? (
                             <span className={cn(journeyTokens.chevron, isExpanded ? 'rotate-180' : 'rotate-0')}>

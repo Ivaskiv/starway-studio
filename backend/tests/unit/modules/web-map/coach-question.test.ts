@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ findUnique: vi.fn(), findMany: vi.fn(), send: vi.fn(), events: new Map<string, any>() }))
+const mocks = vi.hoisted(() => ({ findUnique: vi.fn(), findMany: vi.fn(), send: vi.fn(), userSend: vi.fn(), events: new Map<string, any>() }))
 vi.mock('../../../../src/db/client.js', () => ({ prisma: { user: { findUnique: mocks.findUnique, findMany: mocks.findMany }, event: { create: async ({ data }: any) => { const event = { ...data, createdAt: new Date() }; mocks.events.set(data.id, event); return event }, findUnique: async ({ where }: any) => mocks.events.get(where.id) ?? null, update: async ({ where, data }: any) => { const event = { ...mocks.events.get(where.id), ...data }; mocks.events.set(where.id, event); return event } } } }))
-vi.mock('../../../../src/lib/telegram.js', () => ({ bot: { telegram: { sendMessage: mocks.send } }, sendUserTelegramMessage: vi.fn() }))
+vi.mock('../../../../src/lib/telegram.js', () => ({ bot: { telegram: { sendMessage: mocks.userSend } }, coachBot: { telegram: { sendMessage: mocks.send } }, sendUserTelegramMessage: vi.fn() }))
 vi.mock('../../../../src/modules/web-map/web-map.service.js', () => ({}))
 vi.mock('../../../../src/modules/web-map/utils/mappers.js', () => ({}))
 import { sendCoachQuestionHandler } from '../../../../src/modules/web-map/web-map.controller.js'
@@ -12,7 +12,7 @@ function response() {
   res.status.mockReturnValue(res)
   return res
 }
-function request(message: unknown = 'Питання') { return { user: { id: 'sender' }, body: { message, expertId: 'other' } } as any }
+function request(message: unknown = 'Питання') { return { user: { id: 'f0e2d890-578f-4d61-9a31-10b0cefee932' }, body: { message, expertId: 'other' } } as any }
 
 describe('WEB map coach question', () => {
   beforeEach(() => {
@@ -25,9 +25,12 @@ describe('WEB map coach question', () => {
   it('routes only to the authenticated sender’s assigned expert', async () => {
     const res = response()
     await sendCoachQuestionHandler(request(), res as any)
-    expect(mocks.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'sender' } }))
+    expect(mocks.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'f0e2d890-578f-4d61-9a31-10b0cefee932' } }))
     expect(mocks.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { expertId: 'owner', role: 'EXPERT', deletedAt: null, telegramEnabled: true } }))
     expect(mocks.send).toHaveBeenCalledWith('owner-chat', expect.stringContaining('Питання'), { reply_markup: { inline_keyboard: [[{ text: 'ВІДПОВІСТИ', callback_data: expect.stringMatching(/^wmr:[A-Za-z0-9_-]{22}$/) }]] } })
+    expect(mocks.send.mock.calls[0][1]).toBe('НОВЕ ЗАПИТАННЯ\n\nКлієнт: User\nДжерело: WEB-Карта\n\nПитання')
+    expect(mocks.send.mock.calls[0][1]).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)
+    expect(mocks.userSend).not.toHaveBeenCalled()
     expect(res.status).toHaveBeenCalledWith(200)
   })
   it('offers AI only for explicit consent', async () => {
@@ -36,7 +39,7 @@ describe('WEB map coach question', () => {
     await sendCoachQuestionHandler(req, response() as any)
     expect(mocks.send.mock.calls[0][2].reply_markup.inline_keyboard[0]).toEqual([
       { text: 'ВІДПОВІСТИ', callback_data: expect.stringMatching(/^wmr:/) },
-      { text: 'AI-ЧЕРНЕТКА', callback_data: expect.stringMatching(/^wma:/) },
+      { text: 'ПІДГОТУВАТИ ВІДПОВІДЬ', callback_data: expect.stringMatching(/^wma:/) },
     ])
   })
   it('persists independent questions and consent before delivery', async () => {
@@ -55,6 +58,15 @@ describe('WEB map coach question', () => {
     expect(events.map(event => [event.payload.question, event.payload.aiConsent, event.payload.messageId, event.state])).toEqual([
       ['Q1', false, 1, 'DELIVERED'], ['Q2', true, 2, 'DELIVERED'],
     ])
+  })
+  it('fails closed when the assigned coach has no chat with the test coach bot', async () => {
+    mocks.send.mockRejectedValueOnce({ response: { error_code: 400, description: 'Bad Request: chat not found' } })
+    const res = response()
+    await sendCoachQuestionHandler(request(), res as any)
+    expect(res.status).toHaveBeenCalledWith(502)
+    expect(res.json).toHaveBeenCalledWith({ error: 'coach_delivery_failed' })
+    expect(mocks.userSend).not.toHaveBeenCalled()
+    expect([...mocks.events.values()]).toEqual([expect.objectContaining({ state: 'PENDING' })])
   })
   it('retains the pending question if Telegram delivery is ambiguous', async () => {
     mocks.send.mockRejectedValueOnce(new Error('timeout'))

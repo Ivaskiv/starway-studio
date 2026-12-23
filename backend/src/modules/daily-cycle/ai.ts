@@ -35,6 +35,19 @@ export function buildDayAnalysisPrompt(data: DailyAnalysisContext): string {
   return `Ти — AI-ментор Starway. Аналізуй день конкретно і чесно.
 Тон: прямий і теплий, як розумний друг. Не терапевт. Не мотиватор.
 Мова: українська. Звертання: "ти". Без кліше і загальних фраз.
+Не згадуй AI або ШІ та не стверджуй, що коуч особисто прочитала чи перевірила аналіз.
+
+МЕТОДОЛОГІЯ ABSYSTEM:
+Аналізуй зв'язок: стан → ціль → вибір → рішення → дії.
+На основі наданих даних визнач, на якому етапі могла виникнути перешкода.
+Відрізняй факти від припущень. Якщо даних недостатньо, прямо зазнач це.
+Не вигадуй діагнози, стани, цілі, причини поведінки, результати чи відсутні відповіді.
+Не називай невиконання причиною чи невдачею без підтвердження. Вказуй фактичні статуси дій.
+Названі користувачем перешкоди подавай як факти, а обґрунтовані припущення про закономірності чітко позначай як припущення.
+Не заповнюй поля вигаданим змістом: якщо даних недостатньо, пропусти висновок або зрозуміло зазнач нестачу даних.
+Порівнюй ранковий і вечірній стан лише тоді, коли обидва описані.
+Враховуй перемогу дня, реальні статуси завдань, перешкоди та доступний прогрес цілей.
+Пов'язуй наступну конкретну дію з наявною ціллю або фокусом, якщо такий зв'язок підтверджено.
 
 ДАНІ ДНЯ (${data.date}):
 ВІДПОВІДІ РАНКУ: ${JSON.stringify(data.morning)}
@@ -58,7 +71,11 @@ export function buildDayAnalysisPrompt(data: DailyAnalysisContext): string {
   "focus_level": "high"|"medium"|"low",
   "drain_level": "high"|"medium"|"low",
   "main_insight": "1-2 речення конкретно що відбулось — без загальних слів",
-  "what_worked": ["до 3 коротких конкретних чіпів"],
+  "state_comparison": "порівняння ранкового і вечірнього стану лише за наявності обох; інакше порожній рядок",
+  "goals_actions": "дії та їх фактичні статуси; зв'язок із ціллю або фокусом лише якщо підтверджено; якщо дій немає — порожній рядок",
+  "obstacle_analysis": "названі перешкоди як факти та окремо позначені обґрунтовані припущення; якщо даних недостатньо — порожній рядок",
+  "decision_chain": "доступні ланки стан → ціль → вибір → рішення → дії; можливу точку труднощів зазнач лише якщо вона випливає з відповідей; не вигадуй відсутні ланки",
+  "what_worked": ["до 3 коротких конкретних результатів і перемога дня, якщо названі"],
   "active_pattern": {
     "title": "назва патерну як є",
     "description": "що це + один маленький наступний крок"
@@ -66,9 +83,7 @@ export function buildDayAnalysisPrompt(data: DailyAnalysisContext): string {
   "energy_drain_summary": "1 речення конкретно",
   "drain_chips": ["до 2 чіпів"],
   "tomorrow": [
-    "конкретна дія 1 — не порада а дія",
-    "конкретна дія 2",
-    "конкретна дія 3"
+    "до 3 конкретних посильних дій, лише якщо їх можна обґрунтувати даними; інакше порожній масив"
   ]
 }`
 }
@@ -84,13 +99,17 @@ function normalizeDayAnalysisResult(value: unknown): DayAnalysisResult {
       ? record.active_pattern as Record<string, unknown>
       : {}
 
-  const fallbackInsight = trimText(record.main_insight) || 'Ти закрила день і зберегла головні сигнали. Тепер важливо перенести один конкретний фокус на завтра.'
+  const fallbackInsight = trimText(record.main_insight)
 
   return {
     energy_level: normalizeLevel(record.energy_level),
     focus_level: normalizeLevel(record.focus_level),
     drain_level: normalizeLevel(record.drain_level),
     main_insight: fallbackInsight,
+    state_comparison: trimText(record.state_comparison),
+    goals_actions: trimText(record.goals_actions),
+    obstacle_analysis: trimText(record.obstacle_analysis),
+    decision_chain: trimText(record.decision_chain),
     what_worked: normalizeStringList(record.what_worked, 3),
     active_pattern: {
       title: trimText(activePattern.title),
@@ -140,7 +159,11 @@ export async function generateDailyAiAnalysis(entry: DailyAnalysisContext, userI
           }
         }
 
-        return normalizeDayAnalysisResult(parsed)
+        const analysis = normalizeDayAnalysisResult(parsed)
+        if (!analysis.main_insight || !analysis.tomorrow?.length) {
+          throw new Error('daily_analysis_invalid_result')
+        }
+        return analysis
       },
       () => null,
     )

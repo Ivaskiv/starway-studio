@@ -67,6 +67,10 @@ export interface DailyCycleEntry {
 }
 
 export type DayAnalysis = {
+  state_comparison?: string
+  goals_actions?: string
+  obstacle_analysis?: string
+  decision_chain?: string
   energy_level: 'high' | 'medium' | 'low'
   focus_level: 'high' | 'medium' | 'low'
   drain_level: 'high' | 'medium' | 'low'

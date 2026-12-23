@@ -74,6 +74,10 @@ export const microTaskApi = api.injectEndpoints({
       query: id => ({ url: `/mentor/micro-tasks/${id}`, method: 'DELETE' }),
       invalidatesTags: ['MicroTasks', 'Journal', 'Progress'],
     }),
+    updateMicroTaskDetails: builder.mutation<void, { id: string; title: string; description?: string; dueAt?: string }>({
+      query: ({ id, ...body }) => ({ url: `/mentor/micro-tasks/${encodeURIComponent(id)}`, method: 'PATCH', body }),
+      invalidatesTags: ['MicroTasks', 'Journal'],
+    }),
     updateMicroTaskProgress: builder.mutation<void, { id: string; progressPercent: number }>({
       query: ({ id, progressPercent }) => ({
         url: `/mentor/micro-tasks/${id}/progress`,
@@ -103,6 +107,7 @@ export const {
   useCompleteMicroTaskMutation,
   useDeleteMicroTaskMutation,
   useSkipMicroTaskMutation,
+  useUpdateMicroTaskDetailsMutation,
   useUpdateMicroTaskProgressMutation,
   useUpdateMicroTaskStepMutation,
 } = microTaskApi

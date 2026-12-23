@@ -9,9 +9,9 @@ import {
   getOrCreateTodayEntry,
   upsertDailyEntry,
   saveDailySession,
+  retryCompletedDayAnalysis,
   saveDailyAnswer,
   skipDailyEntry,
-  queueMorningMicroTaskGeneration,
   regenerateMorningMicroTaskGeneration,
   resolveEveningMicroTasks,
   getMicroTasks,
@@ -24,6 +24,19 @@ import { ensureUserExpertId } from '../ai-mentor/helpers.js';
 import { prisma } from '../../db/client.js';
 import { getSessionMeta } from './helpers.js';
 import { generateMicroTasksFromEntry } from '../microTask/service.js';
+
+export async function retryDayAnalysis(req: AuthenticatedRequest, res: Response) {
+  if (!req.user) return res.status(401).json({ error: 'Unauthorized' })
+  try {
+    return res.json(await retryCompletedDayAnalysis(req.user.id, req.params.entryId))
+  } catch (error) {
+    const code = error instanceof Error ? error.message : 'daily_analysis_unavailable'
+    if (code === 'daily_entry_not_found') return res.status(404).json({ error: code })
+    if (code === 'day_not_completed' || code === 'daily_analysis_conflict') return res.status(409).json({ error: code })
+    console.error('[daily-cycle] analysis retry failed', error)
+    return res.status(503).json({ error: 'daily_analysis_unavailable' })
+  }
+}
 
 export async function retryMorningMicroTasks(req: AuthenticatedRequest, res: Response) {
   if (!req.user) return res.status(401).json({ error: 'Unauthorized' })
@@ -53,7 +66,7 @@ export async function retryMorningMicroTasks(req: AuthenticatedRequest, res: Res
       onExisting: () => { alreadyExisting = true },
     })
     const exists = await prisma.microTask.findFirst({ where, select: { id: true } })
-    if (!exists) return res.status(500).json({ result: 'failed' })
+    if (!exists && !alreadyExisting) return res.status(500).json({ result: 'failed' })
     return res.json({ result: alreadyExisting ? 'already_existing' : 'completed' })
   } catch (error) {
     console.error('[daily-cycle] microtask retry failed', error)
@@ -162,9 +175,6 @@ export async function upsertEntry(req: AuthenticatedRequest, res: Response) {
       if (!isFinalize && !regenerateMicroTasks) {
         await rewardEngine.onDailyEntryCreated(user.id);
       }
-      if (isFinalize && shouldGenerateMorningTasks) {
-        void queueMorningMicroTaskGeneration(user.id, entry.id)
-      }
       if (isFinalize && payload.session === 'evening') {
         console.info('[DailyCycle] finalize evening requested, resolving microtasks before response', {
           userId: user.id,
@@ -180,8 +190,6 @@ export async function upsertEntry(req: AuthenticatedRequest, res: Response) {
       if (payload.session === 'morning') {
         if (regenerateMicroTasks && shouldGenerateMorningTasks) {
           await regenerateMorningMicroTaskGeneration(user.id, entry.id)
-        } else if (shouldGenerateMorningTasks) {
-          queueMorningMicroTaskGeneration(user.id, entry.id)
         }
       } else {
         console.info('[DailyCycle] evening session saved, resolving microtasks', {

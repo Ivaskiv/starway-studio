@@ -424,7 +424,7 @@ export async function runFlowTests() {
     id: 'sub-1',
     userId: 'user-billing',
     amount: 780,
-    expiresAt: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000),
+    expiresAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000 - 60_000),
     status: 'active',
     createdAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
     product: { code: 'focus' },
@@ -439,7 +439,10 @@ export async function runFlowTests() {
   })
   await scheduleBillingExpiryWarning({
     db: billingSchedulerWarningDb.db,
-    notifier: billingSchedulerWarningDb.notifier,
+    enqueueOnce: (async (_type, envelope, runAt) => {
+      const { event, userId, payload } = envelope as { event: any; userId: string; payload: any }
+      return billingSchedulerWarningDb.notifier.schedule(event, userId, runAt, payload) as any
+    }),
     now: new Date(),
     skipAvailabilityCheck: true,
   })

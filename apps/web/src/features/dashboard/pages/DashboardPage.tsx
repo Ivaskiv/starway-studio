@@ -73,7 +73,7 @@ export default function DashboardPage() {
     title: string
   } | null>(null)
 
-  const role = String(user?.role ?? 'USER').toUpperCase()
+  const role = String(user?.activeRole ?? user?.role ?? 'USER').toUpperCase()
   const isProducerView = ['EXPERT', 'ADMIN', 'SUPERADMIN'].includes(role)
   const producerSection = resolveProducerSection(pathname, search)
 
@@ -650,7 +650,7 @@ export default function DashboardPage() {
   }
 }
 
-const STEP_HINTS: Record<JourneyStepId, string> = {
+const STEP_HINTS: Record<Exclude<JourneyStepId, 'entry'>, string> = {
   wheel: 'Діагностика · 8 сфер',
   goals: 'Фокус · пріоритет · напрям',
   vision: "Зв'язки · ресурси · обмеження",

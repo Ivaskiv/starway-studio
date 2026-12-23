@@ -109,10 +109,10 @@ export default function CycleDayReportModal({
   const hasEvening = eveningAnswers.length > 0
   const hasAnyProgress = hasMorning || hasEvening || tasks.length > 0
   const analysisFallback = !hasAnyProgress
-    ? 'Пропущено все. Цей день не був заповнений, тому AI-аналіз ще не сформовано.'
+    ? 'Пропущено все. Цей день не був заповнений, тому аналіз ще не сформовано.'
     : entry?.status === 'SKIPPED'
-      ? 'Пропущено частково. День був завершений не повністю, тому замість AI-аналізу збережено історію відповідей і задач.'
-      : `День ще не завершено. Зараз збережено ${completedTasksCount} виконаних мікрозавдань${skippedTasksCount > 0 ? ` і ${skippedTasksCount} пропущених` : ''}. AI-аналіз з’явиться після повного завершення дня.`
+      ? 'Пропущено частково. День був завершений не повністю, тому замість аналізу збережено історію відповідей і задач.'
+      : `День ще не завершено. Зараз збережено ${completedTasksCount} виконаних мікрозавдань${skippedTasksCount > 0 ? ` і ${skippedTasksCount} пропущених` : ''}. Аналіз з’явиться після повного завершення дня.`
 
   return (
     <div className="fixed inset-0 z-[120] flex items-center justify-center bg-[rgba(4,8,18,0.76)] p-4">
@@ -124,7 +124,7 @@ export default function CycleDayReportModal({
             </p>
             <h3 className="mt-2 text-2xl font-bold text-[var(--text-primary)]">{formatDateLabel(dateKey)}</h3>
             <p className="mt-2 text-sm text-[var(--text-secondary)]">
-              Перегляд відповідей, мікрозавдань і AI-аналізу цього дня.
+              Перегляд відповідей, мікрозавдань і аналізу цього дня.
             </p>
           </div>
           <button
@@ -182,7 +182,7 @@ export default function CycleDayReportModal({
           <section className="rounded-[24px] border border-[rgba(92,136,255,0.16)] bg-[linear-gradient(180deg,rgba(28,52,102,0.34),rgba(13,20,36,0.92))] p-5 shadow-[0_16px_38px_rgba(8,14,28,0.28)]">
             <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
               <span className="text-[rgb(var(--accent-soft-rgb))]"><Sparkles className="h-4 w-4" /></span>
-              AI-аналіз дня
+              Аналіз дня
             </div>
             {analysis ? (
               <>

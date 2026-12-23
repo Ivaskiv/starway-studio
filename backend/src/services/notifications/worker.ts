@@ -4,6 +4,7 @@ import {
   notificationJobRepository,
   type NotificationJobCompletion,
   type NotificationJobLeaseExecutor,
+  type CreateNotificationJobInput,
 } from './repositories/NotificationJobRepository.js'
 import type { NotificationJob } from '@starway/db/prisma-client'
 
@@ -129,6 +130,20 @@ export async function processNotificationJobByIdForOperator(input: {
   }
 
   return { status: await processClaimedNotificationJob(job), jobId }
+}
+
+/** Isolated operator delivery: existing or uncertain attempts require an explicit retry. */
+export async function createAndProcessIsolatedNotificationForOperator(input: {
+  job: CreateNotificationJobInput
+  idempotencyKey: string
+  operatorConfirmed: boolean
+  retryExisting?: boolean
+}): Promise<{ status: 'confirmation_required' | 'existing' | 'processed' | 'failed' | 'not_claimable'; jobId?: string }> {
+  if (!input.operatorConfirmed) return { status: 'confirmation_required' }
+  const { job, created } = await notificationJobRepository.createOperatorJobOnce(input.job, input.idempotencyKey)
+  if (!created && !input.retryExisting) return { status: 'existing', jobId: job.id }
+  const status = await notificationJobRepository.executeOperatorJob(job.id, (claimed) => notificationService.processJob(claimed))
+  return { status, jobId: job.id }
 }
 
 export async function processDueNotificationJobs(limit = NOTIFICATION_BATCH_LIMIT) {

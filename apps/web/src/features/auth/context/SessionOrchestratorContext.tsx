@@ -2,7 +2,7 @@ import { useAppDispatch, useAppSelector } from '@/app/hooks'
 import { ROUTE_METADATA, normalizeDashboardRoutePath } from '@/config/routes'
 import AuthModal from '@/features/auth/components/AuthModal'
 import { useGetMyAccessQuery, useGetMySystemStateQuery, type UserSystemState } from '@/features/auth/services/accessApi'
-import { selectCurrentUser, selectIsAuthenticated } from '@/features/auth/services/auth.slice'
+import { selectCurrentUser, selectIsAuthenticated, syncFromStorage } from '@/features/auth/services/auth.slice'
 import { getRefreshToken, getToken, hasKnownUser, hasSessionHint, resolvePreferredAuthMode } from '@/features/auth/services/token'
 import type { UserAccessResult } from '@/features/auth/types/auth.types'
 import {
@@ -790,7 +790,8 @@ export function SessionOrchestratorProvider({ children }: { children: ReactNode 
   useEffect(() => {
     const handleStorage = (event: StorageEvent) => {
       if (event.key && !AUTH_STORAGE_KEYS.has(event.key)) return
-      void restoreSession('storage')
+      if (event.storageArea !== window.localStorage) return
+      dispatchRef.current(syncFromStorage())
     }
 
     window.addEventListener('storage', handleStorage)

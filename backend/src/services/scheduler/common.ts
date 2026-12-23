@@ -21,6 +21,12 @@ const SCHEDULER_PRODUCT_CODE_MAP: Record<PlatformProductId, string[]> = {
 let notificationPreferenceTableAvailable: boolean | undefined
 let hasWarnedAboutMissingNotificationPreferenceTable = false
 
+export function subscriptionExpiryIdempotencyKey(userId: string, daysLeft: number, now: Date, timezone: string) {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now)
+  const part = (type: string) => parts.find(item => item.type === type)?.value
+  return `SUBSCRIPTION_EXPIRING:${userId}:${daysLeft}:${part('year')}-${part('month')}-${part('day')}`
+}
+
 export function getMinutesInTimezone(date: Date, timezone: string) {
   const parts = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(date)
   const hour = Number(parts.find(part => part.type === 'hour')?.value ?? '0')
