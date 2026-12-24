@@ -17,6 +17,15 @@ let notificationJobTableAvailable: boolean | undefined
 let hasWarnedAboutMissingNotificationJobTable = false
 const STALE_PROCESSING_MS = 15 * 60 * 1000
 
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  if (value && typeof value === 'object') {
+    const object = value as Record<string, unknown>
+    return `{${Object.keys(object).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(object[key])}`).join(',')}}`
+  }
+  return JSON.stringify(value)
+}
+
 export type NotificationJobCompletion =
   | { status: 'DONE' }
   | { status: 'PENDING'; runAt: Date; attempts: number; lastError: string }
@@ -130,6 +139,54 @@ export class NotificationJobRepository {
         },
       })
     }))
+  }
+
+  /** Reserved operator jobs remain FAILED while idle, including after a crash. */
+  async createOperatorJobOnce(input: CreateNotificationJobInput, key: string): Promise<{ job: NotificationJob; created: boolean }> {
+    if (!(await ensureNotificationJobTableAvailability())) throw new Error('notification_job_table_missing')
+    if (!key.startsWith('operator-test:') || key.length <= 'operator-test:'.length) {
+      throw new Error('notification_operator_test_key_required')
+    }
+    const payload = { ...input.payload, operatorIsolated: true, payload: {
+      ...((input.payload?.payload ?? {}) as Record<string, unknown>), idempotencyKey: key,
+    } }
+    return withRetry(() => prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`notification-job:${key}`}))::text AS locked`
+      const existing = await tx.notificationJob.findFirst({ where: { payload: { path: ['payload', 'idempotencyKey'], equals: key } } })
+      if (existing) {
+        const existingPayload = existing.payload as Record<string, unknown>
+        if (existingPayload.operatorIsolated !== true || canonicalJson(existingPayload) !== canonicalJson(payload) || existing.type !== input.type) {
+          throw new Error('notification_operator_key_conflict')
+        }
+        return { job: existing, created: false }
+      }
+      const job = await tx.notificationJob.create({ data: { type: input.type, payload: payload as Prisma.JsonObject, runAt: input.runAt, status: 'FAILED' } })
+      return { job, created: true }
+    }))
+  }
+
+  /** Hold the row lock through delivery. A rollback leaves the reserved row FAILED. */
+  async executeOperatorJob(jobId: string, execute: (job: NotificationJob) => Promise<void>): Promise<'processed' | 'failed' | 'not_claimable'> {
+    if (!(await ensureNotificationJobTableAvailability())) throw new Error('notification_job_table_missing')
+    return prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<NotificationJob[]>(Prisma.sql`
+        SELECT * FROM "NotificationJob"
+        WHERE id = ${jobId} AND status = 'FAILED' AND payload->>'operatorIsolated' = 'true'
+        FOR UPDATE SKIP LOCKED
+      `)
+      const job = rows[0]
+      if (!job) return 'not_claimable'
+      try {
+        await execute(job)
+        await tx.notificationJob.update({ where: { id: job.id }, data: { status: 'DONE', lastError: null } })
+        return 'processed'
+      } catch (error) {
+        await tx.notificationJob.update({ where: { id: job.id }, data: {
+          status: 'FAILED', attempts: { increment: 1 }, lastError: error instanceof Error ? error.message : String(error),
+        } })
+        return 'failed'
+      }
+    }, { timeout: 60000 })
   }
 
   async cancelZoomCommercePaymentReminder(requestId: string, keepIdempotencyKey?: string): Promise<number> {

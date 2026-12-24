@@ -408,7 +408,7 @@ export default function Calendar(
     }
     if (!props.dailyCycle || key !== selectedUserDayKey) return null
     const entry = props.dailyCycle.history.find(item => item.date.slice(0, 10) === key)
-    return (['morning', 'evening'] as const).map(session => {
+    return <>{(['morning', 'evening'] as const).map(session => {
       const content = entry?.content
       const meta = content?.[session === 'morning' ? 'morningMeta' : 'eveningMeta'] as { completedAt?: string } | undefined
       const answers = content?.[session]
@@ -420,7 +420,7 @@ export default function Calendar(
           <span className="block text-xs font-semibold">{session === 'morning' ? 'Ранкова сесія' : 'Вечірня сесія'}</span><span className="text-[10px] text-white/60">{state} · {props.dailyCycle!.timezone}</span>
         </Link>
       </article>
-    })
+    })}{entry ? <Link to={`/miniapp/journal?date=${key}`} className="ml-[4.25rem] inline-flex min-h-11 items-center text-xs font-semibold text-[var(--text-primary)]">ПЕРЕГЛЯНУТИ ПІДСУМОК ДНЯ</Link> : null}</>
   }
   const visibleUserWeekDays = userPresentationMode === 'day'
     ? userWeekDays.filter(({ key }) => key === selectedUserDayKey)

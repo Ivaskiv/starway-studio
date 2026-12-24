@@ -8,7 +8,7 @@ import { trackEvent } from '../../modules/events/service.js'
 import { resolveUserState } from '../../modules/telegram-mentor/handlers/start.js'
 import { NotificationEvent } from './NotificationEvent.js'
 import { notificationDeliveryLayer } from './delivery/NotificationDeliveryLayer.js'
-import { buildNotificationData, getNotificationDuplicateWindowStart, isCriticalNotificationTemplate, resolveNotificationTemplateKey, resolveNotificationType, } from './domain/notificationPolicy.js'
+import { buildNotificationData, getNotificationDuplicateWindowStart, isCriticalNotificationTemplate, resolveNotificationTemplateKey, resolveNotificationType, resolveCrossChannelNotificationKey, } from './domain/notificationPolicy.js'
 import { notificationPreferenceRepository } from './repositories/NotificationPreferenceRepository.js'
 import { notificationJobService } from './services/NotificationJobService.js'
 import { isNotificationRoleAllowed } from './domain/notificationRoleRules.js'
@@ -316,7 +316,13 @@ export abstract class NotificationServiceQueue extends NotificationServiceBase {
       }
       return
     }
-    if (!(await canSendCrossChannelNotification(persisted.userId, persisted.event))) {
+    const crossChannelKey = resolveCrossChannelNotificationKey(persisted.event, payload)
+    const queuedReminder = typeof payload.idempotencyKey === 'string' && (
+      persisted.event === NotificationEvent.DAILY_MORNING_DUE
+      || persisted.event === NotificationEvent.DAILY_EVENING_DUE
+      || persisted.event === NotificationEvent.SUBSCRIPTION_EXPIRING
+    )
+    if (!(await canSendCrossChannelNotification(persisted.userId, crossChannelKey))) {
       console.info('[notifications] skipped queued job by cross-channel state', {
         event: persisted.event,
         userId: persisted.userId,
@@ -443,6 +449,7 @@ export abstract class NotificationServiceQueue extends NotificationServiceBase {
     const type = resolveNotificationType(persisted.event)
     const templateKey = resolveNotificationTemplateKey(persisted.event, payload)
     const preferences = await notificationPreferenceRepository.ensureForUser(user.id)
+    if (queuedReminder && !this.isEventEnabledByPreferences(persisted.event, preferences)) return
     const message = await this.buildMessage(persisted.event, user, payload)
     const dayStart = startOfDay()
     const dayEnd = endOfDay()
@@ -494,14 +501,16 @@ export abstract class NotificationServiceQueue extends NotificationServiceBase {
         status: NotificationStatus.SENT,
       })
       await notificationDeliveryLayer.sendInApp(user, message)
-      await markCrossChannelNotificationSent(user.id, persisted.event, 'site')
+      if (!queuedReminder) await markCrossChannelNotificationSent(user.id, crossChannelKey, 'site')
     }
 
     if (!preferences.telegramEnabled) {
+      if (queuedReminder) await markCrossChannelNotificationSent(user.id, crossChannelKey, 'site')
       return
     }
 
     if (!this.isEventEnabledByPreferences(persisted.event, preferences)) {
+      if (queuedReminder) await markCrossChannelNotificationSent(user.id, crossChannelKey, 'site')
       return
     }
 
@@ -512,6 +521,7 @@ export abstract class NotificationServiceQueue extends NotificationServiceBase {
         userId: user.id,
         channel: NotificationChannel.TELEGRAM,
         templateKey,
+        ...(queuedReminder ? { status: NotificationStatus.SENT } : {}),
         createdAt: {
           gte: duplicateWindowStart,
           lt: dayEnd,
@@ -604,7 +614,7 @@ export abstract class NotificationServiceQueue extends NotificationServiceBase {
       throw new Error('notification_delivery_failed')
     }
 
-    await markCrossChannelNotificationSent(user.id, persisted.event, 'telegram')
+    await markCrossChannelNotificationSent(user.id, crossChannelKey, 'telegram')
 
     if (flow.timer) {
       await trackEvent({

@@ -106,7 +106,7 @@ export default function TestPage() {
                 <button
                   type="button"
                   onClick={handleRestart}
-                  className="ab-test-nav-button ab-test-nav-button--back"
+                  className="ab-test-nav-button ab-test-nav-button--back !min-w-0 !w-full !min-h-11 !px-2 !text-xs"
                 >
                   Почати тест заново
                 </button>
@@ -202,11 +202,60 @@ export default function TestPage() {
   }
 
   return (
-    <div className="ab-test-page">
+    <RetestQuestionScreen
+      questions={questions}
+      currentIndex={currentIndex}
+      totalQuestions={totalQuestions}
+      currentBallIndex={currentBallIndex}
+      isResultView={isResultView}
+      currentQuestion={currentQuestion}
+      selectedAnswerId={selectedAnswerId}
+      submitting={submitting}
+      canAdvance={canAdvance}
+      isLastQuestion={isLastQuestion}
+      error={error}
+      handleSelectAnswer={handleSelectAnswer}
+      handleBack={handleBack}
+      handleNext={handleNext}
+    />
+  )
+}
+
+type QuestionScreenProps = Pick<
+  ReturnType<typeof useTest>,
+  'questions' | 'currentIndex' | 'totalQuestions' |
+  'currentBallIndex' | 'isResultView' |
+  'selectedAnswerId' | 'submitting' | 'canAdvance' |
+  'isLastQuestion' | 'error' | 'handleSelectAnswer' |
+  'handleBack' | 'handleNext'
+> & {
+  embedded?: boolean
+  currentQuestion: ReturnType<typeof useTest>['currentQuestion'] | null
+}
+
+export function RetestQuestionScreen({
+  embedded = false,
+  questions,
+  currentIndex,
+  totalQuestions,
+  currentBallIndex,
+  isResultView,
+  currentQuestion,
+  selectedAnswerId,
+  submitting,
+  canAdvance,
+  isLastQuestion,
+  error,
+  handleSelectAnswer,
+  handleBack,
+  handleNext,
+}: QuestionScreenProps) {
+  return (
+    <div className={embedded ? "min-w-0 w-full" : "ab-test-page"}>
       {/* [DESIGN] Main question shell */}
-      <div className="ab-test-page__frame">
-        <div className="ab-test-shell">
-          <div className="ab-test-shell__header">
+      <div className={embedded ? "min-w-0 w-full" : "ab-test-page__frame"}>
+        <div className={embedded ? "min-w-0 w-full space-y-3" : "ab-test-shell"}>
+          <div hidden={embedded} className="ab-test-shell__header">
             <p className="ab-test-kicker">ABSystem loop</p>
             <h1 className="ab-test-title">Що зараз гальмує рух?</h1>
             <p className="ab-test-subtitle">
@@ -243,10 +292,10 @@ export default function TestPage() {
             </div>
           </div>
 
-          <div className="ab-test-shell__body">
+          <div className={embedded ? "min-w-0" : "ab-test-shell__body"}>
             {currentQuestion ? (
-              <div className="ab-test-question">
-                <div className="ab-test-question__meta">
+              <div className={embedded ? "min-w-0 space-y-3" : "ab-test-question"}>
+                <div hidden={embedded} className="ab-test-question__meta">
                   <p className="ab-test-question__kicker">
                     Питання {currentIndex + 1} з {questions.length}
                   </p>
@@ -255,11 +304,13 @@ export default function TestPage() {
                   </p>
                 </div>
 
-                <h2 className="ab-test-question__title">
+                <h2 className={embedded
+                    ? "text-lg font-semibold leading-relaxed text-[var(--text-primary)]"
+                    : "ab-test-question__title"}>
                   {currentQuestion.prompt}
                 </h2>
 
-                <div className="ab-test-answers">
+                <div className={embedded ? "grid min-w-0 gap-2" : "ab-test-answers"}>
                   {currentQuestion.answers.map((answer) => {
                     const isSelected = selectedAnswerId === answer.id
 
@@ -268,8 +319,11 @@ export default function TestPage() {
                         key={answer.id}
                         type="button"
                         onClick={() => handleSelectAnswer(answer.id)}
+                        disabled={submitting}
                         data-selected={isSelected ? 'true' : 'false'}
-                        className="ab-test-answer"
+                        className={embedded
+                          ? "ab-test-answer !min-h-11 !w-full !min-w-0 !p-3 !gap-2"
+                          : "ab-test-answer"}
                         style={{ whiteSpace: 'normal', alignItems: 'flex-start', textAlign: 'left' }}
                       >
                         <span
@@ -292,27 +346,40 @@ export default function TestPage() {
             ) : null}
           </div>
 
-          <div className="ab-test-shell__footer">
-            <div className="ab-test-nav">
+          <div className={embedded ? "min-w-0 pt-2" : "ab-test-shell__footer"}>
+            <div className="ab-test-nav !grid !grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-stretch !gap-2">
               <button
                 type="button"
                 onClick={handleBack}
                 disabled={currentIndex === 0 || submitting}
-                className="ab-test-nav-button ab-test-nav-button--back"
+                className="ab-test-nav-button ab-test-nav-button--back !min-w-0 !w-full !min-h-11 !px-2 !text-xs"
               >
-                Назад
+                НАЗАД
               </button>
+              <div
+                data-testid="ab-test-step-counter"
+                className="flex min-h-11 flex-col items-center justify-center px-1 text-center"
+                aria-live="polite"
+                aria-label={`Питання ${currentIndex + 1} з ${totalQuestions}`}
+              >
+                <span className="text-[10px] font-medium text-[var(--text-secondary)]">
+                  ПИТАННЯ
+                </span>
+                <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-[var(--text-primary)]">
+                  {currentIndex + 1} З {totalQuestions}
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => void handleNext()}
                 disabled={!canAdvance || submitting}
-                className="ab-test-nav-button ab-test-nav-button--next"
+                className="ab-test-nav-button ab-test-nav-button--next !min-w-0 !w-full !min-h-11 !px-2 !text-xs"
               >
                 {submitting
-                  ? 'Обробка...'
+                  ? 'ЗБЕРІГАЄМО…'
                   : isLastQuestion
-                    ? 'Показати результат'
-                    : 'Далі'}
+                    ? 'РЕЗУЛЬТАТ'
+                    : 'ДАЛІ'}
               </button>
             </div>
           </div>

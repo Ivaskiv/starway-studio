@@ -8,9 +8,10 @@ import { useDownloadWheelPdfMutation, useGetLatestWheelAssessmentQuery, useGetWh
 import { WheelForm } from '@/features/wheel/components/WheelForm'
 import { WHEEL_CATEGORIES, type WheelSphereId } from '@/features/wheel/types/wheel.types'
 import { BaseModal } from '@/features/modals/BaseModal'
+import { DailyCycleFlow } from '@/features/daily-cycle/pages/DailyCyclePage'
 import { DOMINANT_BLOCK_LABELS } from '@/features/ab-test/model/config'
 import { TOTAL_BALLS } from '@/features/ab-test/model/config'
-import { ArrowLeft, Check, ChevronDown, Flag, Sun, Target } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, Flag, Sun, Target, X } from 'lucide-react'
 import VisionPage from '@/features/vision/pages/VisionPage'
 import ProtectedRoute from '@/features/auth/components/ProtectedRoute'
 import { ROUTES } from '@/config/routes'
@@ -27,7 +28,7 @@ const sphereTopics: Record<WheelSphereId, string> = {
   health: 'здоров’я', selfDevelopment: 'навчання і розвитку',
 }
 
-const journeyStages = [
+export const journeyStages = [
   { label: 'СТАН', purpose: 'Усвідомити свій поточний стан і точку старту.' },
   { label: 'ЦІЛЬ', purpose: 'Визначити напрям і результат, до якого прагнеш.' },
   { label: 'ВИБІР', purpose: 'Обрати те, що наближає тебе до цілі.' },
@@ -39,7 +40,32 @@ export default function MiniAppTrackerSection({
   currentDay,
 }: MiniAppTrackerSectionProps) {
   const navigate = useNavigate()
-  const openDailyCycle = () => navigate(`${ROUTES.MINIAPP}/daily-cycle`)
+  const [daySession, setDaySession] = useState<'morning' | 'evening' | null>(null)
+  const daySessionTrigger = useRef<HTMLElement | null>(null)
+  const [dayToolbarTarget, setDayToolbarTarget] = useState<HTMLDivElement | null>(null)
+
+  const closeDaySession = () => {
+    setDaySession(null)
+    daySessionTrigger.current?.focus()
+  }
+
+  const openDailyCycle = (session?: 'morning' | 'evening' | 'tasks') => {
+    if (session === 'tasks') {
+      navigate(ROUTES.TASKS)
+      return
+    }
+
+    if (!session) {
+      navigate(`${ROUTES.MINIAPP}/daily-cycle`)
+      return
+    }
+
+    daySessionTrigger.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
+
+    setDaySession(session)
+  }
   const { search } = useLocation()
   const showingEntry = new URLSearchParams(search).get('panel') === 'entry'
   const showingWheel = new URLSearchParams(search).get('panel') === 'wheel'
@@ -141,7 +167,7 @@ export default function MiniAppTrackerSection({
     }
   }
 
-  if (showingWebMap) return <div className="min-w-0 space-y-4 px-4 pt-2 pb-4"><div className="sticky top-0 z-20 -mx-4 bg-[var(--bg-primary)] px-4 py-2"><button type="button" onClick={() => navigate('/miniapp/tracker')} className="flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)]"><ArrowLeft className="h-4 w-4" aria-hidden="true" /> МОЇ ЦІЛІ</button></div>{appState === 'authenticated' && userId ? <ProtectedRoute ability="dashboard.view" showDeniedScreen><VisionPage embedded /></ProtectedRoute> : <><h1 className="text-xl font-semibold text-[var(--text-primary)]">WEB-КАРТА</h1><p role="status">Для перегляду потрібен вхід.</p></>}</div>
+  if (showingWebMap) return <div className="min-w-0 space-y-4 px-4 pt-2 pb-4"><div className="sticky top-0 z-20 -mx-4 bg-[var(--bg-primary)] px-4 py-2"><button type="button" onClick={() => navigate('/miniapp/tracker')} className="flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)]"><ArrowLeft className="h-4 w-4" aria-hidden="true" /> ABSYSTEM</button></div>{appState === 'authenticated' && userId ? <ProtectedRoute ability="dashboard.view" showDeniedScreen><VisionPage embedded /></ProtectedRoute> : <><h1 className="text-xl font-semibold text-[var(--text-primary)]">WEB-КАРТА</h1><p role="status">Для перегляду потрібен вхід.</p></>}</div>
 
   if (showingWheel) {
     const wheel = latestWheel.data
@@ -167,7 +193,7 @@ export default function MiniAppTrackerSection({
     const focusScore = wheel?.scores.find(score => WHEEL_CATEGORIES.some(category => category.id === score.categoryId && category.nameUk === focusLabel))?.score
     const weakScore = wheel?.scores.find(score => WHEEL_CATEGORIES.some(category => category.id === score.categoryId && category.nameUk === weakLabel))?.score
     return <div className="space-y-4 px-4 pt-2 pb-4">
-      <div className="sticky top-0 z-20 -mx-4 bg-[var(--bg-primary)] px-4 py-2"><button type="button" onClick={() => navigate('/miniapp/tracker')} className="flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)]"><ArrowLeft className="h-4 w-4" aria-hidden="true" /> МОЇ ЦІЛІ</button></div>
+      <div className="sticky top-0 z-20 -mx-4 bg-[var(--bg-primary)] px-4 py-2"><button type="button" onClick={() => navigate('/miniapp/tracker')} className="flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)]"><ArrowLeft className="h-4 w-4" aria-hidden="true" /> ABSYSTEM</button></div>
       <h1 className="text-xl font-semibold text-[var(--text-primary)]">КОЛЕСО БАЛАНСУ</h1>
       {wheelFormOpen ? <><div hidden={wheelCheck === 'checking' || wheelCheck === 'unconfirmed'}><WheelForm responsive userId={userId} retryDisabled={wheelCheck === 'checking' || wheelCheck === 'unconfirmed'} onCancel={() => { setWheelFormOpen(false); setWheelCheck(null) }} onComplete={() => { setWheelFormOpen(false); setWheelCheck(null); void latestWheel.refetch() }} onUnconfirmed={() => { void reconcileWheel() }} /></div>{wheelCheck === 'checking' && <p role="status">Перевіряємо збереження…</p>}{wheelCheck === 'unconfirmed' && <div role="alert"><p>Не вдалося підтвердити збереження</p><button type="button" onClick={() => void reconcileWheel()}>ПЕРЕВІРИТИ ЩЕ РАЗ</button></div>}{wheelCheck === 'ready' && <p role="status">Збереженого колеса не знайдено. Можна повторити спробу.</p>}</> : appState !== 'authenticated' || !userId ? <p role="status">Для перегляду потрібен вхід.</p> : latestWheel.isLoading || latestWheel.isFetching ? <p role="status">Завантажуємо колесо балансу…</p> : (wheel === null || (errorStatus === 403 && eligibility.data?.eligibility === 'first_free_available')) ? <section className="rounded-2xl border border-[var(--border)] bg-[var(--bg-secondary)] p-4"><p>Ти ще не заповнювала Колесо балансу.</p>{eligibility.isLoading || eligibility.isFetching ? <p role="status">Перевіряємо доступ…</p> : eligibility.isError || !eligibility.data ? <div role="alert"><p>Не вдалося перевірити доступ.</p><button type="button" onClick={() => void eligibility.refetch()}>СПРОБУВАТИ ЩЕ РАЗ</button></div> : <button type="button" disabled={eligibility.data.eligibility !== 'first_free_available' && eligibility.data.eligibility !== 'paid_access'} onClick={() => { setWheelCheck(null); setWheelFormOpen(true) }} className="mt-3">ПРОЙТИ КОЛЕСО</button>}</section> : latestWheel.isError ? <p role="alert">{errorStatus === 403 ? (eligibility.isLoading || eligibility.isFetching ? 'Перевіряємо доступ…' : eligibility.isError && (!eligibility.error || !('status' in eligibility.error) || eligibility.error.status !== 403) ? <>Не вдалося перевірити доступ. <button type="button" onClick={() => void eligibility.refetch()}>СПРОБУВАТИ ЩЕ РАЗ</button></> : 'Доступ обмежено.') : errorStatus === 'CUSTOM_ERROR' ? 'Некоректні дані збереженого колеса.' : 'Не вдалося завантажити колесо. Спробуйте пізніше.'}</p> : !complete ? <p role="alert">{wheel === undefined ? 'Завантажуємо колесо балансу…' : 'Некоректні дані збереженого колеса.'}</p> : <section className="min-w-0">
         <div className="grid min-w-0 items-center gap-3 min-[560px]:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
@@ -254,7 +280,7 @@ export default function MiniAppTrackerSection({
       .sort((a, b) => a.date.localeCompare(b.date)) : []
     return (
       <div className="space-y-4 px-4 pt-2 pb-4">
-        <div className="sticky top-0 z-20 -mx-4 bg-[var(--bg-primary)] px-4 py-2"><button type="button" onClick={() => navigate('/miniapp/tracker')} className="flex items-center gap-2 text-xs font-semibold uppercase text-[var(--text-muted)]"><ArrowLeft className="h-4 w-4" aria-hidden="true" /> Мої цілі</button></div>
+        <div className="sticky top-0 z-20 -mx-4 bg-[var(--bg-primary)] px-4 py-2"><button type="button" onClick={() => navigate('/miniapp/tracker')} className="flex items-center gap-2 text-xs font-semibold uppercase text-[var(--text-muted)]"><ArrowLeft className="h-4 w-4" aria-hidden="true" /> ABSYSTEM</button></div>
         <header className="flex items-center gap-4 py-2">
           <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--icon-bg)] text-[rgb(var(--accent-soft-rgb))]"><Sun className="h-7 w-7" aria-hidden="true" /></span>
           <div><h1 className="text-xl font-semibold text-[var(--text-primary)]">Точка запуску</h1><p className="mt-1 text-sm text-[var(--text-muted)]">Мій старт у STARWAY</p></div>
@@ -282,7 +308,7 @@ export default function MiniAppTrackerSection({
               <p className="mt-2 text-xs text-[var(--text-muted)]">{journeyStage === 0 && data.history.status === 'completed' ? 'Тест 8Q завершено' : 'Прогрес ще не підтверджено'}</p>
               {journeyStage === 0 && <a href="#entry-result" className="mt-3 inline-block font-semibold text-[rgb(var(--accent-soft-rgb))]">Переглянути результат 8Q</a>}
               {journeyStage === 1 && <button type="button" onClick={() => navigate('/miniapp/tracker?panel=web-map')} className="mt-3 min-h-11 font-semibold text-[rgb(var(--accent-soft-rgb))]">Відкрити цілі</button>}
-              {journeyStage === 4 && <button type="button" onClick={openDailyCycle} className="mt-3 min-h-11 font-semibold text-[rgb(var(--accent-soft-rgb))]">Відкрити щоденний цикл</button>}
+              {journeyStage === 4 && <button type="button" onClick={() => openDailyCycle()} className="mt-3 min-h-11 font-semibold text-[rgb(var(--accent-soft-rgb))]">Відкрити щоденний цикл</button>}
             </div>
           </section>
           <section className="rounded-2xl border border-[var(--border)] bg-[var(--bg-secondary)] p-4"><h2 className="text-sm font-semibold">Що показали твої відповіді</h2><p className="mt-2 text-sm text-[var(--text-muted)]">Аналіз збережених відповідей недоступний.</p></section>
@@ -303,11 +329,61 @@ export default function MiniAppTrackerSection({
           <Target className="h-5 w-5" />
         </div>
         <div className="min-w-0">
-          <h1 className="truncate text-[15px] font-semibold leading-tight text-[var(--text-primary)]">Мої цілі</h1>
+          <h1 className="truncate text-[15px] font-semibold leading-tight text-[var(--text-primary)]">ABSYSTEM</h1>
           <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">Прогрес програми та ключові блоки</p>
         </div>
       </header>
       <MentorProgressContent compact onOpenDailyCycle={openDailyCycle} onOpenEntry={() => navigate('/miniapp/tracker?panel=entry')} onOpenWheel={() => navigate('/miniapp/tracker?panel=wheel')} onOpenWebMap={() => navigate('/miniapp/tracker?panel=web-map')} />
+
+      {daySession && appState === 'authenticated' && userId && (
+        <BaseModal
+          isOpen
+          onClose={closeDaySession}
+          fitVisualViewport
+          containerClassName="z-[100] p-3"
+          panelClassName="flex max-h-full max-w-lg min-w-0 flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-primary)]"
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="day-session-title"
+            className="flex min-h-0 min-w-0 flex-col overflow-hidden"
+          >
+            <header className="flex shrink-0 items-center gap-1 border-b border-[var(--border)] px-3 py-2">
+              <h2 id="day-session-title" className="sr-only">Мій день</h2>
+              <div
+                ref={setDayToolbarTarget}
+                data-day-toolbar-slot
+                className="min-w-0 flex-1"
+              />
+              <button
+                type="button"
+                aria-label="Закрити"
+                onClick={closeDaySession}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg-secondary)] text-[var(--text-primary)]"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </header>
+            <div className="min-h-0 min-w-0 overflow-y-auto overscroll-contain px-3 pb-3">
+              <DailyCycleFlow
+                key={daySession}
+                embedded
+                initialSession={daySession}
+                hideToolbarClose
+                toolbarTarget={dayToolbarTarget}
+                onClose={closeDaySession}
+                onOpenMicroTasks={(dateKey) => {
+                  closeDaySession()
+                  navigate(dateKey
+                    ? `${ROUTES.TASKS}?date=${encodeURIComponent(dateKey)}`
+                    : ROUTES.TASKS)
+                }}
+              />
+            </div>
+          </section>
+        </BaseModal>
+      )}
     </div>
   )
 }

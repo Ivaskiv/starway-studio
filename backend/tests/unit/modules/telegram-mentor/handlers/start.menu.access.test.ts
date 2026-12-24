@@ -200,6 +200,59 @@ describe('syncAccessAwareChatEntryPoints', () => {
 })
 
 describe('sendStateMenu', () => {
+
+  it('shows one entry and the result for active or trial products', async () => {
+    const { getTelegramAppUrl } = await import('../../../../../src/modules/telegram-mentor/keyboards.ts')
+    vi.mocked(getTelegramAppUrl).mockReturnValueOnce('https://example.com/miniapp/focus')
+
+    mockResolveTelegramProductSummary.mockResolvedValue({
+      products: [
+        { key: 'STANKEY', state: 'active', buttons: [[{ text: 'ПРОДОВЖИТИ УРОК', callback_data: 'lesson' }]] },
+        { key: 'ABsystem', state: 'trial', buttons: [[{ text: 'ПРОДОВЖИТИ УРОК', callback_data: 'workspace' }]] },
+        { key: 'FOCUS', state: 'active', buttons: [[{ text: 'МІЙ ПРОГРЕС', callback_data: 'progress' }]] },
+      ],
+    })
+
+    await sendStateMenu({} as never, 'user-1', {
+      text: 'Твій простір.',
+      lifecycleState: 'TEST_DONE',
+      replyMarkup: { inline_keyboard: [[
+        { text: 'ПРО ПРОГРАМУ', callback_data: 'show_inside_STATE' },
+        { text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' },
+      ]] },
+    })
+
+    expect(getTelegramAppUrl).toHaveBeenCalledWith('/miniapp/focus')
+    expect(mockPlanMessage.mock.calls[0][4]).toEqual({
+      inline_keyboard: [
+        [{ text: 'ВІДКРИТИ STARWAY', web_app: { url: 'https://example.com/miniapp/focus' } }],
+        [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
+      ],
+    })
+  })
+
+  it('does not invent an app URL when the configured URL is unavailable', async () => {
+    const { getTelegramAppUrl } = await import('../../../../../src/modules/telegram-mentor/keyboards.ts')
+    vi.mocked(getTelegramAppUrl).mockReturnValueOnce(null)
+    mockResolveTelegramProductSummary.mockResolvedValue({
+      products: [{ key: 'ABsystem', state: 'active', buttons: [] }],
+    })
+
+    await sendStateMenu({} as never, 'user-1', {
+      text: 'Твій простір.',
+      lifecycleState: 'TEST_DONE',
+      replyMarkup: { inline_keyboard: [[
+        { text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' },
+      ]] },
+    })
+
+    expect(mockPlanMessage.mock.calls[0][4]).toEqual({
+      inline_keyboard: [[
+        { text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' },
+      ]],
+    })
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
     mockPlanMessage.mockResolvedValue({ message_id: 1 })
@@ -210,22 +263,6 @@ describe('sendStateMenu', () => {
       telegramStartNavigationMessageId: null,
       telegramStartNavigationRevision: null,
     })
-  })
-
-  it('keeps the lifecycle primary action first and distinguishes entitled product actions without dropping either', async () => {
-    mockResolveTelegramProductSummary.mockResolvedValue({ products: [
-      { key: 'STANKEY', state: 'active', buttons: [[{ text: '▶️ ПРОДОВЖИТИ', callback_data: 'stankey:continue' }]] },
-      { key: 'ABsystem', state: 'active', buttons: [[{ text: '▶️ ПРОДОВЖИТИ', callback_data: 'absystem:continue' }]] },
-    ] })
-    await sendStateMenu({} as never, 'user-1', {
-      text: 'Твій результат.', lifecycleState: 'TEST_DONE',
-      replyMarkup: { inline_keyboard: [[{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }]] },
-    })
-    const buttons = mockPlanMessage.mock.calls[0][4].inline_keyboard.flat()
-    expect(buttons.map((button: { callback_data: string }) => button.callback_data)).toEqual([
-      'ab_test:show_result', 'stankey:continue', 'absystem:continue',
-    ])
-    expect(new Set(buttons.map((button: { text: string }) => button.text)).size).toBe(3)
   })
 
   it('keeps the primary action and a consistent order of available navigation', async () => {
@@ -425,46 +462,6 @@ describe('sendStateMenu', () => {
     expect(mockUserFindUnique).not.toHaveBeenCalled()
   })
 
-  it('uses only entitled product actions, one per row, for an active product', async () => {
-    mockResolveTelegramProductSummary.mockResolvedValue({
-      products: [{
-        key: 'ABsystem',
-        state: 'active',
-        buttons: [[
-          { text: 'ВІДКРИТИ ABSystem', web_app: { url: 'https://example.com/absystem' } },
-          { text: 'МОЯ СТАТИСТИКА', web_app: { url: 'https://example.com/progress' } },
-        ]],
-      }],
-    })
-
-    await sendStateMenu({} as never, 'user-1', {
-      text: 'Твій простір.',
-      lifecycleState: 'TEST_DONE',
-      replyMarkup: {
-        inline_keyboard: [[
-          { text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' },
-          { text: 'ФОКУС', callback_data: 'open_focus_payment' },
-        ]],
-      },
-    })
-
-    expect(mockPlanMessage).toHaveBeenCalledWith(
-      expect.anything(),
-      'ctx.reply',
-      'start_home_screen',
-      'Твій простір.',
-      {
-        inline_keyboard: [
-          [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
-          [{ text: 'ФОКУС', callback_data: 'open_focus_payment' }],
-          [{ text: 'ВІДКРИТИ ABSYSTEM', web_app: { url: 'https://example.com/absystem' } }],
-          [{ text: 'МОЯ СТАТИСТИКА', web_app: { url: 'https://example.com/progress' } }],
-        ],
-      },
-      undefined,
-    )
-  })
-
   it('keeps the completed-test no-Focus actions in their canonical vertical order', async () => {
     await sendStateMenu({} as never, 'user-1', {
       text: 'Твій результат тесту збережено.',
@@ -574,77 +571,4 @@ describe('sendStateMenu', () => {
     expect(new Set(labels).size).toBe(labels.length)
   })
 
-  it('does not create a mini-course action when the entitled product has no published action', async () => {
-    mockResolveTelegramProductSummary.mockResolvedValue({
-      products: [{ key: 'STANKEY', state: 'active', buttons: [] }],
-    })
-
-    await sendStateMenu({} as never, 'user-1', {
-      text: 'Твій результат.',
-      lifecycleState: 'TEST_DONE',
-      replyMarkup: {
-        inline_keyboard: [[
-          { text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' },
-          { text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' },
-        ]],
-      },
-    })
-
-    const markup = mockPlanMessage.mock.calls[0][4]
-    expect(markup.inline_keyboard).toEqual([
-      [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
-    ])
-  })
-
-  it('shows the existing published mini-course action in its own row without an emoji label', async () => {
-    mockResolveTelegramProductSummary.mockResolvedValue({
-      products: [{
-        key: 'STANKEY',
-        state: 'active',
-        buttons: [[{ text: '▶️ Продовжити практику', web_app: { url: 'https://example.com/library' } }]],
-      }],
-    })
-
-    await sendStateMenu({} as never, 'user-1', {
-      text: 'Твій простір.',
-      lifecycleState: 'TEST_DONE',
-      replyMarkup: {
-        inline_keyboard: [[{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }]],
-      },
-    })
-
-    const markup = mockPlanMessage.mock.calls[0][4]
-    expect(markup.inline_keyboard).toEqual([
-      [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
-      [{ text: 'ПРОДОВЖИТИ ПРАКТИКУ', web_app: { url: 'https://example.com/library' } }],
-    ])
-  })
-
-  it('removes Focus checkout from an entitled Focus menu without changing its existing actions', async () => {
-    mockResolveTelegramProductSummary.mockResolvedValue({
-      products: [{
-        key: 'FOCUS',
-        state: 'active',
-        buttons: [[{ text: 'ВІДКРИТИ FOCUS', callback_data: 'open_focus_portal' }]],
-      }],
-    })
-
-    await sendStateMenu({} as never, 'user-1', {
-      text: 'Фокус активний.',
-      lifecycleState: 'FOCUS_PAID',
-      replyMarkup: {
-        inline_keyboard: [
-          [{ text: 'ФОКУС', callback_data: 'open_focus_payment' }],
-          [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
-        ],
-      },
-    })
-
-    const markup = mockPlanMessage.mock.calls[0][4]
-    expect(markup.inline_keyboard).toEqual([
-      [{ text: 'МІЙ РЕЗУЛЬТАТ', callback_data: 'ab_test:show_result' }],
-      [{ text: 'ВІДКРИТИ ФОКУС', callback_data: 'open_focus_portal' }],
-    ])
-    expect(JSON.stringify(markup)).not.toContain('open_focus_payment')
-  })
 })

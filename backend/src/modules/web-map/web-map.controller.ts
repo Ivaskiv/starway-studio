@@ -1,6 +1,6 @@
 import type { Response } from 'express'
 import { prisma } from '../../db/client.js'
-import { bot } from '../../lib/telegram.js'
+import { coachBot } from '../../lib/telegram.js'
 import { createWebMapReplyRequest, setWebMapQuestionMessage } from '../../bot/handlers/coach/web-map-reply.js'
 import type { AuthenticatedRequest } from '../../types/globalTypes.js'
 import {
@@ -233,7 +233,7 @@ export async function sendCoachQuestionHandler(req: AuthenticatedRequest, res: R
     const aiConsent = req.body?.aiConsent === true
     const token = await createWebMapReplyRequest({ userId, expertId: sender.expertId, coachId: recipient.id, chatId, question: message, aiConsent })
     try {
-      const sent = await bot.telegram.sendMessage(chatId, `Запитання з WEB-Карти\nВід: ${name} (ID: ${userId})\n\n${message}`, { reply_markup: { inline_keyboard: [[{ text: 'ВІДПОВІСТИ', callback_data: `wmr:${token}` }, ...(aiConsent ? [{ text: 'AI-ЧЕРНЕТКА', callback_data: `wma:${token}` }] : [])]] } })
+      const sent = await coachBot.telegram.sendMessage(chatId, `НОВЕ ЗАПИТАННЯ\n\nКлієнт: ${name}\nДжерело: WEB-Карта\n\n${message}`, { reply_markup: { inline_keyboard: [[{ text: 'ВІДПОВІСТИ', callback_data: `wmr:${token}` }, ...(aiConsent ? [{ text: 'ПІДГОТУВАТИ ВІДПОВІДЬ', callback_data: `wma:${token}` }] : [])]] } })
       await setWebMapQuestionMessage(token, sent.message_id)
     } catch (error) {
       const code = (error as { response?: { error_code?: unknown } } | null)?.response?.error_code

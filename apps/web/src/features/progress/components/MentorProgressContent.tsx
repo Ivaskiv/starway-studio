@@ -1,8 +1,10 @@
+import JourneyPathBoard, { type JourneyStep } from '@/features/dashboard/components/JourneyPathBoard'
 import { useAuth } from '@/features/auth/hooks/useAuth'
 import { useSessionOrchestrator } from '@/features/auth/context/SessionOrchestratorContext'
 import { useSystemState } from '@/features/auth/hooks/useSystemState'
 import { useGetDailyHistoryQuery } from '@/features/daily-cycle/services/daily.api'
 import { getSessionCompletedAt } from '@/features/daily-cycle/helpers/dailyCycleFlow.utils'
+import { EVENING_QUESTIONS } from '@/features/daily-cycle/helpers/dailyCycleFlow.constants'
 import { hasSessionAnswers } from '@/features/daily-cycle/utils/dashboard.utils'
 import { useGetSummaryQuery } from '@/features/gamification/services/gamification.api'
 import { useGetActiveMicroTasksQuery } from '@/features/microTask/api/api'
@@ -12,15 +14,15 @@ import { useGetTrialStatusQuery } from '@/features/trial/services/trial.api'
 import { TRIAL_TOTAL_DAYS } from '@/features/trial/utils/trialProgress'
 import { useGetWheelHistoryQuery } from '@/features/wheel/services/wheel.api'
 import { GlassCard } from '@/ui'
-import { BarChart3, Check, CheckCircle2, ChevronRight, CircleDashed, Flame, ListTodo, Orbit, Sparkles, SunMedium, Target } from 'lucide-react'
-import { useMemo } from 'react'
+import { BarChart3, CheckCircle2, ChevronRight, CircleDashed, Flame, ListTodo, Moon, Orbit, Sparkles, SunMedium } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 interface MentorProgressContentProps {
   compact?: boolean
   onOpenEntry?: () => void
   onOpenWheel?: () => void
   onOpenWebMap?: () => void
-  onOpenDailyCycle?: () => void
+  onOpenDailyCycle?: (session?: 'morning' | 'evening' | 'tasks') => void
 }
 
 export default function MentorProgressContent({
@@ -37,10 +39,10 @@ export default function MentorProgressContent({
   const canLoadOwnProgress = Boolean(userId) && sessionStatus === 'authenticated'
   const { data: summary } = useGetSummaryQuery(undefined, { skip: !canLoadOwnProgress })
   const { data: trial } = useGetTrialStatusQuery(undefined, { skip: !canLoadOwnProgress })
-  const { data: dailyHistory, isLoading: isHistoryLoading } = useGetDailyHistoryQuery(undefined, { skip: !canLoadOwnProgress })
+  const { data: dailyHistory, isLoading: isHistoryLoading, isFetching: isHistoryFetching, isError: isHistoryError, refetch: refetchHistory } = useGetDailyHistoryQuery(undefined, { skip: !canLoadOwnProgress })
   const { data: wheelHistory = [] } = useGetWheelHistoryQuery({ userId, limit: 12 }, { skip: !canLoadOwnProgress })
   const { data: microTasks } = useGetActiveMicroTasksQuery(undefined, { skip: !canLoadOwnProgress })
-  const { journeyMilestones, dayNumber, coreProgress } = useUserProgress()
+  const { journeyMilestones, dayNumber } = useUserProgress()
 
   const hasPremiumAccess = Boolean(
     subscription?.isActive
@@ -57,19 +59,41 @@ export default function MentorProgressContent({
   const totalSessions = dailyHistory?.length ?? 0
   const totalWheels = wheelHistory.length
   const activeMicroTasks = (microTasks ?? []).filter(task => !task.status || task.status === 'PENDING' || task.status === 'manual')
-  const completedMicroTasks = (microTasks ?? []).filter(task => task.status === 'COMPLETED')
-  const lastCycle = dailyHistory?.find(({ content }) => (
-    getSessionCompletedAt(content, 'morning') || getSessionCompletedAt(content, 'evening')
-    || hasSessionAnswers(content ?? null, 'morning') || hasSessionAnswers(content ?? null, 'evening')
-  ))
-  const morningSaved = Boolean(getSessionCompletedAt(lastCycle?.content, 'morning'))
-  const eveningSaved = Boolean(getSessionCompletedAt(lastCycle?.content, 'evening'))
-  const cycleStatus = morningSaved && eveningSaved ? 'Ранок і вечір збережено'
-    : morningSaved ? 'Ранок збережено'
-      : eveningSaved ? 'Вечір збережено'
-        : lastCycle ? 'Є відповіді'
-          : dailyHistory ? 'Сесій ще немає'
-            : isHistoryLoading ? 'Завантажуємо…' : 'Історія недоступна'
+  const [cycleDate, setCycleDate] = useState(() => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date()))
+  useEffect(() => {
+    const updateDate = () => setCycleDate(new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date()))
+    const timer = window.setInterval(updateDate, 60_000)
+    window.addEventListener('focus', updateDate)
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', updateDate) }
+  }, [])
+  const historyIdentity = `${userId}:${cycleDate}`
+  const lastHistoryIdentity = useRef(historyIdentity)
+  useEffect(() => {
+    if (lastHistoryIdentity.current === historyIdentity) return
+    lastHistoryIdentity.current = historyIdentity
+    if (canLoadOwnProgress) void refetchHistory?.()
+  }, [historyIdentity, canLoadOwnProgress, refetchHistory])
+  const cycleLoading = !canLoadOwnProgress || (!isHistoryError && (isHistoryLoading || isHistoryFetching || !dailyHistory))
+  const todayCycle = !cycleLoading && !isHistoryError
+    ? dailyHistory?.find(entry => entry.userId === userId && entry.date?.slice(0, 10) === cycleDate)
+    : undefined
+  const morningSaved = Boolean(getSessionCompletedAt(todayCycle?.content, 'morning'))
+  const eveningAnswers = todayCycle?.content?.evening
+  const eveningSaved = Boolean(getSessionCompletedAt(todayCycle?.content, 'evening')) || Boolean(
+    eveningAnswers && typeof eveningAnswers === 'object' && !Array.isArray(eveningAnswers)
+    && EVENING_QUESTIONS.every(question => typeof (eveningAnswers as Record<string, unknown>)[question.id] === 'string'
+      && Boolean(((eveningAnswers as Record<string, string>)[question.id]).trim())),
+  )
+  const morningDraft = hasSessionAnswers(todayCycle?.content ?? null, 'morning')
+  const eveningDraft = hasSessionAnswers(todayCycle?.content ?? null, 'evening')
+  const dayCompleted = todayCycle?.status === 'COMPLETED' || todayCycle?.status === 'COMPLETED_LATE'
+  const cycleStatus = cycleLoading ? 'Завантажуємо…' : isHistoryError ? 'Не вдалося завантажити' : dayCompleted ? 'День завершено' : todayCycle ? 'День не завершено' : 'Запису за сьогодні немає'
+  const cycleSession = dayCompleted || eveningSaved || morningSaved ? 'evening' : 'morning'
+  const cycleAction = dayCompleted ? 'Переглянути день' : eveningSaved ? 'Переглянути аналіз'
+    : morningSaved ? (eveningDraft ? 'Продовжити вечір' : 'Почати вечір')
+      : morningDraft ? 'Продовжити ранок' : 'Почати ранок'
+  const [year, month, day] = cycleDate.split('-')
+  const cycleDateLabel = `${day}.${month}.${year}`
   const journeyStepMap = useMemo(() => new Map(journeyMilestones.map(step => [step.id, step])), [journeyMilestones])
   const tasksBySphere = activeMicroTasks.reduce<Record<string, number>>((acc, task) => {
     const key = task.sphere ?? 'general'
@@ -92,7 +116,7 @@ export default function MentorProgressContent({
   const statCards = [
     { label: 'Рівень', value: level, icon: Sparkles },
     { label: 'BITMIND', value: totalPoints, icon: BarChart3 },
-    { label: 'Streak', value: streak, icon: Flame },
+    { label: 'Дні поспіль', value: streak, icon: Flame },
     { label: 'Сесії', value: totalSessions, icon: CheckCircle2 },
   ]
 
@@ -100,13 +124,38 @@ export default function MentorProgressContent({
     { label: 'Точка запуску', value: journeyStepMap.get('entry')?.status === 'done' ? 'Готово' : 'Ще ні', sub: 'Фіксація старту', icon: SunMedium, done: journeyStepMap.get('entry')?.status === 'done' },
     { label: 'Колесо балансу', value: totalWheels, sub: 'Усього заповнень', icon: Orbit, done: journeyStepMap.get('wheel')?.status === 'done' },
     { label: 'WEB-Карта', value: journeyStepMap.get('web_map')?.status === 'done' ? 'Готово' : 'Ще ні', sub: 'Звʼязки та ресурси', icon: BarChart3, done: journeyStepMap.get('web_map')?.status === 'done' },
-    { label: 'ABsystem', value: coreProgress.goalsDone ? 'Ціль збережено' : 'Ціль не підтверджено', sub: null, icon: Target, done: coreProgress.goalsDone },
-    { label: 'Щоденний цикл', value: cycleStatus, sub: microTasks ? `${activeMicroTasks.length} активних · ${completedMicroTasks.length}/${microTasks.length}` : null, icon: ListTodo, done: morningSaved && eveningSaved },
+    { label: 'Мій день', value: cycleStatus, sub: null, icon: ListTodo, done: dayCompleted },
   ]
 
   if (compact) {
-    const compactStatCards = statCards.filter(({ label }) => ['Рівень', 'Сесії', 'Streak'].includes(label))
+    const morningTime = user?.settings?.notifications?.morningTime
+    const eveningTime = user?.settings?.notifications?.eveningTime
+    const compactStatCards = statCards.filter(({ label }) => ['Рівень', 'Сесії', 'Дні поспіль'].includes(label))
     const nextMilestone = mentorBlocks.find(({ done }) => !done)
+
+    const journeySteps: JourneyStep[] = mentorBlocks.map((block, index) => {
+      const ids = ['entry', 'wheel', 'vision', 'cycle'] as const
+      const routes = [
+        '/miniapp/tracker?panel=entry',
+        '/miniapp/tracker?panel=wheel',
+        '/miniapp/tracker?panel=web-map',
+        '/miniapp/tracker',
+      ]
+
+      const isActive = !block.done && (
+        block === nextMilestone ||
+        (block.icon === ListTodo && Boolean(todayCycle))
+      )
+
+      return {
+        id: ids[index],
+        title: block.label,
+        hint: block.sub ?? '',
+        route: routes[index],
+        status: block.done ? 'done' : isActive ? 'active' : 'pending',
+      }
+    })
+
 
     return (
       <div className="space-y-3" data-mentor-progress="compact">
@@ -115,46 +164,136 @@ export default function MentorProgressContent({
             <GlassCard key={card.label} className="min-w-0 p-3">
               <div className="flex items-center gap-1.5 text-[var(--text-muted)]">
                 <card.icon className="h-3.5 w-3.5 shrink-0 text-[rgb(var(--accent-soft-rgb))]" />
-                <span className="truncate text-[10px] uppercase tracking-wide">{card.label}</span>
+                <span className="min-w-0 break-words text-[10px] uppercase leading-tight">{card.label}</span>
               </div>
               <p className="mt-1 text-xl font-semibold text-[var(--text-primary)]">{card.value}</p>
             </GlassCard>
           ))}
         </div>
 
-        <GlassCard className="p-4">
+        <section className="min-w-0 space-y-2" aria-label="Етапи програми">
           <p className="text-[11px] font-semibold uppercase tracking-widest text-[rgb(var(--accent-soft-rgb))]">Етапи програми</p>
-          <div className="relative mt-3 space-y-2 before:absolute before:bottom-3 before:left-3 before:top-3 before:w-px before:-translate-x-1/2 before:bg-[rgb(var(--accent-soft-rgb))]" data-program-timeline="true">
-            {mentorBlocks.map((block) => {
+          <div className="min-w-0 space-y-2" data-program-stages="true">
+            <JourneyPathBoard
+              embedded
+              steps={journeySteps}
+              expandedStep={null}
+              onToggleStep={() => {}}
+              renderStep={(_step, index) => {
+              const block = mentorBlocks[index]
               const isCycle = block.icon === ListTodo
-              const isActive = !block.done && (block === nextMilestone || (isCycle && Boolean(lastCycle)))
+              const isActive = !block.done && (block === nextMilestone || (isCycle && Boolean(todayCycle)))
 
               return (
-                <div key={block.label} className="relative flex items-center gap-2.5" data-program-milestone data-milestone-state={block.done ? 'completed' : isActive ? 'active' : 'future'}>
-                  <span className={block.done ? 'z-10 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-[var(--semantic-success)] bg-[var(--bg-secondary)] text-[var(--semantic-success)]' : isActive ? 'relative z-10 h-6 w-6 shrink-0 rounded-full border-2 border-[var(--text-muted)] bg-[var(--bg-secondary)] shadow-[0_0_8px_rgba(var(--accent-rgb),0.3)]' : 'z-10 h-6 w-6 shrink-0 rounded-full border-2 border-[var(--text-muted)] bg-[var(--bg-secondary)]'} aria-hidden="true">
-                    {block.done && <Check className="h-3 w-3" />}
-                    {isActive && <span data-active-arc="true" className="absolute -inset-0.5 rounded-full border-2 border-transparent border-t-[rgb(var(--accent-soft-rgb))] border-r-[rgb(var(--accent-soft-rgb))]" />}
-                  </span>
-                  <div className={isActive ? 'relative flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-[rgba(var(--accent-soft-rgb),0.55)] bg-[linear-gradient(135deg,rgba(var(--accent-soft-rgb),0.18),var(--bg-secondary))] px-3 py-2.5 shadow-sm' : 'relative flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-2.5'}>
+                <div key={block.label} className="min-w-0" data-program-milestone data-milestone-state={block.done ? 'completed' : isActive ? 'active' : 'future'}>
+
+                  {isCycle ? (
+                    <section
+                      data-day-overview
+                      className="min-w-0 space-y-3 rounded-xl border border-[var(--border-accent)] bg-[var(--bg-secondary)] p-3"
+                    >
+                      <header className="flex items-start gap-2">
+                        <ListTodo className="h-5 w-5 shrink-0 text-[rgb(var(--accent-soft-rgb))]" aria-hidden="true" />
+                        <div className="min-w-0 flex-1">
+                          <h2 className="text-base font-semibold uppercase text-[var(--text-primary)]">Мій день</h2>
+                          <p className="text-xs text-[var(--text-muted)]">Поточний день</p>
+                        </div>
+                        <time dateTime={cycleDate} className="text-xs text-[var(--text-muted)]">{cycleDateLabel}</time>
+                      </header>
+
+                      {cycleLoading || isHistoryError ? (
+                        <p role={isHistoryError ? 'alert' : 'status'}>{cycleStatus}</p>
+                      ) : (
+                        <>
+                          <div className="divide-y divide-[var(--border)]">
+                            <button
+                              type="button"
+                              disabled={!onOpenDailyCycle}
+                              aria-label={cycleSession === 'morning' ? cycleAction : 'Відкрити ранкову сесію'}
+                              onClick={() => onOpenDailyCycle?.('morning')}
+                              className="flex min-h-11 w-full min-w-0 items-center gap-2 py-2 text-left"
+                            >
+                              <SunMedium className="h-5 w-5 shrink-0 text-[rgb(var(--accent-soft-rgb))]" aria-hidden="true" />
+                              <span className="min-w-0 flex-1 space-y-1">
+                                <span className="block text-sm font-medium">Ранкова сесія</span>
+                                {morningTime && <span className="block text-xs text-[var(--text-muted)]">{morningTime}</span>}
+                                <span data-session-status="morning" className={morningSaved ? 'block text-xs text-[var(--semantic-success)]' : 'block text-xs text-[var(--text-muted)]'}>
+                                  {morningSaved ? 'Збережено' : morningDraft ? 'Чернетка' : 'Не розпочато'}
+                                </span>
+                              </span>
+                              <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={!onOpenDailyCycle}
+                              aria-label="Відкрити завдання на день"
+                              onClick={() => onOpenDailyCycle?.('tasks')}
+                              className="flex min-h-11 w-full min-w-0 items-center gap-2 py-2 text-left"
+                            >
+                              <ListTodo className="h-5 w-5 shrink-0 text-[rgb(var(--accent-soft-rgb))]" aria-hidden="true" />
+                              <span className="min-w-0 flex-1 space-y-1">
+                                <span className="block text-sm font-medium">Завдання на день</span>
+                                <span className="block text-xs text-[var(--text-muted)]">Власні та рекомендовані</span>
+                              </span>
+                              <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={!onOpenDailyCycle}
+                              aria-label={cycleSession === 'evening' ? cycleAction : 'Відкрити вечірню сесію'}
+                              onClick={() => onOpenDailyCycle?.('evening')}
+                              className="flex min-h-11 w-full min-w-0 items-center gap-2 py-2 text-left"
+                            >
+                              <Moon className="h-5 w-5 shrink-0 text-[rgb(var(--accent-soft-rgb))]" aria-hidden="true" />
+                              <span className="min-w-0 flex-1 space-y-1">
+                                <span className="block text-sm font-medium">Вечірня сесія</span>
+                                {eveningTime && <span className="block text-xs text-[var(--text-muted)]">{eveningTime}</span>}
+                                <span data-session-status="evening" className={eveningSaved ? 'block text-xs text-[var(--semantic-success)]' : 'block text-xs text-[var(--text-muted)]'}>
+                                  {eveningSaved ? 'Збережено' : eveningDraft ? 'Чернетка' : 'Не розпочато'}
+                                </span>
+                              </span>
+                              <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            </button>
+                          </div>
+
+                          {todayCycle && <p className="text-xs text-[var(--text-muted)]">{cycleStatus}</p>}
+
+                          {onOpenDailyCycle && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenDailyCycle()}
+                              className="min-h-11 w-full rounded-xl bg-[var(--accent)] px-3 py-2 text-sm font-semibold text-[var(--on-accent)]"
+                            >
+                              ВІДКРИТИ МІЙ ДЕНЬ
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </section>
+                  ) : (
+                    <div className="relative flex min-w-0 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] p-3">
                   {block.label === 'Точка запуску' && onOpenEntry && <button type="button" aria-label="Відкрити історію точки запуску" onClick={onOpenEntry} className="absolute inset-0 z-10 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]" />}
                   {block.label === 'Колесо балансу' && onOpenWheel && <button type="button" aria-label="Відкрити колесо балансу" onClick={onOpenWheel} className="absolute inset-0 z-10 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]" />}
                   {block.label === 'WEB-Карта' && onOpenWebMap && <button type="button" aria-label="Відкрити WEB-Карту" onClick={onOpenWebMap} className="absolute inset-0 z-10 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]" />}
-                  {isCycle && onOpenDailyCycle && <button type="button" aria-label="Відкрити щоденний цикл" onClick={onOpenDailyCycle} className="absolute inset-0 z-10 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]" />}
-                  <block.icon className="h-4 w-4 shrink-0 text-[rgb(var(--accent-soft-rgb))]" aria-hidden="true" />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-[var(--text-primary)]">{block.label}</p>
-                    {block.sub && <p className="text-xs text-[var(--text-muted)]">{block.sub}</p>}
-                  </div>
-                  <span className={block.done ? 'text-xs font-semibold text-[var(--semantic-success)]' : 'text-xs font-semibold text-[var(--text-muted)]'}>
-                    {block.value}
-                  </span>
-                  {(isActive || (isCycle && onOpenDailyCycle)) && <ChevronRight className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />}
-                  </div>
+
+
+                      <block.icon className="h-4 w-4 shrink-0 text-[rgb(var(--accent-soft-rgb))]" aria-hidden="true" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium text-[var(--text-primary)]">{block.label}</p>
+                        {block.sub && <p className="text-xs text-[var(--text-muted)]">{block.sub}</p>}
+                      </div>
+                      <span className={block.done ? 'text-xs font-semibold text-[var(--semantic-success)]' : 'text-xs font-semibold text-[var(--text-muted)]'}>{block.value}</span>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+                    </div>
+                  )}
                 </div>
               )
-            })}
+              }}
+            />
           </div>
-        </GlassCard>
+        </section>
       </div>
     )
   }
@@ -241,7 +380,14 @@ export default function MentorProgressContent({
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-[var(--text-primary)]">{block.label}</p>
-                  {block.sub && <p className="text-xs text-[var(--text-muted)]">{block.sub}</p>}
+                  {block.icon === ListTodo ? <div className="mt-1 space-y-1 text-xs text-[var(--text-muted)]">
+                    <p>{cycleDateLabel}</p>
+                    {!cycleLoading && !isHistoryError && <>
+                      <p>Ранок: {morningSaved ? 'збережено' : morningDraft ? 'чернетка' : 'не розпочато'}</p>
+                      <p>Вечір: {eveningSaved ? 'збережено' : eveningDraft ? 'чернетка' : 'не розпочато'}</p>
+                      {onOpenDailyCycle && <button type="button" onClick={() => onOpenDailyCycle(cycleSession)} className="min-h-11 text-left font-semibold text-[var(--text-primary)]">{cycleAction}</button>}
+                    </>}
+                  </div> : block.sub && <p className="text-xs text-[var(--text-muted)]">{block.sub}</p>}
                 </div>
                 <span className={block.done ? 'text-[var(--color-success)]' : 'text-[var(--text-primary)]'}>
                   {typeof block.value === 'number' ? block.value : block.value}

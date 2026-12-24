@@ -31,7 +31,7 @@ describe('daily recovery boundary', () => {
     expect(mocks.findUnique.mock.calls[0][0].where.userId_date.userId).toBe('user-1')
   })
 
-  it('returns 200 and queues the canonical morning task generation after successful save', async () => {
+  it('returns 200 without starting generation after successful save', async () => {
     mocks.findUnique.mockResolvedValue(null)
     mocks.save.mockImplementation(async (userId: string) => {
       await ensureYesterdayResolvedForToday(userId, now)
@@ -42,7 +42,6 @@ describe('daily recovery boundary', () => {
     await upsertEntry({ user: { id: 'user-1' }, body: { session: 'morning', date: '2026-11-21', answers: { identity: 'answer' }, finalize: true } } as any, res as any)
     expect(res.statusCode).toBe(200)
     expect(res.json).toHaveBeenCalledWith({ id: 'entry-1' })
-    expect(mocks.queue).toHaveBeenCalledOnce()
-    expect(mocks.queue).toHaveBeenCalledWith('user-1', 'entry-1')
+    expect(mocks.queue).not.toHaveBeenCalled()
   })
 })

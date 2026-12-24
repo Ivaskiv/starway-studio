@@ -15,8 +15,10 @@ import { runMonthlyAnalysis } from '../../modules/web-map/web-map.service.js'
 import { resolvePausedMentorContext } from '../notifications/mentorLifecycle.js'
 import { NotificationEvent } from '../notifications/NotificationEvent.js'
 import { notificationService } from '../notifications/NotificationService.js'
+import { notificationJobService } from '../notifications/services/NotificationJobService.js'
+import { resolveNotificationType } from '../notifications/domain/notificationPolicy.js'
 import { notificationRecordService } from '../notifications/services/NotificationRecordService.js'
-import { ensureNotificationPreferenceTableAvailability,getEndOfUtcDay,getMinutesInTimezone,getStartOfUtcDay,hasMentorNotificationAccess,isWithinScheduledMinute } from './common.js'
+import { ensureNotificationPreferenceTableAvailability,getEndOfUtcDay,getMinutesInTimezone,getStartOfUtcDay,hasMentorNotificationAccess,isWithinScheduledMinute,subscriptionExpiryIdempotencyKey } from './common.js'
 
 const ABSYSTEM_TRIAL_DURATION_MS = 30 * 24 * 60 * 60 * 1000
 function ceilDaysUntil(target: Date, now: Date) {
@@ -382,7 +384,8 @@ export async function subscriptionExpiringCron(): Promise<void> {
   })
 
   const scheduledPreferences = preferences.filter((preference) => (
-    getMinutesInTimezone(now, preference.timezone) === 10 * 60
+    getMinutesInTimezone(now, preference.timezone) >= 10 * 60
+    && getMinutesInTimezone(now, preference.timezone) < 10 * 60 + 15
   ))
 
   const scheduledUserIds = scheduledPreferences.map((preference) => preference.userId)
@@ -408,6 +411,21 @@ export async function subscriptionExpiringCron(): Promise<void> {
       })
     : []
 
+  const productSubscriptions = scheduledUserIds.length > 0
+    ? await prisma.productSubscription.findMany({
+        where: {
+          userId: { in: scheduledUserIds },
+          status: 'active',
+          expiresAt: { gt: now, lte: new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000) },
+          product: { code: { in: ['focus', 'absystem_ai', 'absystem'] } },
+        },
+        select: { userId: true, expiresAt: true },
+      })
+    : []
+  const productWindows = new Set(productSubscriptions.map(subscription =>
+    `${subscription.userId}:${Math.ceil((subscription.expiresAt!.getTime() - now.getTime()) / (24 * 60 * 60 * 1000))}`,
+  ))
+
   const latestSubscriptionByUserId = new Map<string, { currentPeriodEnd: Date | null; trialEndsAt: Date | null }>()
   for (const subscription of subscriptions) {
     if (!latestSubscriptionByUserId.has(subscription.userId)) {
@@ -431,10 +449,15 @@ export async function subscriptionExpiringCron(): Promise<void> {
     const daysLeft = Math.ceil(hoursLeft / (24 * 60 * 60 * 1000))
     if (daysLeft !== 3 && daysLeft !== 1) continue
 
-    await notificationService.emit(NotificationEvent.SUBSCRIPTION_EXPIRING, preference.userId, {
-      expiresAt: expiresAt.toISOString(),
-      daysLeft,
-    })
+    if (productWindows.has(`${preference.userId}:${daysLeft}`)) continue
+
+    const idempotencyKey = subscriptionExpiryIdempotencyKey(preference.userId, daysLeft, now, preference.timezone)
+    await notificationJobService.enqueueOnce(
+      resolveNotificationType(NotificationEvent.SUBSCRIPTION_EXPIRING),
+      { event: NotificationEvent.SUBSCRIPTION_EXPIRING, userId: preference.userId, payload: { expiresAt: expiresAt.toISOString(), daysLeft, idempotencyKey } },
+      now,
+      idempotencyKey,
+    )
   }
 
   await processAbsystemTrialLifecycleNotifications(now, scheduledUserIds)
@@ -687,7 +710,7 @@ export async function webMapBehindGoalsCron(): Promise<void> {
       if (monthsBehind < 2) continue
 
       await sendWebMapTelegramNotification(map.userId, {
-        text: `Ціль "${goal.title}" відстає вже ${monthsBehind} місяці. AI-коуч підготував рекомендацію.`,
+        text: `Ціль "${goal.title}" відстає вже ${monthsBehind} місяці. Для тебе підготовлено рекомендацію.`,
         buttons: [
           {
             label: 'Відкрити карту',

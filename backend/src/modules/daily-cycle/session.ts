@@ -169,6 +169,111 @@ export async function saveDailyAnswer(
   return entry
 }
 
+async function generateForDailyEntry(userId: string, dateObj: Date, existingEntry: { id: string } | null, contentBase: unknown) {
+  const contentBaseRecord = getContentRecord(contentBase)
+  const morningAnswers = getAnswerRecord(contentBaseRecord, 'morning')
+  const eveningAnswers = getAnswerRecord(contentBaseRecord, 'evening')
+  const dayStart = new Date(dateObj)
+  dayStart.setUTCHours(0, 0, 0, 0)
+  const dayEnd = new Date(dayStart)
+  dayEnd.setUTCDate(dayEnd.getUTCDate() + 1)
+  const dateKey = dateObj.toISOString().slice(0, 10)
+  const broadStart = new Date(dayStart.getTime() - 24 * 60 * 60 * 1000)
+  const broadEnd = new Date(dayEnd.getTime() + 24 * 60 * 60 * 1000)
+  const candidateTasks = existingEntry?.id
+    ? await prisma.microTask.findMany({
+        where: {
+          userId,
+          OR: [
+            { generatedFromEntryId: existingEntry.id },
+            {
+              createdAt: {
+                gte: broadStart,
+                lt: broadEnd,
+              },
+            },
+          ],
+        },
+        select: {
+          id: true,
+          createdAt: true,
+          generatedFromEntryId: true,
+          title: true,
+          status: true,
+          isCompleted: true,
+        },
+        orderBy: { createdAt: 'asc' },
+      })
+    : []
+  const dayTasks = candidateTasks.filter(task => task.generatedFromEntryId === existingEntry?.id || getJournalDayAnchor(task.createdAt).toISOString().slice(0, 10) === dateKey)
+  const isEveningFinalization = true
+  const completedResponses = isEveningFinalization
+    ? await prisma.microTaskResponse.findMany({
+        where: { userId, completed: true, allowAnalysis: true, completedAt: { gte: broadStart, lt: broadEnd }, microTask: { userId } },
+        select: { userId: true, microTaskId: true, reflection: true, completed: true, allowAnalysis: true, completedAt: true, microTask: { select: { id: true, userId: true, title: true, status: true, isCompleted: true } } },
+      }).catch(error => {
+        if (error?.code === 'P2021' && String(error?.meta?.table ?? '').includes('MicroTaskResponse')) return []
+        throw error
+      })
+    : []
+  const goals = isEveningFinalization
+    ? await prisma.strategyGoal.findMany({
+        where: { map: { userId }, updatedAt: { lt: broadEnd } },
+        select: { title: true, progress: true, status: true, updatedAt: true },
+        orderBy: { order: 'asc' },
+      })
+    : []
+  const tasksForAnalysis = new Map(dayTasks.map(task => [task.id, { text: task.title, completed: task.isCompleted || task.status === 'done', status: task.status, result: undefined as string | undefined }]))
+  for (const response of completedResponses) {
+    if (response.userId !== userId || response.microTask.userId !== userId || !response.completed || !response.allowAnalysis || !response.completedAt || getJournalDayAnchor(response.completedAt).toISOString().slice(0, 10) !== dateKey) continue
+    const task = response.microTask
+    const existing = tasksForAnalysis.get(task.id)
+    tasksForAnalysis.set(task.id, { text: task.title, completed: task.isCompleted || task.status === 'done', status: task.status, ...(existing ?? {}), result: response.reflection })
+  }
+  return await generateDailyAiAnalysis({
+        date: dateObj.toISOString().slice(0, 10),
+        morning: {
+          ...morningAnswers,
+          identity: morningAnswers.identity,
+          qualities: morningAnswers.qualities,
+          focus: morningAnswers.focus,
+          state: morningAnswers.state,
+          worthy: morningAnswers.worthy ?? morningAnswers.worthiness,
+          goals: typeof morningAnswers.goals === 'string'
+            ? morningAnswers.goals.split(/[\n,/]/).map(item => item.trim()).filter(Boolean).slice(0, 3)
+            : [],
+        },
+        evening: {
+          ...eveningAnswers,
+          win: eveningAnswers.win,
+          energy_in: eveningAnswers.energy_in ?? eveningAnswers.energyGain,
+          energy_out: eveningAnswers.energy_out ?? eveningAnswers.energyDrain,
+          program: eveningAnswers.program ?? eveningAnswers.pattern,
+          power_source: eveningAnswers.power_source ?? eveningAnswers.source,
+        },
+        tasks: [...tasksForAnalysis.values()],
+        goalsProgress: goals.filter(goal => getJournalDayAnchor(goal.updatedAt).toISOString().slice(0, 10) <= dateKey).map(({ title, progress, status }) => ({ title, progress, status })),
+      }, userId)
+}
+
+export async function retryCompletedDayAnalysis(userId: string, entryId: string) {
+  const entry = await prisma.dailyEntry.findFirst({ where: { id: entryId, userId } })
+  if (!entry) throw new Error('daily_entry_not_found')
+  if (entry.status !== DayStatus.COMPLETED && entry.status !== DayStatus.COMPLETED_LATE) throw new Error('day_not_completed')
+  const content = getContentRecord(entry.content)
+  if (entry.aiAnalysis || content.analysis) return entry
+  const analysis = await generateForDailyEntry(userId, entry.date, entry, entry.content)
+  if (!analysis || !analysis.main_insight?.trim() || !analysis.tomorrow?.some(item => item.trim())) throw new Error('daily_analysis_unavailable')
+  const result = await prisma.dailyEntry.updateMany({
+    where: { id: entryId, userId, status: entry.status, updatedAt: entry.updatedAt, aiAnalysis: null },
+    data: { aiAnalysis: JSON.stringify(analysis), content: toPrismaJson({ ...content, analysis, analysisGeneratedAt: new Date().toISOString() }) },
+  })
+  if (result.count !== 1) throw new Error('daily_analysis_conflict')
+  await invalidateDailyHistoryCache(userId)
+  await invalidateDayCache(userId, entry.date)
+  return prisma.dailyEntry.findFirstOrThrow({ where: { id: entryId, userId } })
+}
+
 export async function saveDailySession(
   userId: string,
   data: {
@@ -218,91 +323,8 @@ export async function saveDailySession(
     Object.assign(initialAnswers, Object.fromEntries(confirmed.map(({ questionId, answer }) => [questionId, answer])))
   }
   const contentBase = mergeSessionContent(existingEntry?.content, data.session, initialAnswers)
-  const contentBaseRecord = getContentRecord(contentBase)
-  const morningAnswers = getAnswerRecord(contentBaseRecord, 'morning')
-  const eveningAnswers = getAnswerRecord(contentBaseRecord, 'evening')
-  const dayStart = new Date(dateObj)
-  dayStart.setUTCHours(0, 0, 0, 0)
-  const dayEnd = new Date(dayStart)
-  dayEnd.setUTCDate(dayEnd.getUTCDate() + 1)
-  const dateKey = dateObj.toISOString().slice(0, 10)
-  const broadStart = new Date(dayStart.getTime() - 24 * 60 * 60 * 1000)
-  const broadEnd = new Date(dayEnd.getTime() + 24 * 60 * 60 * 1000)
-  const candidateTasks = existingEntry?.id
-    ? await prisma.microTask.findMany({
-        where: {
-          userId,
-          OR: [
-            { generatedFromEntryId: existingEntry.id },
-            {
-              createdAt: {
-                gte: broadStart,
-                lt: broadEnd,
-              },
-            },
-          ],
-        },
-        select: {
-          id: true,
-          createdAt: true,
-          generatedFromEntryId: true,
-          title: true,
-          status: true,
-          isCompleted: true,
-        },
-        orderBy: { createdAt: 'asc' },
-      })
-    : []
-  const dayTasks = candidateTasks.filter(task => task.generatedFromEntryId === existingEntry?.id || getJournalDayAnchor(task.createdAt).toISOString().slice(0, 10) === dateKey)
-  const isEveningFinalization = Boolean(data.finalize && data.session === 'evening')
-  const completedResponses = isEveningFinalization
-    ? await prisma.microTaskResponse.findMany({
-        where: { userId, completed: true, allowAnalysis: true, completedAt: { gte: broadStart, lt: broadEnd }, microTask: { userId } },
-        select: { userId: true, microTaskId: true, reflection: true, completed: true, allowAnalysis: true, completedAt: true, microTask: { select: { id: true, userId: true, title: true, status: true, isCompleted: true } } },
-      }).catch(error => {
-        if (error?.code === 'P2021' && String(error?.meta?.table ?? '').includes('MicroTaskResponse')) return []
-        throw error
-      })
-    : []
-  const goals = isEveningFinalization
-    ? await prisma.strategyGoal.findMany({
-        where: { map: { userId }, updatedAt: { lt: broadEnd } },
-        select: { title: true, progress: true, status: true, updatedAt: true },
-        orderBy: { order: 'asc' },
-      })
-    : []
-  const tasksForAnalysis = new Map(dayTasks.map(task => [task.id, { text: task.title, completed: task.isCompleted || task.status === 'done', status: task.status, result: undefined as string | undefined }]))
-  for (const response of completedResponses) {
-    if (response.userId !== userId || response.microTask.userId !== userId || !response.completed || !response.allowAnalysis || !response.completedAt || getJournalDayAnchor(response.completedAt).toISOString().slice(0, 10) !== dateKey) continue
-    const task = response.microTask
-    const existing = tasksForAnalysis.get(task.id)
-    tasksForAnalysis.set(task.id, { text: task.title, completed: task.isCompleted || task.status === 'done', status: task.status, ...(existing ?? {}), result: response.reflection })
-  }
   const analysisPayload = data.finalize && data.session === 'evening'
-    ? await generateDailyAiAnalysis({
-        date: dateObj.toISOString().slice(0, 10),
-        morning: {
-          ...morningAnswers,
-          identity: morningAnswers.identity,
-          qualities: morningAnswers.qualities,
-          focus: morningAnswers.focus,
-          state: morningAnswers.state,
-          worthy: morningAnswers.worthy ?? morningAnswers.worthiness,
-          goals: typeof morningAnswers.goals === 'string'
-            ? morningAnswers.goals.split(/[\n,/]/).map(item => item.trim()).filter(Boolean).slice(0, 3)
-            : [],
-        },
-        evening: {
-          ...eveningAnswers,
-          win: eveningAnswers.win,
-          energy_in: eveningAnswers.energy_in ?? eveningAnswers.energyGain,
-          energy_out: eveningAnswers.energy_out ?? eveningAnswers.energyDrain,
-          program: eveningAnswers.program ?? eveningAnswers.pattern,
-          power_source: eveningAnswers.power_source ?? eveningAnswers.source,
-        },
-        tasks: [...tasksForAnalysis.values()],
-        goalsProgress: goals.filter(goal => getJournalDayAnchor(goal.updatedAt).toISOString().slice(0, 10) <= dateKey).map(({ title, progress, status }) => ({ title, progress, status })),
-      }, userId)
+    ? await generateForDailyEntry(userId, dateObj, existingEntry, contentBase)
     : null
   const serializedAnalysis = analysisPayload ? JSON.stringify(analysisPayload) : null
   const { entry, alreadyCompleted } = await prisma.$transaction(async tx => {

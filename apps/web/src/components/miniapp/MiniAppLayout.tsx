@@ -106,6 +106,8 @@ export function resolveUserTabRoute(
   hasAiMentorAccess: boolean,
 ): string {
   switch (tab) {
+    case 'focus':
+      return '/miniapp/focus'
     case 'library':
       return `${USER_ZOOM_ROUTE}&panel=materials`
     case 'ai':
@@ -149,6 +151,9 @@ function resolveActiveTab({
     return COACH_TAB_BY_HASH[hash] ?? 'home'
   }
 
+  if (pathname === '/miniapp/focus') return 'focus'
+  if (pathname.startsWith('/miniapp/library')) return 'profile'
+
   if (pathname === '/miniapp/zoom-calendar') {
     const panel = new URLSearchParams(search).get('panel')
 
@@ -156,7 +161,7 @@ function resolveActiveTab({
       case 'progress':
         return 'tracker'
       case 'materials':
-        return 'library'
+        return 'profile'
       case 'ai':
         return 'ai'
       case 'more':

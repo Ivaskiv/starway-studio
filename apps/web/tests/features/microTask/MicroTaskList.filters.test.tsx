@@ -45,13 +45,15 @@ it('collapses Telegram filters while keeping the selected status, category and r
   expect(toggle.getAttribute('aria-expanded')).toBe('false')
   expect(panel.classList.contains('hidden')).toBe(true)
   expect(panel.classList.contains('md:block')).toBe(true)
+  expect(panel.classList.contains('border')).toBe(false)
   expect(summary.textContent).toBe('Активні')
   expect(displayedTasks()).toEqual(['Активна дія'])
 
   await act(async () => toggle.click())
   expect(panel.classList.contains('hidden')).toBe(false)
+  expect(summary.classList.contains('hidden')).toBe(true)
   expect([...panel.querySelectorAll('button')].map(item => item.textContent)).toEqual([
-    'Активні', 'Виконані', 'Пропущені', 'Усі', 'Усі категорії', 'Духовність', 'Фокус',
+    'Активні', 'Виконані', 'Пропущені', 'Прострочені', 'Усі', 'Усі категорії', 'Духовність', 'Фокус',
   ])
   await act(async () => button('Виконані').click())
   await act(async () => button('Духовність').click())
@@ -79,4 +81,31 @@ it('keeps the existing expanded filters when mobile disclosure is disabled', asy
   expect(button('Активні').getAttribute('aria-pressed')).toBe('true')
   await act(async () => button('Виконані').click())
   expect(displayedTasks()).toEqual(['Завершена рефлексія', 'Завершений фокус'])
+})
+
+it('keeps all daily Mini App tasks and uses labelled icon controls', async () => {
+  const regenerate = vi.fn()
+  const many = Array.from({ length: 9 }, (_, index) => ({ id: `${index}`, userId: 'u', title: `Дія ${index}`, status: 'PENDING' as const, source: 'aiMentor' as const }))
+  await act(async () => root.render(<MicroTaskList tasks={many} onComplete={() => undefined} compactFilters compactDay onRegenerate={regenerate} />))
+  expect(displayedTasks()).toHaveLength(9)
+  expect(container.textContent).not.toContain('Показано')
+  expect(container.textContent).not.toContain('Сторінка')
+  const filter = container.querySelector<HTMLButtonElement>('button[aria-label="Фільтри"]')!
+  const refresh = container.querySelector<HTMLButtonElement>('button[aria-label="Перегенерувати"]')!
+  const panel = container.querySelector(`[id="${filter.getAttribute('aria-controls')}"]`)!
+  expect(container.firstElementChild?.classList.contains('space-y-2')).toBe(true)
+  expect(panel.parentElement?.parentElement?.classList.contains('hidden')).toBe(true)
+  expect(container.querySelector('article')
+    ?.closest('[data-task-group]')
+    ?.classList.contains('space-y-2')).toBe(true)
+
+  expect(container.querySelector('article')
+    ?.closest('[data-task-group]')
+    ?.parentElement?.classList.contains('gap-2')).toBe(true)
+  expect(filter.className).toContain('h-11')
+  expect(refresh.className).toContain('w-11')
+  await act(async () => { filter.click(); refresh.click() })
+  expect(filter.getAttribute('aria-expanded')).toBe('true')
+  expect(panel.parentElement?.parentElement?.classList.contains('hidden')).toBe(false)
+  expect(regenerate).toHaveBeenCalledOnce()
 })

@@ -257,13 +257,19 @@ export async function resolveDeepLinkToken(input: ResolveDeepLinkInput): Promise
 
   if (shouldConsume) {
     try {
+      const consumedAt = new Date()
       resolved = await deepLinkTokenDelegate.update({
-        where: { id: link.id },
-        data: {
-          consumedAt: link.consumedAt ?? new Date(),
+        where: {
+          id: link.id,
+          consumedAt: null,
+          expiresAt: { gt: consumedAt },
         },
+        data: { consumedAt },
       })
     } catch (error) {
+      if (isPrismaKnownError(error) && error.code === 'P2025') {
+        return null
+      }
       if (isMissingDeepLinkTableError(error)) {
         return null
       }

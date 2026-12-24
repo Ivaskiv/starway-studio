@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('../../../../src/lib/telegram.js', () => ({ bot: { telegram: { sendMessage: vi.fn() } } }))
 
 import { NotificationEvent } from '../../../../src/services/notifications/NotificationEvent.ts'
 import {
@@ -7,6 +9,7 @@ import {
 } from '../../../../src/services/notifications/domain/notificationPolicy.ts'
 import { isNotificationRoleAllowed } from '../../../../src/services/notifications/domain/notificationRoleRules.ts'
 import { buildNotificationMessage } from '../../../../src/services/notifications/NotificationService.message.ts'
+import { buildMiniAppStartUrl } from '../../../../src/services/notifications/NotificationService.foundation.ts'
 import { resolveFlowTimerContext } from '../../../../src/core/state-machine/flowTimingFoundation.ts'
 
 const recipient = {
@@ -34,11 +37,12 @@ describe('FOCUS_TO_AI_FIRST_LEAD notification contract', () => {
     const message = await buildNotificationMessage(NotificationEvent.FOCUS_TO_AI_FIRST_LEAD, recipient)
 
     expect(message).toMatchObject({
-      title: 'ABSystem AI',
-      ctaText: 'ПРО ABSYSTEM AI',
+      title: 'ABSystem',
+      ctaText: 'ПРО ABSYSTEM',
     })
     expect(message.body).toContain('Віра,')
-    expect(message.ctaUrl).toContain('startapp=subscription')
+    expect(`${message.title} ${message.body} ${message.telegramHtml}`).not.toMatch(/\bAI\b|ШІ/i)
+    expect(message.ctaUrl).toBe(buildMiniAppStartUrl('subscription'))
   })
 
   it.each(['undefined', '12345', '<admin>'])('uses neutral copy for an invalid first name: %s', async (firstName) => {
@@ -49,6 +53,9 @@ describe('FOCUS_TO_AI_FIRST_LEAD notification contract', () => {
 
     expect(message.body).toMatch(/^Між практиками/)
     expect(message.body).not.toContain(firstName)
+    expect(`${message.title} ${message.body} ${message.telegramHtml}`).not.toMatch(/\bAI\b|ШІ/i)
+    expect(message.ctaText).toBe('ПРО ABSYSTEM')
+    expect(message.ctaUrl).toBe(buildMiniAppStartUrl('subscription'))
   })
 
   it('leaves established Zoom follow-up registration unchanged', () => {

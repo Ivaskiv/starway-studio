@@ -106,7 +106,7 @@ export async function resolveDeepLinkHandler(req: Request, res: Response) {
 export async function resolveDeepLinkSessionHandler(req: Request, res: Response) {
   const body = req.body
   const token = typeof body?.token === 'string' ? body.token : ''
-  const consume = typeof body?.consume === 'boolean' ? body.consume : true
+  const consume = true
 
   if (process.env.NODE_ENV !== 'production') {
     console.info('[DEEPLINK_LIVE]', {

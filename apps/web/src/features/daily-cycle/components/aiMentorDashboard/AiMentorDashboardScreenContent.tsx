@@ -33,7 +33,16 @@ export default function AiMentorDashboardScreenContent({ state }: Props) {
         onClose={() => state.setShowLevelUpCallout(false)}
       />
 
-      {isMicrotasks ? (
+      {compactMicrotasks ? (
+        <>
+          {greeting}
+        <div data-testid="day-progress" className="flex min-w-0 items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
+          <h1 className="text-base font-semibold text-[var(--text-primary)]">Мій день</h1>
+          <span>{state.visibleMicroTaskProgress.completedCount}/{state.visibleMicroTasks.length} виконано</span>
+          <time>{state.activeMicrotaskDateKey.split('-').reverse().join('.')}</time>
+        </div>
+        </>
+      ) : isMicrotasks ? (
         <div className="[&>div]:items-center [&>div]:gap-3 [&>div]:bg-[radial-gradient(ellipse_at_78%_100%,rgba(55,138,221,0.32),transparent_61%),linear-gradient(112deg,#1b203e,#0a1428_60%,#0b203b)] [&>div]:px-4 [&>div]:py-3 sm:[&>div]:px-6">
           {greeting}
         </div>

@@ -127,6 +127,7 @@ export default function MainLayout({
   }, [persistedRole, state, user])
 
   const isMiniAppContext = isTelegramMiniApp(location.pathname)
+  const isMiniAppTasks = isMiniAppContext && normalizedPathname === '/dashboard/tasks'
   const isStandaloneMiniAppRoute = location.pathname.startsWith('/miniapp')
   const isPrivilegedStaffRole = resolvedActiveRole === 'SUPERADMIN' || resolvedActiveRole === 'ADMIN' || resolvedActiveRole === 'EXPERT'
   const miniAppRouteTarget = useMemo(() => {
@@ -238,13 +239,16 @@ export default function MainLayout({
       normalizedPathname.startsWith('/dashboard/goals') ||
       normalizedPathname.startsWith('/dashboard/actions')
     ) {
-      return 'library' as const
+      return 'profile' as const
     }
     return 'home' as const
   })()
 
   const handleMiniAppTabChange = (tab: BottomNavTab) => {
     switch (tab) {
+      case 'focus':
+        navigate('/miniapp/focus')
+        return
       case 'library':
         navigateTo('/dashboard/courses', { requiresAuth: true })
         return
@@ -311,7 +315,7 @@ export default function MainLayout({
               </>
             ) : (
               <div className="flex min-h-full flex-col">
-                {!isEmbeddedFrame ? <Breadcrumb /> : null}
+                {!isEmbeddedFrame && !isMiniAppTasks ? <Breadcrumb /> : null}
                 {pageContext && !isEmbeddedFrame ? (
                   <PageIntro
                     context={pageContext}
@@ -321,7 +325,7 @@ export default function MainLayout({
                 <main className={isEmbeddedFrame
                   ? 'h-full flex-1'
                   : reserveTasksNavSpace
-                    ? 'min-w-0 flex-1 px-3 pb-4'
+                    ? 'min-w-0 flex-1 pb-4'
                     : `min-h-[60vh] flex-1 px-3 ${shouldShowMiniAppNav ? 'pb-32' : 'pb-6'}`}
                 >
                   <Outlet />

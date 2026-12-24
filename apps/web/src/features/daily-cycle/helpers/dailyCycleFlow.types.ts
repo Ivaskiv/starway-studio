@@ -17,6 +17,8 @@ export type DailyCycleFlowProps = {
   initialSession?: 'morning' | 'evening'
   initialDateKey?: string
   onClose?: () => void
+  hideToolbarClose?: boolean
+  toolbarTarget?: HTMLElement | null
   onComplete?: () => void
   onOpenMicroTasks?: (dateKey?: string) => void
   onOpenProgress?: () => void

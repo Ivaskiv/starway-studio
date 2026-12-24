@@ -1,3 +1,4 @@
+import type { RetestAttempt } from '@/features/ab-test/hooks/useRetest';
 // frontend/src/features/progress/services/progress.api.ts
 import { api } from '@/services/api';
 import type { Progress } from '../types/progress.types';
@@ -35,8 +36,33 @@ export interface UserJourney {
   };
 }
 
+export interface RetestHistory {
+  attempts: Array<Pick<
+    RetestAttempt,
+    'id' | 'status' | 'startedAt' | 'completedAt' | 'result'
+  >>;
+  page: number;
+  hasMore: boolean;
+}
+
 export const progressApi = api.injectEndpoints({
   endpoints: builder => ({
+    getRetestHistory: builder.query<
+      RetestHistory,
+      { userId: string; page: number }
+    >({
+      query: ({ page }) => `/ab-test/attempts?page=${page}`,
+      keepUnusedDataFor: 0,
+    }),
+    getRetestAttempt: builder.query<
+      RetestAttempt,
+      { userId: string; attemptId: string }
+    >({
+      query: ({ attemptId }) =>
+        `/ab-test/attempts/${encodeURIComponent(attemptId)}`,
+      keepUnusedDataFor: 0,
+    }),
+
     getEntryHistory: builder.query<EntryHistory, void>({
       query: () => '/ab-test/result?includeHistory=1',
     }),
@@ -76,6 +102,8 @@ export const progressApi = api.injectEndpoints({
 });
 
 export const {
+  useGetRetestHistoryQuery,
+  useGetRetestAttemptQuery,
   useGetEntryHistoryQuery,
   useGetUserJourneyQuery,
   useGetProgressQuery,

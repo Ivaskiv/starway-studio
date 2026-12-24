@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useState } from 'react'
 
 import { InfoHint } from '@/ui'
+import { RefreshCcw, SlidersHorizontal } from 'lucide-react'
 import { getMicroTaskSphereMeta } from '../utils/sphereMeta'
 import type { MicroTask } from '../types/types'
 import { MicroTaskCard } from './MicroTaskCard'
@@ -19,23 +20,28 @@ interface Props {
   activeEmptyText?: string
   xpBadgeText?: string | null
   compactFilters?: boolean
+  compactDay?: boolean
+  onRegenerate?: () => void
+  regenerateDisabled?: boolean
 }
 
-type TaskStatusFilter = 'active' | 'done' | 'missed' | 'all'
+type TaskStatusFilter = 'active' | 'done' | 'missed' | 'expired' | 'all'
 
 const STATUS_FILTERS: Array<{ value: TaskStatusFilter; label: string }> = [
   { value: 'active', label: 'Активні' },
   { value: 'done', label: 'Виконані' },
   { value: 'missed', label: 'Пропущені' },
+  { value: 'expired', label: 'Прострочені' },
   { value: 'all', label: 'Усі' },
 ]
 
-function matchesStatus(task: MicroTask, status: TaskStatusFilter) {
+export function matchesStatus(task: MicroTask, status: TaskStatusFilter) {
   const normalized = task.status ?? 'PENDING'
   if (status === 'all') return true
   if (status === 'active') return normalized === 'PENDING' || normalized === 'manual'
   if (status === 'done') return normalized === 'COMPLETED'
-  return normalized === 'skipped' || normalized === 'expired'
+  if (status === 'expired') return normalized === 'expired'
+  return normalized === 'skipped'
 }
 
 function getTaskDayKey(task: MicroTask) {
@@ -71,9 +77,13 @@ export function MicroTaskList({
   activeEmptyText = 'Готуємо твої мікрозавдання…',
   xpBadgeText,
   compactFilters = false,
+  compactDay = false,
+  onRegenerate,
+  regenerateDisabled = false,
 }: Props) {
-  const [statusFilter, setStatusFilter] = useState<TaskStatusFilter>('active')
+  const [statusFilter, setStatusFilter] = useState<TaskStatusFilter>(compactDay ? 'all' : 'active')
   const [sphereFilter, setSphereFilter] = useState<string>('all')
+  const [kindFilter, setKindFilter] = useState<'all' | 'manual' | 'auto'>('all')
   const [page, setPage] = useState(1)
   const [filtersExpanded, setFiltersExpanded] = useState(false)
   const filterPanelId = useId()
@@ -98,20 +108,23 @@ export function MicroTaskList({
   const filteredTasks = useMemo(() => {
     return tasks.filter(task => {
       if (!matchesStatus(task, statusFilter)) return false
-      if (sphereFilter !== 'all' && (task.sphere ?? 'other') !== sphereFilter) return false
+      if (compactDay) {
+        if (kindFilter !== 'all' && task.taskKind !== kindFilter) return false
+      } else if (sphereFilter !== 'all' && (task.sphere ?? 'other') !== sphereFilter) return false
       return true
     }).sort(compareTasks)
-  }, [tasks, statusFilter, sphereFilter])
+  }, [tasks, statusFilter, sphereFilter, kindFilter, compactDay])
 
-  const totalPages = Math.max(1, Math.ceil(filteredTasks.length / pageSize))
+  const effectivePageSize = compactDay ? Math.max(tasks.length, 1) : pageSize
+  const totalPages = Math.max(1, Math.ceil(filteredTasks.length / effectivePageSize))
   const pagedTasks = useMemo(() => {
-    const start = (page - 1) * pageSize
-    return filteredTasks.slice(start, start + pageSize)
-  }, [filteredTasks, page, pageSize])
+    const start = (page - 1) * effectivePageSize
+    return filteredTasks.slice(start, start + effectivePageSize)
+  }, [filteredTasks, page, effectivePageSize])
 
   useEffect(() => {
     setPage(1)
-  }, [statusFilter, sphereFilter])
+  }, [statusFilter, sphereFilter, kindFilter])
 
   useEffect(() => {
     if (page > totalPages) {
@@ -119,8 +132,41 @@ export function MicroTaskList({
     }
   }, [page, totalPages])
 
+
+  const renderTask = (task: MicroTask, position: number) => (
+    <MicroTaskCard
+              key={task.id}
+              task={task}
+              position={position}
+              compactOwn={compactDay}
+              onComplete={() => onComplete(task.id)}
+              onSkip={onSkip ? () => onSkip(task.id) : undefined}
+              onDelete={onDelete ? () => onDelete(task.id) : undefined}
+              onEdit={onEdit ? () => onEdit(task.id) : undefined}
+              onSetProgress={onSetProgress ? (progressPercent) => onSetProgress(task.id, progressPercent) : undefined}
+              onToggleStep={onToggleStep ? (stepIndex, done) => onToggleStep(task.id, stepIndex, done) : undefined}
+            />
+  )
+
+  const taskGroups = [
+    {
+      id: 'recommended',
+      title: 'РЕКОМЕНДОВАНІ ДІЇ',
+      tasks: pagedTasks.filter(task => task.taskKind !== 'manual'),
+    },
+    {
+      id: 'manual',
+      title: 'ВЛАСНІ ДІЇ НА ДЕНЬ',
+      tasks: pagedTasks.filter(task => task.taskKind === 'manual')
+        .sort((left, right) =>
+          (left.createdAt ?? '').localeCompare(right.createdAt ?? '')
+          || left.id.localeCompare(right.id)
+        ),
+    },
+  ]
+
   return (
-    <div className="w-full space-y-4">
+    <div className={compactDay ? "w-full space-y-2" : "w-full space-y-4"}>
       {title ? (
         <div className="flex items-center gap-2">
           <p className="text-xs font-semibold uppercase tracking-widest text-[var(--accent)]">
@@ -135,12 +181,13 @@ export function MicroTaskList({
         </div>
       ) : null}
 
-      <div className={compactFilters ? 'flex flex-col gap-4 max-md:flex-col-reverse max-md:gap-2' : 'space-y-4'}>
+      {compactDay && <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-semibold text-[var(--text-primary)]">Дії на день</h2><div className="flex items-center">{onRegenerate && <button type="button" aria-label="Перегенерувати" title="Перегенерувати" disabled={regenerateDisabled} onClick={onRegenerate} className="group relative flex h-11 w-11 items-center justify-center text-[var(--text-secondary)] disabled:opacity-50"><RefreshCcw className="h-4 w-4" aria-hidden="true" /><span role="tooltip" className="pointer-events-none invisible absolute right-0 top-full z-20 whitespace-nowrap rounded-lg bg-[var(--bg-secondary)] px-2 py-1 text-xs group-hover:visible group-focus-visible:visible group-active:visible">Перегенерувати</span></button>}<button type="button" aria-label="Фільтри" title="Фільтри" aria-expanded={filtersExpanded} aria-controls={filterPanelId} onClick={() => setFiltersExpanded(expanded => !expanded)} className="group relative flex h-11 w-11 items-center justify-center text-[var(--text-secondary)]"><SlidersHorizontal className="h-4 w-4" aria-hidden="true" /><span role="tooltip" className="pointer-events-none invisible absolute right-0 top-full z-20 whitespace-nowrap rounded-lg bg-[var(--bg-secondary)] px-2 py-1 text-xs group-hover:visible group-focus-visible:visible group-active:visible">Фільтри</span></button></div></div>}
+      <div className={compactDay && !filtersExpanded ? 'hidden' : compactFilters ? 'flex flex-col gap-4 max-md:flex-col-reverse max-md:gap-2' : 'space-y-4'}>
         <div className={compactFilters ? 'space-y-2' : undefined}>
-          {compactFilters ? (
+          {compactFilters && !compactDay ? (
             <div className="flex min-w-0 flex-wrap items-center gap-2 md:hidden">
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" aria-live="polite">
-                <span className="rounded-full border border-[#378ADD] bg-[rgba(55,138,221,0.14)] px-3 py-1.5 text-xs font-semibold text-[#73B6FF]">
+              <div className={`min-w-0 flex-1 flex-wrap items-center gap-1.5 ${filtersExpanded ? 'hidden' : 'flex'}`} aria-live="polite">
+                <span className="text-xs font-semibold text-[var(--text-primary)]">
                   {STATUS_FILTERS.find(filter => filter.value === statusFilter)?.label}
                 </span>
                 {sphereFilter !== 'all' ? (
@@ -163,8 +210,8 @@ export function MicroTaskList({
           <div
             id={filterPanelId}
             className={[
-              'rounded-[24px] border border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.03)] p-3',
-              compactFilters && !filtersExpanded ? 'hidden md:block' : '',
+              compactFilters ? '' : 'rounded-[24px] border border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.03)] p-3',
+              compactDay ? (filtersExpanded ? '' : 'hidden') : compactFilters && !filtersExpanded ? 'hidden md:block' : '',
             ].join(' ')}
           >
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -192,7 +239,37 @@ export function MicroTaskList({
                 ))}
               </div>
 
-              <div className="flex flex-wrap gap-2">
+              {compactDay ? (
+  <div className="space-y-2">
+    <label htmlFor={`${filterPanelId}-kind`}
+      className="text-xs text-[var(--text-muted)]">
+      Тип дії
+    </label>
+    <select
+      id={`${filterPanelId}-kind`}
+      value={kindFilter}
+      onChange={event => {
+        const value = event.target.value
+        if (value === 'all' || value === 'manual' || value === 'auto') {
+          setKindFilter(value)
+        }
+      }}
+      className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] px-3 text-sm text-[var(--text-primary)]"
+    >
+      <option value="all">Усі дії</option>
+      <option value="auto">Рекомендовані</option>
+      <option value="manual">Власні</option>
+    </select>
+    <button
+      type="button"
+      onClick={() => setFiltersExpanded(false)}
+      className="min-h-11 w-full rounded-xl border border-[var(--border)] text-sm text-[var(--text-primary)]"
+    >
+      ГОТОВО
+    </button>
+  </div>
+) : (
+  <div className="flex flex-wrap gap-2">
                 {sphereOptions.map(option => (
                   <button
                     aria-pressed={sphereFilter === option.value}
@@ -210,11 +287,12 @@ export function MicroTaskList({
                   </button>
                 ))}
               </div>
+)}
             </div>
           </div>
         </div>
 
-        {!isLoading ? (
+        {!isLoading && !compactDay ? (
           <div className="count-row">
             <span className="text-xs text-[var(--text-muted)]">
               Показано {filteredTasks.length} з {tasks.length}
@@ -258,20 +336,20 @@ export function MicroTaskList({
           ))}
         </div>
       ) : pagedTasks.length > 0 ? (
-        <div className="grid gap-3">
-          {pagedTasks.map((task, index) => (
-            <MicroTaskCard
-              key={task.id}
-              task={task}
-              position={(page - 1) * pageSize + index + 1}
-              onComplete={() => onComplete(task.id)}
-              onSkip={onSkip ? () => onSkip(task.id) : undefined}
-              onDelete={onDelete ? () => onDelete(task.id) : undefined}
-              onEdit={onEdit ? () => onEdit(task.id) : undefined}
-              onSetProgress={onSetProgress ? (progressPercent) => onSetProgress(task.id, progressPercent) : undefined}
-              onToggleStep={onToggleStep ? (stepIndex, done) => onToggleStep(task.id, stepIndex, done) : undefined}
-            />
-          ))}
+        <div className={compactDay ? "grid gap-2" : "grid gap-3"}>
+          {compactDay ? (
+            taskGroups.filter(group => group.tasks.length > 0).map(group => (
+              <section key={group.id} data-task-group={group.id}
+                className="min-w-0 space-y-2">
+                <h3 className="text-xs font-semibold uppercase text-[var(--accent)]">
+                  {group.title}
+                </h3>
+                {group.tasks.map((task, index) => renderTask(task, index + 1))}
+              </section>
+            ))
+          ) : pagedTasks.map((task, index) =>
+            renderTask(task, (page - 1) * effectivePageSize + index + 1)
+          )}
         </div>
       ) : statusFilter === 'active' ? (
         <p className="px-1 text-sm text-[var(--text-muted)]">
@@ -283,7 +361,7 @@ export function MicroTaskList({
         </div>
       )}
 
-      {!isLoading && totalPages > 1 ? (
+      {!compactDay && !isLoading && totalPages > 1 ? (
         <div className="flex items-center justify-between gap-3 rounded-[22px] border border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.03)] px-4 py-3">
           <button
             type="button"

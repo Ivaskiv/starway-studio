@@ -104,6 +104,7 @@ export function useDerived(
       const createdDateKey = typeof task.createdAt === 'string' ? task.createdAt.slice(0, 10) : null
       if (createdDateKey === activeMicrotaskDateKey) return true
       if (task.generatedFromEntryId && microtaskContextEntryIds.includes(task.generatedFromEntryId)) return true
+      if (activeMicrotaskDateKey === todayDateKey && task.taskKind !== 'manual' && task.source !== 'manual' && task.status === 'PENDING' && (!task.dueAt || new Date(task.dueAt).getTime() >= Date.now())) return true
       return false
     })
     const hasSavedManualTasks = dayTasks.some(task => task.status === 'manual')
@@ -118,7 +119,7 @@ export function useDerived(
       seen.add(task.id)
       return true
     }).map(applyOptimisticTask)
-  }, [activeMicrotaskDateKey, manualMicroTask, microTasks, microtaskContextEntryIds, optimisticTaskState])
+  }, [activeMicrotaskDateKey, todayDateKey, manualMicroTask, microTasks, microtaskContextEntryIds, optimisticTaskState])
   const todayMicroTasks = useMemo(() => {
     const todayEntryIds = todayEntry?.id ? [todayEntry.id] : []
 

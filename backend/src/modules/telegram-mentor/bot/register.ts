@@ -6,7 +6,6 @@ import {
 
 import { prisma } from '../../../db/client.js'
 import { bot } from '../../../lib/telegram.js'
-import { registerWebMapReplyHandlers } from '../../../bot/handlers/coach/web-map-reply.js'
 import { replyWithTelegramMessage } from '../../../lib/telegram/messageFormatter.js'
 import { logger } from '../../../utils/logger.js'
 import { isProductionRuntime } from '../runtime/botConfig.js'
@@ -147,9 +146,6 @@ export async function registerMentorBot(
    })
 
    registerZoomMenuAfterHandlerEnforcement(bot, { zoomRole: 'user' })
-
-   // This flow performs its own coach authorization and must precede the user access guard.
-   registerWebMapReplyHandlers(bot)
 
    bot.command('start', async (ctx) => {
    await handleStart(ctx)

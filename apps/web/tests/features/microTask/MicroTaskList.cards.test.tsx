@@ -26,7 +26,7 @@ it('numbers sorted and filtered cards across pages and opens details without mut
   })
   const tasks = [
     task('older', 'Третя дія', 2, { createdAt: '2020-01-01T12:00:00.000Z' }),
-    task('first', 'Перша дія', 0, { why: 'Створено вручну на сьогодні' }),
+    task('first', 'Перша дія', 0, { sphere: 'mind', description: 'Пояснення завдання', steps: ['Пояснення завдання', 'Унікальний крок'], why: 'Створено вручну на сьогодні' }),
     task('done', 'Завершена дія', 3, { status: 'COMPLETED' }),
     task('second', 'Друга дія', 1, { sphere: 'mind' }),
   ]
@@ -52,6 +52,17 @@ it('numbers sorted and filtered cards across pages and opens details without mut
     ))
     expect(titles()).toEqual(['1. Перша дія', '2. Друга дія'])
     const first = container.querySelector('[data-testid="task-card-first"]')!
+    expect(first.textContent).toContain('Пояснення завдання')
+    expect(first.textContent?.match(/Пояснення завдання/g)).toHaveLength(1)
+    expect(first.textContent).toContain('Унікальний крок')
+    expect(first.textContent).not.toContain('Виконати')
+    const category = [...first.querySelectorAll('span')].find(item => item.textContent === 'Духовність')!
+    const edit = first.querySelector<HTMLButtonElement>('[aria-label="Редагувати"]')!
+    const remove = first.querySelector<HTMLButtonElement>('[aria-label="Видалити"]')!
+    expect(category.closest('[data-card-header]')).not.toBeNull()
+    expect(category.closest('[data-card-header]')).toBe(edit.closest('[data-card-header]'))
+    expect(edit.closest('[data-card-header]')).toBe(remove.closest('[data-card-header]'))
+    expect(first.querySelector('[data-card-actions]')?.className).toContain('justify-center')
     expect(first.textContent).not.toContain('Пріоритет')
     expect(first.textContent).not.toContain('AI · сьогодні')
     expect(first.textContent).not.toContain('Створено вручну на сьогодні')
@@ -78,6 +89,58 @@ it('numbers sorted and filtered cards across pages and opens details without mut
     expect(container.querySelector('[data-testid="task-card-older"]')?.textContent).not.toContain('AI')
     await click('Виконані')
     expect(titles()).toEqual(['1. Завершена дія'])
+  } finally {
+    await act(async () => root.unmount())
+    container.remove()
+    vi.unstubAllGlobals()
+  }
+})
+
+
+it('compact daily cards keep details, skip and action menu available', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const onSkip = vi.fn()
+  const onEdit = vi.fn()
+  const task: MicroTask = {
+    id: 'daily-1',
+    userId: 'user-1',
+    title: 'Дія на день',
+    source: 'aiMentor',
+    status: 'PENDING',
+    taskKind: 'auto',
+    description: 'Опис дії',
+    steps: ['Перший крок'],
+  }
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+
+  try {
+    await act(async () => root.render(
+      <MemoryRouter>
+        <MicroTaskList tasks={[task]} compactDay onComplete={vi.fn()} onSkip={onSkip} onEdit={onEdit} />
+      </MemoryRouter>,
+    ))
+
+    const card = container.querySelector('[data-testid="task-card-daily-1"]')!
+    expect(card.querySelector('[role="checkbox"]')).not.toBeNull()
+    expect(card.textContent).toContain('Опис дії')
+
+    const title = [...card.querySelectorAll('button')].find(button => button.textContent === 'Дія на день')!
+    await act(async () => title.click())
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain('Перший крок')
+    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+
+    const menu = card.querySelector<HTMLButtonElement>('[aria-label="Дії з Дія на день"]')!
+    await act(async () => menu.click())
+    const edit = [...card.querySelectorAll('button')].find(button => button.textContent === 'Редагувати')!
+    await act(async () => edit.click())
+    expect(onEdit).toHaveBeenCalledWith('daily-1')
+
+    await act(async () => menu.click())
+    const skip = [...card.querySelectorAll('button')].find(button => button.textContent === 'Пропустити')!
+    await act(async () => skip.click())
+    expect(onSkip).toHaveBeenCalledWith('daily-1')
   } finally {
     await act(async () => root.unmount())
     container.remove()

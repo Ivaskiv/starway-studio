@@ -29,6 +29,7 @@ router.get('/micro-tasks',         requireBehavioralReadAccess('continuity_artif
 router.post('/micro-tasks/manual', requireClientAccess, aiController.createManualMicroTask);
 router.post('/micro-tasks/replace', requireClientAccess, aiController.replaceManualMicroTasks);
 router.delete('/micro-tasks/:id',  requireClientAccess, aiController.deleteMicroTaskController);
+router.patch('/micro-tasks/:id', requireClientAccess, aiController.updateMicroTaskDetailsController);
 router.patch('/micro-tasks/:id/complete', requireClientAccess, aiController.completeMicroTask);
 router.patch('/micro-tasks/:id/skip',     requireClientAccess, aiController.skipMicroTask);
 router.patch('/micro-tasks/:id/progress', requireClientAccess, aiController.updateMicroTaskProgressController);

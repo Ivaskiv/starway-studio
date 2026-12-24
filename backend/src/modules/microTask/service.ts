@@ -21,6 +21,7 @@ export {
   completeMicroTask,
   skipMicroTask,
   deleteMicroTask,
+  updateMicroTaskDetails,
   updateMicroTaskProgress,
   updateMicroTaskStep,
   getMicroTaskStats,

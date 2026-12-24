@@ -3,8 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 const ai = vi.hoisted(() => ({ generate: vi.fn() }))
 vi.mock('@/modules/microTask/ai.js', () => ({
-  buildFallbackTasks: () => [{ title: 'Нове завдання', steps: ['Крок'], daysToComplete: 1 }],
   generateTasksWithAi: ai.generate,
+  clearUnusableTaskGeneration: vi.fn(),
 }))
 vi.mock('@/services/notifications/NotificationService.js', () => ({ notificationService: { sendNewMicroTasks: vi.fn() } }))
 import { prisma } from '@/db/client.js'
@@ -29,13 +29,19 @@ describe.skipIf(!enabled)('microtask regeneration with PostgreSQL', () => {
     await prisma.microTask.deleteMany({ where: { userId } })
     a = randomUUID(); b = randomUUID()
     for (const id of [a, b]) await prisma.microTask.create({ data: { id, userId, title: id === a ? 'A' : 'B', generatedFromEntryId: entryId, dueAt: due, originalDueAt: due, steps: ['Крок'], stepsCompleted: [false] } })
-    ai.generate.mockReset(); ai.generate.mockResolvedValue({ tasks: [], raw: '' })
+    ai.generate.mockReset(); ai.generate.mockResolvedValue({ tasks: [{ title: 'Нове завдання', insight: 'Причина', steps: ['Крок'], durationDays: 1 }], raw: '' })
   })
   afterAll(async () => {
     await prisma.dailyEntry.deleteMany({ where: { id: entryId, userId } })
     await prisma.user.deleteMany({ where: { id: userId } })
     await prisma.expert.deleteMany({ where: { id: expertId } })
     await prisma.$disconnect()
+  })
+  it('preserves both existing tasks when generation returns nothing', async () => {
+    ai.generate.mockResolvedValue({ tasks: [], raw: '' })
+    expect(await generateMicroTasksFromEntry(userId, entryId, { replaceExisting: true })).toEqual([])
+    const tasks = await prisma.microTask.findMany({ where: { userId } })
+    expect(tasks.map(item => item.id).sort()).toEqual([a, b].sort())
   })
   it.each([false, true])('preserves A and its response (completed=%s), replaces only B', async completed => {
     await createResponse({ microTaskId: a, userId, reflection: 'Результат А', completed })
@@ -63,7 +69,7 @@ describe.skipIf(!enabled)('microtask regeneration with PostgreSQL', () => {
   })
   it('rolls back deletion when inserting a replacement fails', async () => {
     await createResponse({ microTaskId: a, userId, reflection: 'Не втратити' })
-    ai.generate.mockResolvedValue({ tasks: [{ title: 'bad\u0000text', insight: 'Причина', steps: ['Крок'] }], raw: '' })
+    ai.generate.mockResolvedValue({ tasks: [{ title: 'bad\u0000text', insight: 'Причина', steps: ['Крок'], durationDays: 1 }], raw: '' })
     await expect(generateMicroTasksFromEntry(userId, entryId, { replaceExisting: true })).rejects.toThrow()
     const tasks = await prisma.microTask.findMany({ where: { userId }, include: { response: true } })
     expect(tasks.map(item => item.id).sort()).toEqual([a, b].sort())
@@ -73,7 +79,7 @@ describe.skipIf(!enabled)('microtask regeneration with PostgreSQL', () => {
     await createResponse({ microTaskId: a, userId, reflection: 'Збережено' })
     let release!: () => void
     const gate = new Promise<void>(resolve => { release = resolve })
-    ai.generate.mockImplementation(async () => { await gate; return { tasks: [], raw: '' } })
+    ai.generate.mockImplementation(async () => { await gate; return { tasks: [{ title: 'Нове завдання', insight: 'Причина', steps: ['Крок'], durationDays: 1 }], raw: '' } })
     const first = generateMicroTasksFromEntry(userId, entryId, { replaceExisting: true })
     const second = generateMicroTasksFromEntry(userId, entryId, { replaceExisting: true })
     await vi.waitFor(() => expect(ai.generate).toHaveBeenCalledTimes(2), { timeout: 5000 })

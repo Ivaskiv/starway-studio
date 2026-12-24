@@ -1,3 +1,10 @@
+import {
+  AbTestAttemptError,
+  startAbTestAttempt,
+  cancelAbTestAttempt,
+  saveAbTestAttemptAnswer,
+  completeAbTestAttempt,
+} from './attempts.service.js'
 import { Router, type NextFunction, type Request, type Response } from 'express'
 import {
   buildAbTestProgressPatch,
@@ -574,6 +581,218 @@ router.get(
       },
     })
   }
+)
+
+
+function attemptRevision(value: unknown): value is number {
+  return typeof value === 'number' &&
+    Number.isSafeInteger(value) &&
+    value >= 0
+}
+
+function handleAttemptError(error: unknown, res: Response) {
+  if (!(error instanceof AbTestAttemptError)) {
+    throw error
+  }
+
+  const status =
+    error.code === 'NOT_FOUND' ? 404 :
+    error.code === 'REVISION_CONFLICT' ||
+    error.code === 'ATTEMPT_CANCELLED' ||
+    error.code === 'ATTEMPT_COMPLETED' ? 409 : 400
+
+  return res.status(status).json({ error: error.code })
+}
+
+router.post(
+  '/attempts',
+  optionalAuth,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    const userId = req.user?.id
+    if (!userId) return res.status(401).json({ error: 'unauthorized' })
+
+    try {
+      return res.json(await startAbTestAttempt(userId))
+    } catch (error) {
+      if (error instanceof AbTestAttemptError) {
+        return handleAttemptError(error, res)
+      }
+      next(error)
+    }
+  },
+)
+
+router.get(
+  '/attempts',
+  optionalAuth,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    const userId = req.user?.id
+    if (!userId) return res.status(401).json({ error: 'unauthorized' })
+
+    const page = Number(req.query.page ?? 1)
+
+    if (!Number.isSafeInteger(page) || page < 1 || page > 100000) {
+      return res.status(400).json({ error: 'invalid_page' })
+    }
+
+    const pageSize = 20
+
+    try {
+      const rows = await prisma.abTestAttempt.findMany({
+        where: { userId, status: 'COMPLETED' },
+        orderBy: [{ completedAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize + 1,
+        select: {
+          id: true,
+          status: true,
+          startedAt: true,
+          completedAt: true,
+          result: true,
+        },
+      })
+
+      return res.json({
+        attempts: rows.slice(0, pageSize),
+        page,
+        hasMore: rows.length > pageSize,
+      })
+    } catch (error) {
+      next(error)
+    }
+  },
+)
+
+router.get(
+  '/attempts/active',
+  optionalAuth,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    const userId = req.user?.id
+    if (!userId) return res.status(401).json({ error: 'unauthorized' })
+
+    try {
+      const attempt = await prisma.abTestAttempt.findFirst({
+        where: { userId, status: 'DRAFT' },
+      })
+
+      return res.json({ attempt })
+    } catch (error) {
+      next(error)
+    }
+  },
+)
+
+router.get(
+  '/attempts/:id',
+  optionalAuth,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    const userId = req.user?.id
+    if (!userId) return res.status(401).json({ error: 'unauthorized' })
+
+    try {
+      const attempt = await prisma.abTestAttempt.findFirst({
+        where: { id: String(req.params.id), userId },
+      })
+
+      if (!attempt) {
+        return res.status(404).json({ error: 'NOT_FOUND' })
+      }
+
+      return res.json(attempt)
+    } catch (error) {
+      next(error)
+    }
+  },
+)
+
+router.put(
+  '/attempts/:id/answer',
+  optionalAuth,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    const userId = req.user?.id
+    if (!userId) return res.status(401).json({ error: 'unauthorized' })
+
+    const { revision, questionId, answerId } = req.body ?? {}
+
+    if (
+      !attemptRevision(revision) ||
+      typeof questionId !== 'string' ||
+      typeof answerId !== 'string'
+    ) {
+      return res.status(400).json({ error: 'invalid_payload' })
+    }
+
+    try {
+      return res.json(await saveAbTestAttemptAnswer({
+        userId,
+        attemptId: String(req.params.id),
+        revision,
+        questionId,
+        answerId,
+      }))
+    } catch (error) {
+      if (error instanceof AbTestAttemptError) {
+        return handleAttemptError(error, res)
+      }
+      next(error)
+    }
+  },
+)
+
+router.post(
+  '/attempts/:id/complete',
+  optionalAuth,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    const userId = req.user?.id
+    if (!userId) return res.status(401).json({ error: 'unauthorized' })
+
+    const { revision } = req.body ?? {}
+
+    if (!attemptRevision(revision)) {
+      return res.status(400).json({ error: 'invalid_revision' })
+    }
+
+    try {
+      return res.json(await completeAbTestAttempt({
+        userId,
+        attemptId: String(req.params.id),
+        revision,
+      }))
+    } catch (error) {
+      if (error instanceof AbTestAttemptError) {
+        return handleAttemptError(error, res)
+      }
+      next(error)
+    }
+  },
+)
+
+router.post(
+  '/attempts/:id/cancel',
+  optionalAuth,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    const userId = req.user?.id
+    if (!userId) return res.status(401).json({ error: 'unauthorized' })
+
+    const { revision } = req.body ?? {}
+
+    if (!attemptRevision(revision)) {
+      return res.status(400).json({ error: 'invalid_revision' })
+    }
+
+    try {
+      return res.json(await cancelAbTestAttempt({
+        userId,
+        attemptId: String(req.params.id),
+        revision,
+      }))
+    } catch (error) {
+      if (error instanceof AbTestAttemptError) {
+        return handleAttemptError(error, res)
+      }
+      next(error)
+    }
+  },
 )
 
 export default router

@@ -56,6 +56,107 @@ async function typeText(value: string) { const element = container.querySelector
 beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); backend.responses = []; backend.tasks = []; backend.calls = []; backend.failSave = false; backend.hold = null; container = document.createElement('div'); document.body.append(container); root = createRoot(container); store = makeStore() })
 afterEach(async () => { await act(async () => root.unmount()); store.dispatch(api.util.resetApiState()); container.remove(); vi.unstubAllGlobals() })
 describe('MicroTask result editor', () => {
+
+  it('closes the compact action menu on an outside pointer press', async () => {
+    await act(async () => {
+      root.render(
+        <Provider store={store}>
+          <MemoryRouter>
+            <MicroTaskCard
+              task={{ ...task, source: 'manual' }}
+              position={1}
+              compactOwn
+              onComplete={vi.fn()}
+              onEdit={vi.fn()}
+              onDelete={vi.fn()}
+            />
+          </MemoryRouter>
+        </Provider>,
+      )
+    })
+    await settle()
+
+    const menuButton = container.querySelector<HTMLButtonElement>('[aria-label="Дії з Дія"]')!
+    await act(async () => menuButton.click())
+    expect(menuButton.getAttribute('aria-expanded')).toBe('true')
+    expect(container.textContent).toContain('Редагувати')
+
+    await act(async () => {
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    })
+
+    expect(menuButton.getAttribute('aria-expanded')).toBe('false')
+    expect(container.textContent).not.toContain('Редагувати')
+  })
+
+
+  it('completes a persisted compact own action exactly once', async () => {
+    backend.tasks = [
+      { ...task, source: 'manual', persist: true },
+      { ...task, id: 'task-2', title: 'Інша дія', source: 'manual', persist: true },
+    ]
+    const onComplete = vi.fn()
+
+    function CompactHarness() {
+      const { tasks } = useMicroTasks()
+      return <>{tasks.map(item => (
+        <MicroTaskCard
+          key={item.id}
+          task={item}
+          position={1}
+          compactOwn
+          onComplete={onComplete}
+        />
+      ))}</>
+    }
+
+    const render = () => (
+      <Provider store={store}>
+        <MemoryRouter><CompactHarness /></MemoryRouter>
+      </Provider>
+    )
+
+    await act(async () => root.render(render()))
+    await vi.waitFor(() => {
+      expect(container.querySelector('[aria-label="Виконати Дія"]')).not.toBeNull()
+    })
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[aria-label="Виконати Дія"]')!.click()
+    })
+    await settle()
+    await typeText('Власний результат')
+    await click('ЗБЕРЕГТИ І ЗАВЕРШИТИ')
+
+    await vi.waitFor(() => {
+      expect(container.querySelector('[aria-label="Виконати Дія"]')?.getAttribute('aria-checked')).toBe('true')
+    })
+
+    expect(backend.calls.filter(call => call === 'PATCH /mentor/micro-tasks/task-1/complete')).toHaveLength(1)
+    expect(backend.tasks.map(item => item.status)).toEqual(['COMPLETED', 'PENDING'])
+    expect(backend.responses.find(item => item.microTaskId === 'task-1')).toMatchObject({
+      reflection: 'Власний результат',
+      completed: true,
+      allowAnalysis: false,
+    })
+    expect(onComplete).not.toHaveBeenCalled()
+
+    await act(async () => root.unmount())
+    store.dispatch(api.util.resetApiState())
+    store = makeStore()
+    root = createRoot(container)
+    await act(async () => root.render(render()))
+
+    await vi.waitFor(() => {
+      expect(container.querySelector('[aria-label="Виконати Дія"]')?.getAttribute('aria-checked')).toBe('true')
+    })
+  })
+
+  it('displays the actual seven-day task duration', async () => {
+    await act(async () => root.render(view({ ...task, daysToComplete: 7 })))
+    expect(container.textContent).toContain('7 днів')
+    expect(container.textContent).not.toContain('3 дні')
+  })
   it.each(['list', 'calendar'] as const)('saves and completes only the selected task from the %s entry point', async mode => {
     backend.tasks = [task, { ...task, id: 'task-2', title: 'Дія Б' }]
     backend.responses = [{ id: 'r2', userId: 'u', microTaskId: 'task-2', reflection: 'Чернетка Б', completed: false, allowAnalysis: false }]

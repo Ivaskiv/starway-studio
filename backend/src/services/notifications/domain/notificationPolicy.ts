@@ -77,6 +77,9 @@ export function resolveNotificationType(event: NotificationEvent): NotificationT
 
 export function resolveNotificationTemplateKey(event: NotificationEvent, payload?: EventPayload) {
   switch (event) {
+    case NotificationEvent.DAILY_MORNING_DUE:
+    case NotificationEvent.DAILY_EVENING_DUE:
+      return typeof payload?.idempotencyKey === 'string' ? payload.idempotencyKey : resolveNotificationType(event)
     case NotificationEvent.LEVEL_UP:
       return `level_up_${Number(payload?.level ?? 0)}`
     case NotificationEvent.NEAR_LEVEL_UP:
@@ -94,7 +97,9 @@ export function resolveNotificationTemplateKey(event: NotificationEvent, payload
     case NotificationEvent.SUBSCRIPTION_EXPIRED:
       return `subscription_expired_${Number(payload?.daysSinceExpired ?? 0)}`
     case NotificationEvent.SUBSCRIPTION_EXPIRING:
-      return `subscription_expiring_${Number(payload?.daysLeft ?? 0)}`
+      return typeof payload?.productSubscriptionId === 'string'
+        ? `subscription_expiring_${Number(payload?.daysLeft ?? 0)}_${payload.productSubscriptionId}_${String(payload.expires_at ?? '')}`
+        : `subscription_expiring_${Number(payload?.daysLeft ?? 0)}`
     case NotificationEvent.POST_TRIAL_REPORTS:
       return `post_trial_reports_${Number(payload?.daysSinceExpired ?? 0)}`
     case NotificationEvent.AB_TEST_FOLLOWUP:
@@ -113,6 +118,13 @@ export function resolveNotificationTemplateKey(event: NotificationEvent, payload
     default:
       return resolveNotificationType(event)
   }
+}
+
+export function resolveCrossChannelNotificationKey(event: NotificationEvent, payload?: EventPayload): string {
+  if ((event === NotificationEvent.SUBSCRIPTION_EXPIRING || event === NotificationEvent.DAILY_MORNING_DUE || event === NotificationEvent.DAILY_EVENING_DUE) && typeof payload?.idempotencyKey === 'string') {
+    return payload.idempotencyKey
+  }
+  return event
 }
 
 export function isCriticalNotificationTemplate(templateKey: string) {
@@ -206,7 +218,7 @@ function resolveFeedKey(notification: Notification) {
   }
 
   if (event === NotificationEvent.SUBSCRIPTION_EXPIRING) {
-    return `subscription_expiring:${dateKey}`
+    return typeof payload?.idempotencyKey === 'string' ? payload.idempotencyKey : `subscription_expiring:${dateKey}`
   }
 
   if (templateKey) {

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const data = vi.hoisted(() => ({ date: '', failed: false, range: null as null | { start: string; end: string } }))
@@ -20,9 +21,9 @@ describe('journal history', () => {
     const container = document.createElement('div'); document.body.append(container)
     const root = createRoot(container)
     dispose = async () => { await act(async () => root.unmount()); container.remove() }
-    await act(async () => root.render(<MiniAppJournalSection />))
+    await act(async () => root.render(<MemoryRouter initialEntries={['/miniapp/journal?date=2026-11-25']}><MiniAppJournalSection /></MemoryRouter>))
     const input = container.querySelector('input[type=date]') as HTMLInputElement
-    expect(input.value).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(input.value).toBe('2026-11-25')
     expect(container.textContent).toContain(`Ранок ${input.value}`)
     expect(container.textContent).toContain('Моя перемога')
     expect(container.textContent).toContain('Виконано: Прогулянка')

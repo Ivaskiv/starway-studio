@@ -126,6 +126,17 @@ describe('registerCoachBotHandlers /start', () => {
     resetCoachWeeklyDigestDedupeForTests()
   })
 
+  it('registers WEB map reply callbacks on the coach bot before text middleware', async () => {
+    const { registerCoachBotHandlers } = await import('../../../../../src/bot/handlers/coach/register.ts')
+    const telegramBot = createTelegramBotMock()
+    registerCoachBotHandlers(telegramBot as never)
+    const patterns = telegramBot.action.mock.calls.map(([pattern]) => pattern).filter((value): value is RegExp => value instanceof RegExp)
+    expect(patterns.some(pattern => pattern.test('wmr:abcdefghijklmnopqrstuv'))).toBe(true)
+    expect(patterns.some(pattern => pattern.test('wma:abcdefghijklmnopqrstuv'))).toBe(true)
+    const replyIndex = telegramBot.action.mock.calls.findIndex(([pattern]) => pattern instanceof RegExp && pattern.test('wmr:abcdefghijklmnopqrstuv'))
+    expect(telegramBot.action.mock.invocationCallOrder[replyIndex]).toBeLessThan(telegramBot.use.mock.invocationCallOrder[0])
+  })
+
   it('keeps a single /start entrypoint and does not register duplicate command:start handler', async () => {
     const { registerCoachBotHandlers } = await import(
       '../../../../../src/bot/handlers/coach/register.ts'

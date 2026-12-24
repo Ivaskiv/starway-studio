@@ -41,6 +41,7 @@ export async function regenerateMorningMicroTaskGeneration(userId: string, entry
   }
 
   const generated = await generateMicroTasksFromEntry(userId, entryId, { replaceExisting: true })
+  if (!generated.length) throw new Error('microtasks_generation_unavailable')
   const nextContent = mergeSessionMeta(entry.content, 'morning', {
     microTasksRegeneratedAt: new Date().toISOString(),
   })
@@ -104,15 +105,7 @@ export async function resolveEveningMicroTasks(userId: string, date: string) {
       continue
     }
 
-    const updated = await prisma.microTask.updateMany({
-      where: { id: task.id, userId, status: 'active', isCompleted: false },
-      data: {
-        status: 'skipped',
-        isCompleted: false,
-        completedAt: null,
-      },
-    })
-    if (updated.count) closed.push(task.title)
+    // Closing an evening session is not an explicit decision to skip a task.
   }
 
   console.log('[daily-cycle] resolve-evening-microtasks', {

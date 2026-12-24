@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+const DRAFT = 'Точка зупинки потребує уточнення. Що зараз заважає тобі обрати? Спробуй визначити один можливий крок.'
 const m = vi.hoisted(() => ({ access: vi.fn(), coach: vi.fn(), user: vi.fn(), send: vi.fn(), reply: vi.fn(), completion: vi.fn(), log: vi.fn(), events: new Map<string, any>() }))
 vi.mock('../../../../../src/lib/openai.js', () => ({ openai: { chat: { completions: { create: m.completion } } } }))
 vi.mock('../../../../../src/db/client.js', () => ({ prisma: { user: { findUnique: m.user }, event: { create: async ({ data }: any) => { const event = { ...data, createdAt: new Date() }; m.events.set(data.id, event); return event }, findUnique: async ({ where }: any) => m.events.get(where.id) ?? null, update: async ({ where, data }: any) => { const event = { ...m.events.get(where.id), ...data }; m.events.set(where.id, event); return event } } } }))
@@ -21,7 +24,7 @@ describe('coach WEB map ForceReply', () => {
       : { expertId: 'expert', deletedAt: null, telegramEnabled: true, telegramLinks: [{ chatId: '1234' }] })
     m.send.mockResolvedValue(true)
     m.reply.mockResolvedValue({ message_id: 50 })
-    m.completion.mockResolvedValue({ model: 'gpt-4.1-mini', usage: { total_tokens: 42 }, choices: [{ message: { content: 'Draft' } }] })
+    m.completion.mockResolvedValue({ model: 'gpt-4.1-mini', usage: { total_tokens: 42 }, choices: [{ message: { content: DRAFT } }] })
     registerWebMapReplyHandlers({ action: (pattern: RegExp, handler: unknown) => { if (pattern.source.startsWith('^wmr')) action = handler; else if (pattern.source.startsWith('^wma')) aiAction = handler; else draftAction = handler }, use: (handler: unknown) => { middleware = handler } } as any)
     const chatId = ++chatSequence
     token = await createWebMapReplyRequest({ userId: 'original-user', expertId: 'expert', coachId: 'coach', chatId: String(chatId), question: 'Question', aiConsent: false })
@@ -127,10 +130,17 @@ describe('coach WEB map ForceReply', () => {
     while (!finish) await Promise.resolve()
     await aiAction(ctx)
     expect(m.completion).toHaveBeenCalledTimes(1)
-    finish({ model: 'gpt-4.1-mini', usage: { total_tokens: 42 }, choices: [{ message: { content: 'Draft' } }] })
+    finish({ model: 'gpt-4.1-mini', usage: { total_tokens: 42 }, choices: [{ message: { content: DRAFT } }] })
     await first
     expect(m.send).not.toHaveBeenCalled()
-    expect(m.reply).toHaveBeenCalledWith(ctx, expect.stringContaining('Draft'), expect.anything())
+    expect(m.reply).toHaveBeenCalledWith(ctx, DRAFT, expect.objectContaining({ reply_markup: expect.anything() }))
+    const system = m.completion.mock.calls[0][0].messages[0].content as string
+    const sources = ['docs/agents/shared/STARWAY-DNA-LEXICON.md', 'docs/agents/shared/CLIENT-DNA-METHODOLOGY.md', 'docs/agents/ai-mentor/methodology-absystem.md'].map(path => readFileSync(resolve(path), 'utf8'))
+    const positions = sources.map(source => system.indexOf(source))
+    expect(positions.every(position => position >= 0)).toBe(true)
+    expect(positions[0]).toBeLessThan(positions[1])
+    expect(positions[1]).toBeLessThan(positions[2])
+    expect(system).toContain('пріоритет')
     expect(JSON.stringify(m.log.mock.calls)).not.toContain('Private question')
     expect(m.log).toHaveBeenCalledWith('WEB_MAP_COACH_AI_USAGE', expect.objectContaining({ model: 'gpt-4.1-mini', total_tokens: 42 }))
     expect(m.completion.mock.calls[0][1]).toEqual({ maxRetries: 0 })
@@ -140,6 +150,30 @@ describe('coach WEB map ForceReply', () => {
     await draftAction(ctx)
     await answer('Edited by coach', 51)
     expect(m.send).toHaveBeenCalledWith('1234', 'Edited by coach', { entities: [] })
+  })
+  it('does not send an invalid long or emoji draft to the coach or customer', async () => {
+    await consentRequest()
+    for (const invalid of ['Перше. Друге. Третє. Четверте. П’яте?', 'Перше. Друге? Третє 🙂.', 'Перше. Друге. Третє.']) {
+      m.completion.mockResolvedValueOnce({ model: 'test', choices: [{ message: { content: invalid } }] })
+      await aiAction(ctx)
+      expect(m.reply.mock.calls.some(([, text]: [unknown, string]) => text === invalid)).toBe(false)
+    }
+    expect(m.send).not.toHaveBeenCalled()
+  })
+  it('does not prepare a reply when the methodology is unavailable', async () => {
+    await consentRequest()
+    vi.resetModules()
+    const foundation = await import('../../../../../src/modules/ai-operator/operator.foundation.js')
+    const loader = vi.spyOn(foundation, 'loadCoachMethodology').mockImplementationOnce(() => { throw new Error('missing document') })
+    const restarted = await import('../../../../../src/bot/handlers/coach/web-map-reply.js')
+    let restartedAi: any
+    restarted.registerWebMapReplyHandlers({ action: (pattern: RegExp, handler: unknown) => { if (pattern.source.startsWith('^wma')) restartedAi = handler }, use: () => undefined } as any)
+    try {
+      await restartedAi(ctx)
+      expect(m.completion).not.toHaveBeenCalled()
+      expect(m.send).not.toHaveBeenCalled()
+      expect(m.reply).toHaveBeenCalledWith(ctx, expect.stringContaining('Не вдалося підготувати чернетку'))
+    } finally { loader.mockRestore() }
   })
   it('resolves a draft callback after module reload', async () => {
     await consentRequest()

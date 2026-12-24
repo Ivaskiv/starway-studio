@@ -3,7 +3,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { Server } from 'node:http'
 const mock = vi.hoisted(() => ({ findUnique: vi.fn(), findMany: vi.fn(), send: vi.fn() }))
 vi.mock('../../../../src/db/client.js', () => ({ prisma: { user: { findUnique: mock.findUnique, findMany: mock.findMany } } }))
-vi.mock('../../../../src/lib/telegram.js', () => ({ bot: { telegram: { sendMessage: mock.send } }, sendUserTelegramMessage: vi.fn() }))
+vi.mock('../../../../src/lib/telegram.js', () => ({ coachBot: { telegram: { sendMessage: mock.send } }, sendUserTelegramMessage: vi.fn() }))
+vi.mock('../../../../src/bot/handlers/coach/web-map-reply.js', () => ({ createWebMapReplyRequest: vi.fn().mockResolvedValue('abcdefghijklmnopqrstuv'), setWebMapQuestionMessage: vi.fn().mockResolvedValue(undefined) }))
 vi.mock('../../../../src/modules/web-map/web-map.service.js', () => ({}))
 vi.mock('../../../../src/modules/web-map/utils/mappers.js', () => ({}))
 vi.mock('../../../../src/modules/access/guard.js', () => ({ requireClientAccess: (_req: unknown, _res: unknown, next: () => void) => next() }))

@@ -44,6 +44,7 @@ export const telegramContentRegistry = {
       'Не вдалося відкрити оплату пробного Zoom. Спробуй ще раз.',
   },
   buttons: {
+    openStarway: 'ВІДКРИТИ STARWAY',
     bookDemo: 'ЗАПИСАТИСЯ НА ДЕМО',
     contactNadya: 'НАПИСАТИ НАДІ',
     openFocus: 'ДІЗНАТИСЬ ПРО ФОКУС',

@@ -21,13 +21,22 @@ function getLocalDateKey(now: Date, timezone: string): string {
   return `${value('year')}-${value('month')}-${value('day')}`
 }
 
+function findRecentScheduledMinute(now: Date, timezone: string, targetMinutes: number): Date | null {
+  for (let elapsed = 0; elapsed <= 10; elapsed++) {
+    const candidate = new Date(now.getTime() - elapsed * 60_000)
+    if (isWithinScheduledMinute(candidate, timezone, targetMinutes, 0)) return candidate
+  }
+  return null
+}
+
 async function dispatchDailyCycleNotification(input: {
   event: NotificationEvent.DAILY_MORNING_DUE | NotificationEvent.DAILY_EVENING_DUE
   userId: string
   timezone: string
   now: Date
+  scheduledAt: Date
 }): Promise<boolean> {
-  const localDate = getLocalDateKey(input.now, input.timezone)
+  const localDate = getLocalDateKey(input.scheduledAt, input.timezone)
   const dailyDeliveryKey = `${input.event}:${localDate}`
   const lock = await withRuntimeAdvisoryLock({
     scope: 'daily_cycle_notification',
@@ -70,7 +79,8 @@ export async function dailyMorningCron(): Promise<void> {
   }))
 
   await Promise.all(preferences.map(async (preference) => {
-    if (!isWithinScheduledMinute(now, preference.timezone, preference.dailyMorningTime, 0)) return
+    const scheduledAt = findRecentScheduledMinute(now, preference.timezone, preference.dailyMorningTime)
+    if (!scheduledAt) return
     if (!(await hasActiveSchedulerProductEntitlement(preference.userId, ['stankey', 'absystem'])) && !(await getAccessControlState(preference.userId)).hasSubscription) return
     console.info('[scheduler] morning telegram matched', {
       userId: preference.userId,
@@ -83,6 +93,7 @@ export async function dailyMorningCron(): Promise<void> {
       userId: preference.userId,
       timezone: preference.timezone,
       now,
+      scheduledAt,
     })
     if (!dispatched) return
     console.info('[scheduler] morning telegram dispatched', {
@@ -107,7 +118,8 @@ export async function dailyEveningCron(): Promise<void> {
   }))
 
   await Promise.all(preferences.map(async (preference) => {
-    if (!isWithinScheduledMinute(now, preference.timezone, preference.dailyEveningTime, 0)) return
+    const scheduledAt = findRecentScheduledMinute(now, preference.timezone, preference.dailyEveningTime)
+    if (!scheduledAt) return
     if (!(await hasActiveSchedulerProductEntitlement(preference.userId, ['stankey', 'absystem'])) && !(await getAccessControlState(preference.userId)).hasSubscription) return
     console.info('[scheduler] evening telegram matched', {
       userId: preference.userId,
@@ -120,6 +132,7 @@ export async function dailyEveningCron(): Promise<void> {
       userId: preference.userId,
       timezone: preference.timezone,
       now,
+      scheduledAt,
     })
     if (!dispatched) return
     console.info('[scheduler] evening telegram dispatched', {

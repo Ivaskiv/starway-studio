@@ -6,6 +6,8 @@ import { describe, expect, it, vi } from 'vitest'
 import QuestionCard from '@/features/daily-cycle/components/session/QuestionCard'
 import SessionHeader from '@/features/daily-cycle/components/session/SessionHeader'
 import { DailyCycleToolbar } from '@/features/daily-cycle/components/DailyCycleToolbar'
+import SessionView from '@/features/daily-cycle/components/session/SessionView'
+import { MemoryRouter } from 'react-router-dom'
 
 const question = { id: 'identity', label: 'Питання', type: 'text' as const }
 
@@ -34,6 +36,22 @@ describe('daily cycle question presentation', () => {
     expect(blur).toHaveBeenCalledTimes(1)
     await act(async () => root.unmount())
     height.mockRestore()
+  })
+  it('renders one progress indicator, one question surface and a clear local action bar', () => {
+    const html = renderToStaticMarkup(<MemoryRouter><SessionView session="morning" dayNumber={1} current={2} total={5} progress={20} question={question} answer="Відповідь" isLast={false} isSubmitting={false} embedded onAnswerChange={vi.fn()} onNext={vi.fn()} onBack={vi.fn()} /></MemoryRouter>)
+    expect((html.match(/role="progressbar"/g) ?? [])).toHaveLength(1)
+    expect(html).not.toContain('Питання 2 з 5')
+    expect(html).toContain('КРОК 2 З 5')
+    expect(html.indexOf('</textarea>')).toBeGreaterThan(-1)
+    expect(html.indexOf('КРОК 2 З 5')).toBeGreaterThan(html.indexOf('</textarea>'))
+    expect(html.indexOf('role="progressbar"')).toBeGreaterThan(html.indexOf('</textarea>'))
+
+    expect((html.match(/glass-card/g) ?? [])).toHaveLength(1)
+    expect(html).toContain('ДАЛІ')
+    expect(html).toContain('min-h-11')
+    expect(html).toContain('НАЗАД')
+    const last = renderToStaticMarkup(<MemoryRouter><SessionView session="evening" dayNumber={1} current={5} total={5} progress={80} question={question} answer="Відповідь" isLast isSubmitting={false} embedded onAnswerChange={vi.fn()} onNext={vi.fn()} onBack={vi.fn()} /></MemoryRouter>)
+    expect(last).toContain('ЗБЕРЕГТИ')
   })
   it('keeps one session icon in the header and no decorative toolbar emojis', () => {
     const header = renderToStaticMarkup(<SessionHeader session="evening" dayNumber={1} current={1} total={5} progress={0} />)

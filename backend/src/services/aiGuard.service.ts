@@ -16,6 +16,7 @@ export interface AiGuardDescriptor {
   payloadHash?: string
   throttleMs?: number
   duplicateWindowMs?: number
+  rememberPayloadOnSuccess?: boolean
   disableCooldownMs?: number
   retries?: number
   baseDelayMs?: number
@@ -107,11 +108,26 @@ async function releaseAiLock(key: string): Promise<void> {
   await runtimeRedisDel(`ai:lock:${key}`)
 }
 
-async function setThrottleState(userId: string, source: string, payloadHash: string, timestamp: number, throttleMs: number, duplicateWindowMs: number, disableCooldownMs: number): Promise<void> {
+async function rememberAiPayload(
+  userId: string,
+  source: string,
+  payloadHash: string,
+  timestamp: number,
+  duplicateWindowMs: number,
+): Promise<void> {
+  await runtimeRedisSet(
+    `ai:lastpayload:${userId}:${source}`,
+    `${payloadHash}|${timestamp}`,
+    Math.max(1, Math.ceil(duplicateWindowMs / 1000)),
+  )
+}
+
+async function setThrottleState(userId: string, source: string, payloadHash: string, timestamp: number, throttleMs: number, duplicateWindowMs: number, disableCooldownMs: number, rememberPayload: boolean): Promise<void> {
   await Promise.all([
     runtimeRedisSet(`ai:lastcall:${userId}`, String(timestamp), Math.max(1, Math.ceil(disableCooldownMs / 1000))),
-    runtimeRedisSet(`ai:lastpayload:${userId}:${source}`, `${payloadHash}|${timestamp}`, Math.max(1, Math.ceil(duplicateWindowMs / 1000))),
-    runtimeRedisSet(`ai:disable:${userId}`, String(timestamp + disableCooldownMs), Math.max(1, Math.ceil(disableCooldownMs / 1000))),
+    ...(rememberPayload
+      ? [rememberAiPayload(userId, source, payloadHash, timestamp, duplicateWindowMs)]
+      : []),
   ])
 }
 
@@ -176,7 +192,16 @@ export async function runGuardedAiTask<T>(
     return fallback()
   }
 
-  await setThrottleState(descriptor.userId, descriptor.source, payloadHash, now, throttleMs, duplicateWindowMs, disableCooldownMs)
+  await setThrottleState(
+    descriptor.userId,
+    descriptor.source,
+    payloadHash,
+    now,
+    throttleMs,
+    duplicateWindowMs,
+    disableCooldownMs,
+    !descriptor.rememberPayloadOnSuccess,
+  )
 
   try {
     logGuardEvent('info', '[AI Guard] started', {
@@ -197,6 +222,16 @@ export async function runGuardedAiTask<T>(
       source: descriptor.source,
       label,
     })
+
+    if (descriptor.rememberPayloadOnSuccess) {
+      await rememberAiPayload(
+        descriptor.userId,
+        descriptor.source,
+        payloadHash,
+        Date.now(),
+        duplicateWindowMs,
+      )
+    }
 
     return result
   } catch (error) {

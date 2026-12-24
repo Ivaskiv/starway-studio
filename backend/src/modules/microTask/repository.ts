@@ -4,8 +4,8 @@ import { prisma } from '../../db/client.js'
 import { cacheDel } from '../../lib/cache/index.js'
 import { notificationService } from '../../services/notifications/NotificationService.js'
 import {
-  buildFallbackTasks,
   generateTasksWithAi,
+  clearUnusableTaskGeneration,
 } from './ai.js'
 import {
   STATIC_MORNING_QUESTION_KEYS,
@@ -14,6 +14,7 @@ import {
   getMicroTaskSchedule,
   isManualMicroTaskStatus,
   normalizeTaskStatus,
+  safeJsonParse,
   startOfLocalDay,
   toJson,
   type CreateMicroTaskInput,
@@ -58,8 +59,8 @@ export function mapMicroTask(task: {
     xpReward: task.xpReward,
     daysToComplete: task.daysToComplete,
     status: normalizeTaskStatus(task),
-    taskKind: task.status === 'manual' ? 'manual' as const : 'auto' as const,
-    source: 'aiMentor' as const,
+    taskKind: task.sphere === 'manual' || task.status === 'manual' ? 'manual' as const : 'auto' as const,
+    source: task.sphere === 'manual' || task.status === 'manual' ? 'manual' as const : 'aiMentor' as const,
     reason: task.sphere ?? 'growth',
     dueAt: task.dueAt?.toISOString() ?? undefined,
     expiresAt: task.dueAt?.toISOString() ?? undefined,
@@ -188,10 +189,9 @@ export async function generateMicroTasksFromEntry(
       select: { id: true, firstName: true, expertId: true },
     }),
     prisma.microTask.findMany({
-      where: { userId, status: { in: ['active', 'manual'] } },
+      where: { userId, status: { in: ['active', 'manual'] }, isCompleted: false, completedAt: null, OR: [{ dueAt: null }, { dueAt: { gte: new Date() } }] },
       orderBy: { dueAt: 'asc' },
-      take: 10,
-      select: { title: true, dueAt: true, status: true, daysToComplete: true, createdAt: true, completedAt: true, aiContext: true },
+      select: { title: true, dueAt: true, status: true, sphere: true, daysToComplete: true, createdAt: true, completedAt: true, aiContext: true },
     }),
     prisma.gamificationProfile.findUnique({
       where: { userId },
@@ -264,6 +264,7 @@ export async function generateMicroTasksFromEntry(
     task.status === 'active' && !task.isCompleted && !task.completedAt && !task.response
     && (!Array.isArray(task.stepsCompleted) || !task.stepsCompleted.some(Boolean))
     && !(extractProgressPercent(task.aiContext) && extractProgressPercent(task.aiContext)! > 0)
+    && safeJsonParse<{ userSetDueAt?: boolean }>(task.aiContext ?? '')?.userSetDueAt !== true
     && Boolean(task.originalDueAt && task.dueAt && task.originalDueAt.getTime() === task.dueAt.getTime())
   const autoTasksForEntry = existingTasksForEntry.filter(canReplace)
   const manualTasksForEntry = existingTasksForEntry.filter(task => isManualMicroTaskStatus(task.status))
@@ -286,11 +287,11 @@ export async function generateMicroTasksFromEntry(
   }
 
   if (replaceExisting && autoTasksForEntry.length === 0) {
-    return listMicroTasksForUser(userId, 'all', { readOnly: true })
+    return []
   }
 
-  const activeAutoTasks = activeTasks.filter(task => task.status !== 'manual')
-  const activeManualTasks = activeTasks.filter(task => task.status === 'manual')
+  const activeAutoTasks = activeTasks.filter(task => task.status !== 'manual' && task.sphere !== 'manual')
+  const activeManualTasks = activeTasks.filter(task => task.status === 'manual' || task.sphere === 'manual')
 
   if (activeAutoTasks.length >= 2 && !replaceExisting) {
     console.log('[microTask] generate:no-slots', {
@@ -299,7 +300,8 @@ export async function generateMicroTasksFromEntry(
       activeTasks: activeAutoTasks.length,
       manualTasks: activeManualTasks.length,
     })
-    return []
+    options.onExisting?.()
+    return listMicroTasksForUser(userId, 'all', { readOnly: true })
   }
 
   const slotsAvailable = replaceExisting && existingTasksForEntry.length > 0
@@ -341,7 +343,27 @@ export async function generateMicroTasksFromEntry(
     staticMorningAnswers.worthy,
   ].find(value => typeof value === 'string' && value.trim().length > 0)?.trim() ?? ''
 
-  const userPain = weakSpheres[0] ?? userState ?? userGoal
+
+  const year = entry.date.getUTCFullYear()
+  const month = entry.date.getUTCMonth() + 1
+  const webMap = await prisma.annualStrategyMap.findUnique({
+    where: { userId },
+    select: {
+      status: true,
+      goals: {
+        where: { archivedAt: null, status: 'active' },
+        select: { title: true },
+        orderBy: { order: 'asc' },
+      },
+      monthlyReviews: {
+        where: { year, month, status: 'active' },
+        select: { focus: true, actions: true },
+        take: 1,
+      },
+    },
+  })
+  const confirmedMap = webMap?.status === 'active' ? webMap : null
+  const monthPlan = confirmedMap?.monthlyReviews[0] ?? null
 
   const promptInput = {
     userName: user.firstName ?? 'Користувач',
@@ -350,7 +372,10 @@ export async function generateMicroTasksFromEntry(
     streak: streak?.current ?? 0,
     userGoal,
     userState,
-    userPain,
+    userPain: '',
+    webMapGoals: confirmedMap?.goals.map(goal => goal.title) ?? [],
+    monthFocus: monthPlan?.focus ?? null,
+    monthActions: monthPlan?.actions ?? [],
     weakSpheres,
     existingTasks: existingTasks.map(task => ({
       title: task.title,
@@ -380,27 +405,35 @@ export async function generateMicroTasksFromEntry(
       )),
   }
 
-  let generated = buildFallbackTasks(staticMorningAnswers, promptSlotsAvailable, promptInput.carryOverTasks)
+  let generated: Awaited<ReturnType<typeof generateTasksWithAi>>['tasks'] = []
+  const normalizeTitle = (title: string) => title.trim().toLocaleLowerCase('uk').replace(/^продовжити\s*:\s*/u, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  const activeTitles = new Set(activeTasks.map(task => normalizeTitle(task.title)))
   let aiRawContext = JSON.stringify(promptInput)
 
   try {
     const aiResult = await generateTasksWithAi(promptInput)
     aiRawContext = aiResult.raw || aiRawContext
     if (aiResult.tasks?.length) {
-      generated = aiResult.tasks.slice(0, promptSlotsAvailable).filter(task =>
-        task.title && (task.insight || task.why) && Array.isArray(task.steps),
-      ).map(task => ({
+      generated = aiResult.tasks.filter(task => {
+        const duration = task.durationDays ?? task.daysToComplete
+        if (typeof task.title !== 'string' || !task.title.trim() || !(task.insight || task.why) || !Array.isArray(task.steps)
+          || !Number.isInteger(duration) || duration < 1 || duration > 7) return false
+        const title = normalizeTitle(task.title)
+        if (!title || activeTitles.has(title)) return false
+        activeTitles.add(title)
+        return true
+      }).slice(0, promptSlotsAvailable).map(task => ({
         ...task,
         steps: Array.isArray(task.steps) ? task.steps.slice(0, 2) : [],
-        daysToComplete: 1,
-        deadline: 'До 23:59',
+        daysToComplete: task.durationDays ?? task.daysToComplete,
       }))
     }
   } catch (error) {
-    console.error('[microTask] AI generation failed, using fallback', error)
+    console.error('[microTask] generation failed', error)
   }
 
   if (!generated.length) {
+    await clearUnusableTaskGeneration(promptInput)
     console.log('[microTask] generate:no-tasks-produced', { userId, entryId })
     return []
   }
@@ -469,7 +502,7 @@ export async function generateMicroTasksFromEntry(
       })
     await cacheDel(`microtasks:entry:${entryId}`)
 
-    if (!createdRows.length) return listMicroTasksForUser(userId, 'all', { readOnly: true })
+    if (!createdRows.length) return []
 
     return createdRows.map(task => mapMicroTask({
       ...task,

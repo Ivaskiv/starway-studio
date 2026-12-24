@@ -68,7 +68,7 @@ async function importService(options?: {
     })
   }
 
-  return import('../operator.service.ts')
+  return import('../../../../src/modules/ai-operator/operator.service.ts')
 }
 
 describe('ai operator document loading', () => {

@@ -98,6 +98,7 @@ vi.mock('../../../../src/services/notifications/domain/notificationPolicy.js', (
   isCriticalNotificationTemplate: vi.fn(() => true),
   resolveNotificationTemplateKey: vi.fn((_event: unknown, payload: Record<string, unknown>) => String(payload.flow_timer_id ?? 'ai-reminder')),
   resolveNotificationType: vi.fn(() => 'AI_REMINDER'),
+  resolveCrossChannelNotificationKey: vi.fn((event: string) => event),
 }))
 
 vi.mock('../../../../src/services/notifications/repositories/NotificationPreferenceRepository.js', () => ({

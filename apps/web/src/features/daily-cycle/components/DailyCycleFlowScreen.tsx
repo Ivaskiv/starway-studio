@@ -10,7 +10,7 @@ import { useGetTelegramLinkUrlQuery, useGetTelegramStatusQuery } from '@/feature
 import { useSystemState } from '@/features/auth/hooks/useSystemState'
 import { useGenerateDeepLinkMutation } from '@/features/auth/services/deeplinks.api'
 import { useSendSessionHandoffMutation } from '@/features/notifications/services/notifications.api'
-import { useGetDailyHistoryQuery, useGetDailyEntryByDateQuery, useGetTodayEntryQuery, useSaveMorningAnswerMutation, useSaveSessionAnswerMutation, useSubmitDailyCycleMutation } from '@/features/daily-cycle/services/daily.api'
+import { useRetryDayAnalysisMutation, useGetDailyHistoryQuery, useGetDailyEntryByDateQuery, useGetTodayEntryQuery, useSaveMorningAnswerMutation, useSaveSessionAnswerMutation, useSubmitDailyCycleMutation } from '@/features/daily-cycle/services/daily.api'
 import { useDailyCycle } from '@/features/daily-cycle/hooks/useDailyCycle'
 import { useMicroTasks } from '@/features/microTask/hooks/useMicroTasks'
 import { useUserProgress } from '@/features/user/hooks/useUserProgress'
@@ -22,6 +22,7 @@ import { getMeta } from '@/features/wheel/utils/wheel.utils'
 import type { RootState } from '@/app/store'
 import CyclePaused from '@/features/daily-cycle/components/CyclePaused'
 import SessionView from '@/features/daily-cycle/components/session/SessionView'
+import SessionSuccess from '@/features/daily-cycle/components/session/SessionSuccess'
 import RecoveryMorningMicrotaskPrompt from '@/features/daily-cycle/components/session/RecoveryMorningMicrotaskPrompt'
 import { buildWebMapDailyQuestion, EVENING_QUESTIONS, STATIC_MORNING_QUESTION_COUNT, STATIC_MORNING_QUESTIONS_LIST } from '@/features/daily-cycle/helpers/dailyCycleFlow.constants'
 import type { DailyCycleFlowProps, DailyQuestion } from '@/features/daily-cycle/helpers/dailyCycleFlow.types'
@@ -54,10 +55,11 @@ function buildPatternInsight({
 
 export function DailyCycleFlow({
   embedded = false,
+  hideToolbarClose = false,
+  toolbarTarget,
   initialSession,
   initialDateKey,
   onClose,
-  onComplete,
   onOpenMicroTasks,
   onOpenProgress,
 }: DailyCycleFlowProps) {
@@ -156,6 +158,7 @@ export function DailyCycleFlow({
   const { data: webMapDailyQuestion } = useGetDailyQuestionQuery(undefined, {
     skip: !userId || session !== 'morning',
   })
+  const [retryDayAnalysis, { isLoading: isRetryingAnalysis, isError: analysisRetryError }] = useRetryDayAnalysisMutation()
   const [submitDailyCycle] = useSubmitDailyCycleMutation()
   const [saveMorningAnswer] = useSaveMorningAnswerMutation()
   const [saveSessionAnswer] = useSaveSessionAnswerMutation()
@@ -165,6 +168,7 @@ export function DailyCycleFlow({
   const {
     tasks: microTasks,
     isError: microTasksError,
+    isLoading: microTasksLoading,
     createManualTask,
     refresh: refetchMicroTasks,
   } = useMicroTasks()
@@ -229,15 +233,21 @@ export function DailyCycleFlow({
   const sessionAlreadyCompleted = session === 'evening'
     ? confirmedEveningKeyRef.current === eveningKey
     : Boolean(sessionCompletedAt)
-  const todayGeneratedTasks = useMemo(() => (
-    microTasks.filter(task => (
+  const { todayGeneratedTasks, taskCapacityReached } = useMemo(() => {
+    const linked = microTasks.filter(task => task.taskKind !== 'manual' && task.source !== 'manual' && task.status !== 'manual' && (
       submittedEntryId
         ? task.generatedFromEntryId === submittedEntryId
         : sessionEntry?.id
           ? task.generatedFromEntryId === sessionEntry.id
           : false
     ))
-  ), [microTasks, sessionEntry?.id, submittedEntryId])
+    if (recoveryMode) return { todayGeneratedTasks: linked, taskCapacityReached: false }
+    const active = microTasks.filter(task => task.taskKind !== 'manual' && task.source !== 'manual' && task.status === 'PENDING' && (!task.dueAt || new Date(task.dueAt).getTime() >= Date.now()))
+    const taskCapacityReached = !linked.length && active.length >= 2
+    if (!linked.length && !taskCapacityReached) return { todayGeneratedTasks: linked, taskCapacityReached }
+    const ids = new Set(linked.map(task => task.id))
+    return { todayGeneratedTasks: [...linked, ...active.filter(task => !ids.has(task.id))], taskCapacityReached }
+  }, [microTasks, recoveryMode, sessionEntry?.id, submittedEntryId])
   const morningAnswersCount = session === 'morning' ? Object.keys(sessionAnswersFromContent ?? {}).length : 0
   const morningHasGeneratedTasks = session === 'morning' && todayGeneratedTasks.length > 0
   const shouldRedirectCompletedRecoveryMorning = Boolean(
@@ -310,8 +320,8 @@ export function DailyCycleFlow({
     sessionSyncKeyRef,
   })
   const shellClassName = embedded
-    ? 'space-y-4'
-    : 'mx-auto max-w-xl space-y-4 p-4'
+    ? 'min-w-0 space-y-3 px-4 pt-3 pb-[calc(6rem+env(safe-area-inset-bottom))]'
+    : 'mx-auto max-w-xl space-y-3 p-4'
   const weakestSphereName = useMemo(() => {
     const scores = latestWheel?.scores ?? []
     if (!scores.length) return 'система'
@@ -328,7 +338,6 @@ export function DailyCycleFlow({
   )
   const {
     handleAnswerBlur,
-    handleFinishDay,
     handleFinalizeEvening,
     handleNext,
     handleOpenTelegram,
@@ -359,7 +368,6 @@ export function DailyCycleFlow({
     refetchRequestedEntry,
     refetchDailyHistory,
     refetchMicroTasks,
-    onComplete,
     onEveningConfirmed: () => { confirmedEveningKeyRef.current = eveningKey },
     onOpenMicroTasks,
     navigate,
@@ -502,6 +510,43 @@ export function DailyCycleFlow({
     await moveRecoveryMorningToEvening()
   }
 
+  const changeSession = (nextSession: 'morning' | 'evening') => {
+    setSession(nextSession)
+    setSubmittedEntryId(null)
+    setStep(0)
+    setAnswers({})
+    setSubmitted(false)
+    setQuestionSnapshot(nextSession === 'morning' ? morningQuestionSeed : EVENING_QUESTIONS)
+  }
+  const openTasks = () => {
+    if (embedded && onOpenMicroTasks) {
+      onOpenMicroTasks(dateKey)
+      return
+    }
+    navigate(`${ROUTES.TASKS}?date=${dateKey}`, {
+      state: location.pathname === `${ROUTES.MINIAPP}/daily-cycle`
+        ? { dailyCycleTaskOrigin: { dateKey, state: location.state, canReturnToEvening: sessionFromUrl === 'evening' && (dateFromUrl ?? todayDateKey) === dateKey } }
+        : undefined,
+    })
+  }
+  const toolbar = (
+      <DailyCycleToolbar
+        hideClose={hideToolbarClose}
+        portalTarget={toolbarTarget}
+        embedded={embedded}
+        session={session}
+        onSessionChange={changeSession}
+        onOpenMicroTasks={openTasks}
+        onBackToDashboard={() => navigate('/dashboard')}
+        onOpenTelegram={() => { void handleOpenTelegram() }}
+        onClose={onClose}
+        isGeneratingTelegramResume={isGeneratingTelegramResume}
+        isSendingSessionHandoff={isSendingSessionHandoff}
+        telegramBotActive={Boolean(telegramStatus?.botActive)}
+        isTelegramLinkLoading={isTelegramLinkLoading}
+      />
+  )
+
   if (submitted) {
     if (session === 'morning' && recoveryMode) {
       return (
@@ -518,61 +563,51 @@ export function DailyCycleFlow({
       )
     }
 
+    if (session === 'evening' && !eveningAnalysisPending && sessionAlreadyCompleted) {
+      const dayTasks = microTasks.filter(task => task.userId === userId && (
+        task.activityDate ? task.activityDate.slice(0, 10) === dateKey
+          : task.generatedFromEntryId ? task.generatedFromEntryId === sessionEntry?.id
+            : task.createdAt ? toDateKey(task.createdAt) === dateKey : false
+      ))
+      const done = dayTasks.filter(task => task.status === 'COMPLETED' || (task.status === 'manual' && task.meta?.uiStatus === 'done')).length
+      const tasksLabel = microTasksLoading ? 'Завантаження…' : microTasksError ? 'Недоступно' : `${done} з ${dayTasks.length} виконано`
+      const returnToTelegram = embedded
+        ? () => { (window as typeof window & { Telegram?: { WebApp?: { close?: () => void } } }).Telegram?.WebApp?.close?.() }
+        : () => { void handleOpenTelegram() }
+      return <div className={shellClassName}><SessionSuccess session="evening" embedded={embedded} analysis={analysis}
+        onFinishDay={() => navigate(location.pathname.startsWith(`${ROUTES.MINIAPP}/`) ? `${ROUTES.MINIAPP}/tracker` : ROUTES.GOALS)}
+        completionSummary={{ date: `${displayDate} · ${format(parseDateKey(dateKey) ?? new Date(), 'EEEE', { locale: uk }).replace(/^./u, letter => letter.toLocaleUpperCase('uk'))}`, morningSaved: Boolean(getSessionCompletedAt(sessionEntry?.content, 'morning')), eveningSaved: true,
+          onRetryAnalysis: sessionEntry?.id && !analysis ? () => { void retryDayAnalysis(sessionEntry.id).unwrap().then(async () => { if (recoveryMode) await refetchRequestedEntry(); else await refetchTodayEntry() }).catch(() => undefined) } : undefined, isRetryingAnalysis, analysisRetryError,
+          tasksLabel, tasksPending: microTasksLoading || dayTasks.some(task => (!task.status || task.status === 'PENDING' || task.status === 'manual') && task.meta?.uiStatus !== 'done' && task.meta?.uiStatus !== 'skipped'), win: sessionAnswersFromContent?.win, onReturnToTelegram: returnToTelegram }} /></div>
+    }
+
     return (
+      <div className={shellClassName}>
+      {session === 'morning' ? toolbar : null}
       <DailyCycleCompletionState
         session={session}
-        embedded={embedded}
+        embedded={session === 'morning' || embedded}
         tasks={todayGeneratedTasks}
+        taskCapacityReached={taskCapacityReached}
         entryId={submittedEntryId ?? sessionEntry?.id}
         tasksError={microTasksError}
+        tasksLoading={microTasksLoading}
         refetchTasks={() => refetchMicroTasks().unwrap()}
         analysis={analysis}
-        onFinishDay={handleFinishDay}
+        onFinishDay={() => navigate(location.pathname.startsWith(`${ROUTES.MINIAPP}/`) ? `${ROUTES.MINIAPP}/tracker` : ROUTES.GOALS)}
         onFinalizeEvening={handleFinalizeEvening}
         eveningAnalysisPending={eveningAnalysisPending}
+        onGoToTasks={openTasks}
+        onGoToEvening={() => changeSession('evening')}
+        onReturnToJournal={() => onClose ? onClose() : navigate(ROUTES.JOURNAL)}
       />
+      </div>
     )
   }
 
   return (
     <div className={shellClassName}>
-      <DailyCycleToolbar
-        embedded={embedded}
-        session={session}
-        onSessionChange={(nextSession) => {
-          setSession(nextSession)
-          setSubmittedEntryId(null)
-          setStep(0)
-          setAnswers({})
-          setSubmitted(false)
-          setQuestionSnapshot(nextSession === 'morning' ? morningQuestionSeed : EVENING_QUESTIONS)
-        }}
-        onOpenMicroTasks={() => {
-          if (embedded && onOpenMicroTasks) {
-            onOpenMicroTasks(dateKey)
-            return
-          }
-          navigate(`${ROUTES.TASKS}?date=${dateKey}`, {
-            state: location.pathname === `${ROUTES.MINIAPP}/daily-cycle`
-              ? {
-                  dailyCycleTaskOrigin: {
-                    dateKey,
-                    state: location.state,
-                    canReturnToEvening: sessionFromUrl === 'evening'
-                      && (dateFromUrl ?? todayDateKey) === dateKey,
-                  },
-                }
-              : undefined,
-          })
-        }}
-        onBackToDashboard={() => navigate('/dashboard')}
-        onOpenTelegram={() => { void handleOpenTelegram() }}
-        onClose={onClose}
-        isGeneratingTelegramResume={isGeneratingTelegramResume}
-        isSendingSessionHandoff={isSendingSessionHandoff}
-        telegramBotActive={Boolean(telegramStatus?.botActive)}
-        isTelegramLinkLoading={isTelegramLinkLoading}
-      />
+      {toolbar}
 
       <SessionView
         session={session}
@@ -594,7 +629,11 @@ export function DailyCycleFlow({
           setAnswers(a => ({ ...a, [currentQ.id]: value }))
         }}
         onAnswerBlur={() => { if (sessionQueryReady && lastSyncedSessionRef.current === `${session}:${dateKey}`) handleAnswerBlur() }}
-        onBack={() => setStep(s => Math.max(0, s - 1))}
+        onBack={() => {
+          if (step > 0) setStep(s => s - 1)
+          else if (onClose) onClose()
+          else navigate(ROUTES.JOURNAL)
+        }}
         onNext={() => {
           if (sessionQueryReady && lastSyncedSessionRef.current === `${session}:${dateKey}`) void handleNext()
         }}

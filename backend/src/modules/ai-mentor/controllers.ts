@@ -14,6 +14,7 @@ import {
   deleteMicroTask,
   listMicroTasksForUser,
   skipMicroTask as skipRichMicroTask,
+  updateMicroTaskDetails,
   updateMicroTaskProgress,
   updateMicroTaskStep,
 } from '../microTask/service.js';
@@ -220,6 +221,7 @@ export const createManualMicroTask = safeHandler(async (req, res) => {
   }
 
   const dueDate = req.body.dueDate ? new Date(req.body.dueDate) : new Date()
+  if (!req.body.dueDate) dueDate.setHours(23, 59, 59, 999)
   if (Number.isNaN(dueDate.getTime())) {
     res.status(400).json({ error: 'invalid_due_date' })
     return
@@ -355,6 +357,31 @@ export const skipMicroTask = safeHandler(async (req, res) => {
   const { id } = req.params
   await skipRichMicroTask(id, userId)
 
+  res.json({ ok: true })
+})
+
+export const updateMicroTaskDetailsController = safeHandler(async (req, res) => {
+  const userId = requireUser(req, res)
+  if (!userId) return
+  const title = typeof req.body.title === 'string' ? req.body.title.trim() : ''
+  const description = typeof req.body.description === 'string' ? req.body.description.trim() : ''
+  if (!title) { res.status(400).json({ error: 'title_required' }); return }
+  let dueAt: Date | undefined
+  if (req.body.dueAt !== undefined) {
+    const value = req.body.dueAt
+    const match = typeof value === 'string' && /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.exec(value)
+    const calendarDay = match ? new Date(`${match[1]}T00:00:00.000Z`) : null
+    const parsed = match ? new Date(value) : null
+    if (!match || !calendarDay || !Number.isFinite(calendarDay.getTime()) || calendarDay.toISOString().slice(0, 10) !== match[1]
+      || Number(match[2]) > 23 || Number(match[3]) > 59 || Number(match[4] ?? 0) > 59
+      || !parsed || !Number.isFinite(parsed.getTime()) || parsed.getTime() <= Date.now()) {
+      res.status(400).json({ error: 'invalid_due_date' }); return
+    }
+    dueAt = parsed
+  }
+  if (!(await updateMicroTaskDetails(req.params.id, userId, title, description || null, dueAt))) {
+    res.status(404).json({ error: 'task_not_found' }); return
+  }
   res.json({ ok: true })
 })
 

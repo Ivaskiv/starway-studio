@@ -17,6 +17,7 @@ import { getUserAccessState } from '../../subscriptions/payments/focus-access.js
 import { isExplicitWaitlistUser, resolveLinkedUserIdFromContext, resolveUserState as resolveCoreUserState, type UserState as CoreUserState } from '../core/state.service.js'
 import { sendWaitlist } from '../flows/onboarding.flow.js'
 import { getTelegramAppUrl, openAppKeyboard, withDevTestPaymentButton } from '../keyboards.js'
+import { telegramContentRegistry } from '../content/contentRegistry.js'
 import { renderTelegramDecision } from '../renderers/decisionTelegram.js'
 import { resolveTelegramAccessOrchestration, resolveTelegramRoomLaunch } from '../services/product/room.js'
 import { resolveTelegramProductSummary } from '../services/product/summary.js'
@@ -239,33 +240,18 @@ async function resolveLifecycleMenuRows(
     return toSeparateMenuRows(baseRows)
   }
 
-  const hasFocusAccess = entitledProducts.some((product) => product.key === 'FOCUS')
-  const lifecycleRows = hasFocusAccess
-    ? baseRows.map((row) => row.filter((button) => (
-      !('callback_data' in button && button.callback_data === 'open_focus_payment')
-    )))
-    : baseRows
+  const appUrl = getTelegramAppUrl('/miniapp/focus')
+  const resultButton = baseRows.flat().find((button) => (
+    'callback_data' in button && button.callback_data === 'ab_test:show_result'
+  ))
+  const rows: TelegramInlineButton[][] = []
 
-  // Product summary is the canonical entitlement owner. It only exposes an
-  // action when its URL/callback is already available for the entitled room.
-  const productRows = entitledProducts.flatMap((product) => product.buttons.map((row) => ({ product: product.key, row })))
-  const labels = new Map<string, Set<string>>()
-  for (const button of [...lifecycleRows.flat(), ...productRows.flatMap(({ row }) => row)]) {
-    const label = normalizeMenuLabel(button.text)
-    const actions = labels.get(label) ?? new Set<string>()
-    actions.add(actionIdentity(button))
-    labels.set(label, actions)
+  if (appUrl) {
+    rows.push([{ text: telegramContentRegistry.buttons.openStarway, web_app: { url: appUrl } }])
   }
-  const productNames = { STANKEY: 'ПРАКТИКУМ', ABsystem: 'РОБОЧИЙ ПРОСТІР', FOCUS: 'ФОКУС' } as const
-  return toSeparateMenuRows([
-    ...lifecycleRows,
-    ...productRows.map(({ product, row }) => row.map((button) => {
-      const label = normalizeMenuLabel(button.text)
-      return (labels.get(label)?.size ?? 0) > 1
-        ? { ...button, text: `${label} — ${productNames[product]}` }
-        : button
-    })),
-  ])
+  if (resultButton) rows.push([resultButton])
+
+  return toSeparateMenuRows(rows)
 }
 
 async function resolveStateMenuPresentation(
