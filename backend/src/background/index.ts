@@ -1,9 +1,7 @@
 import { prisma } from '../db/client.js'
 import { seedDefaultAvailability } from '../modules/zoom/index.js'
 import { readCoachBotToken } from '../modules/telegram-mentor/runtime/botConfig.js'
-import { stopScheduler, startScheduler } from '../services/scheduler/index.js'
-import { startDnaQueueTelemetry } from '../core/dna/telemetry/dna.queue-telemetry.js'
-import { startDnaQueueWorkers, stopDnaQueueWorkers } from '../core/dna/queues/dna.workers.js'
+import { startBackgroundServices, stopBackgroundServices } from '../runtime/backgroundServices.js'
 import {
   connectDatabaseWithRetry,
   describeDatabaseTarget,
@@ -50,13 +48,7 @@ async function bootstrap() {
     process.exit(1)
   }
 
-  startScheduler()
-  startDnaQueueTelemetry()
-  await startDnaQueueWorkers().catch((error) => {
-    console.warn('⚠️ [DNA][queue] workers startup skipped', {
-      error: error instanceof Error ? error.message : String(error),
-    })
-  })
+  await startBackgroundServices()
 
   if (process.env.NODE_ENV !== 'production' && process.env.CANONICAL_DB !== 'true') {
     prisma.expert.findFirst().then((expert) => {
@@ -82,13 +74,7 @@ async function shutdown(signal: string) {
   }, 5000).unref()
 
   try {
-    await runShutdownStep('stop scheduler', async () => {
-      stopScheduler()
-    })
-
-    await runShutdownStep('stop dna workers', async () => {
-      await stopDnaQueueWorkers().catch(() => undefined)
-    })
+    await runShutdownStep('stop background services', stopBackgroundServices)
 
     await runShutdownStep('disconnect prisma', async () => {
       await safePrismaDisconnect(`background:${signal}`)
