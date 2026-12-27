@@ -11,7 +11,7 @@ const mockHasActiveSchedulerProductEntitlement = vi.fn()
 const mockHasMentorNotificationAccess = vi.fn()
 const mockNotificationFindFirst = vi.fn()
 const mockWithRuntimeAdvisoryLock = vi.fn()
-const mockIsWithinScheduledMinute = vi.fn()
+const mockGetMinutesInTimezone = vi.fn()
 
 vi.mock('../../../../../src/db/client.ts', () => ({
   prisma: {
@@ -56,12 +56,11 @@ vi.mock('../../../../../src/modules/access/control.service.ts', () => ({ getAcce
 
 vi.mock('../../../../../src/services/scheduler/common.ts', () => ({
   ensureNotificationPreferenceTableAvailability: vi.fn(async () => true),
-  getMinutesInTimezone: vi.fn(() => 19 * 60),
+  getMinutesInTimezone: (...args: unknown[]) => mockGetMinutesInTimezone(...args),
   getStartOfUtcDay: vi.fn(() => new Date('2026-07-27T00:00:00.000Z')),
   getWeekdayInTimezone: vi.fn(() => 'Sun'),
   hasMentorNotificationAccess: (...args: unknown[]) => mockHasMentorNotificationAccess(...args),
   hasActiveSchedulerProductEntitlement: (...args: unknown[]) => mockHasActiveSchedulerProductEntitlement(...args),
-  isWithinScheduledMinute: (...args: unknown[]) => mockIsWithinScheduledMinute(...args),
 }))
 
 vi.mock('../../../../../src/core/runtime/idempotency.ts', () => ({
@@ -96,6 +95,11 @@ import {
   weeklySummaryCron,
 } from '../../../../../src/services/scheduler/daily/index.ts'
 
+function localMinutes(date: Date, timezone: string): number {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(date)
+  return Number(parts.find(p => p.type === 'hour')?.value) * 60 + Number(parts.find(p => p.type === 'minute')?.value)
+}
+
 describe('daily.jobs product-scoped notifications', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -109,7 +113,7 @@ describe('daily.jobs product-scoped notifications', () => {
       acquired: true,
       value: await task(),
     }))
-    mockIsWithinScheduledMinute.mockReturnValue(true)
+    mockGetMinutesInTimezone.mockImplementation(localMinutes)
     mockHasMentorNotificationAccess.mockResolvedValue(true)
     mockHasActiveSchedulerProductEntitlement.mockResolvedValue(true)
     mockRunWeeklyAnalysis.mockResolvedValue({
@@ -163,11 +167,6 @@ describe('daily.jobs product-scoped notifications', () => {
     mockNotificationPreferenceFindMany.mockResolvedValue([
       { userId: 'absystem-user', dailyMorningTime: 9 * 60, timezone: 'Europe/Kyiv' },
     ])
-    mockIsWithinScheduledMinute.mockImplementation((now, timezone, scheduledMinute, tolerance) => {
-      expect(tolerance).toBe(0)
-      const hour = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', hour12: false }).format(now)
-      return Number(hour) * 60 === scheduledMinute
-    })
 
     await dailyMorningCron()
 
@@ -179,11 +178,11 @@ describe('daily.jobs product-scoped notifications', () => {
     )
   })
 
-  it('does not dispatch at an adjacent minute', async () => {
+  it('does not dispatch one minute before the configured time', async () => {
+    vi.setSystemTime(new Date('2026-03-29T05:59:00.000Z'))
     mockNotificationPreferenceFindMany.mockResolvedValue([
       { userId: 'absystem-user', dailyMorningTime: 9 * 60, timezone: 'Europe/Kyiv' },
     ])
-    mockIsWithinScheduledMinute.mockReturnValue(false)
 
     await dailyMorningCron()
 
@@ -197,10 +196,6 @@ describe('daily.jobs product-scoped notifications', () => {
       return where.dailyMorningEnabled
         ? [{ userId: 'u', timezone: 'Europe/Kyiv', dailyMorningTime: 540 }]
         : [{ userId: 'u', timezone: 'Europe/Kyiv', dailyEveningTime: 1260 }]
-    })
-    mockIsWithinScheduledMinute.mockImplementation((now, timezone, minutes) => {
-      const parts = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(now)
-      return Number(parts.find(p => p.type === 'hour')?.value) * 60 + Number(parts.find(p => p.type === 'minute')?.value) === minutes
     })
     mockScheduleDailyCycleOnce.mockImplementation(async (event, userId, _when, date) => { queued.add(`${userId}:${date}:${event}`) })
     vi.setSystemTime(new Date('2026-12-09T07:00:00Z'))
@@ -224,10 +219,6 @@ describe('daily.jobs product-scoped notifications', () => {
   ])('recovers a missed %s reminder in %s without duplicate jobs', async (kind, instant, timezone, time, localDate) => {
     vi.setSystemTime(new Date(instant))
     mockNotificationPreferenceFindMany.mockResolvedValue([{ userId: 'u', timezone, dailyMorningTime: time, dailyEveningTime: time }])
-    mockIsWithinScheduledMinute.mockImplementation((tick, zone, minute) => {
-      const parts = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(tick)
-      return Number(parts.find(p => p.type === 'hour')?.value) * 60 + Number(parts.find(p => p.type === 'minute')?.value) === minute
-    })
     const jobs = new Set<string>()
     mockScheduleDailyCycleOnce.mockImplementation(async (event, userId, _at, day) => { jobs.add(`${userId}:${day}:${event}`) })
     const run = kind === 'morning' ? dailyMorningCron : dailyEveningCron
@@ -235,14 +226,10 @@ describe('daily.jobs product-scoped notifications', () => {
     expect(jobs).toEqual(new Set([`u:${localDate}:${kind === 'morning' ? 'DAILY_MORNING_DUE' : 'DAILY_EVENING_DUE'}`]))
   })
 
-  it('does not send before the configured minute or beyond the recovery window', async () => {
+  it('does not send before the configured minute or beyond the catch-up window', async () => {
     mockNotificationPreferenceFindMany.mockResolvedValue([{ userId: 'u', timezone: 'Europe/Kyiv', dailyMorningTime: 540 }])
-    mockIsWithinScheduledMinute.mockImplementation((tick, zone, minute) => {
-      const parts = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(tick)
-      return Number(parts.find(p => p.type === 'hour')?.value) * 60 + Number(parts.find(p => p.type === 'minute')?.value) === minute
-    })
     vi.setSystemTime(new Date('2026-12-09T06:59:00Z')); await dailyMorningCron()
-    vi.setSystemTime(new Date('2026-12-09T07:11:00Z')); await dailyMorningCron()
+    vi.setSystemTime(new Date('2026-12-09T13:01:00Z')); await dailyMorningCron()
     expect(mockScheduleDailyCycleOnce).not.toHaveBeenCalled()
   })
 
@@ -251,12 +238,6 @@ describe('daily.jobs product-scoped notifications', () => {
     mockNotificationPreferenceFindMany.mockResolvedValue([
       { userId: 'absystem-user', dailyEveningTime: 21 * 60, timezone: 'Europe/Kyiv' },
     ])
-    mockIsWithinScheduledMinute.mockImplementation((_now, _timezone, scheduledMinute, tolerance) => {
-      expect(scheduledMinute).toBe(21 * 60)
-      expect(tolerance).toBe(0)
-      return true
-    })
-
     await dailyEveningCron()
 
     expect(mockScheduleDailyCycleOnce).toHaveBeenCalledWith(
@@ -271,12 +252,6 @@ describe('daily.jobs product-scoped notifications', () => {
       { userId: 'kyiv-user', dailyMorningTime: 9 * 60, timezone: 'Europe/Kyiv' },
       { userId: 'new-york-user', dailyMorningTime: 2 * 60, timezone: 'America/New_York' },
     ])
-    mockIsWithinScheduledMinute.mockImplementation((_now, timezone, scheduledMinute, tolerance) => (
-      tolerance === 0
-      && ((timezone === 'Europe/Kyiv' && scheduledMinute === 9 * 60)
-        || (timezone === 'America/New_York' && scheduledMinute === 2 * 60))
-    ))
-
     await dailyMorningCron()
 
     expect(mockScheduleDailyCycleOnce).toHaveBeenCalledTimes(2)
@@ -339,6 +314,7 @@ describe('daily.jobs product-scoped notifications', () => {
       },
     ])
     mockHasActiveSchedulerProductEntitlement.mockResolvedValue(false)
+    mockGetMinutesInTimezone.mockReturnValue(19 * 60)
 
     await streakRiskCron()
     await weeklySummaryCron()
@@ -352,5 +328,37 @@ describe('daily.jobs product-scoped notifications', () => {
       ['stankey', 'absystem'],
     )
     expect(mockEmit).not.toHaveBeenCalled()
+  })
+  it.each([
+    ['morning', '2026-12-09T10:58:00Z', true],   // 12:58 Kyiv, 3h58 late
+    ['morning', '2026-12-09T11:01:00Z', false],  // 13:01 Kyiv, 4h01 late
+    ['evening', '2026-12-09T19:59:00Z', true],   // 21:59 Kyiv, 59 min late
+    ['evening', '2026-12-09T20:01:00Z', false],  // 22:01 Kyiv, inside quiet hours
+  ])('catches up a missed %s reminder only inside its own window (%s)', async (kind, instant, expected) => {
+    vi.setSystemTime(new Date(instant))
+    mockNotificationPreferenceFindMany.mockResolvedValue([
+      { userId: 'u', timezone: 'Europe/Kyiv', dailyMorningTime: 9 * 60, dailyEveningTime: 21 * 60 },
+    ])
+    await (kind === 'morning' ? dailyMorningCron : dailyEveningCron)()
+    expect(mockScheduleDailyCycleOnce).toHaveBeenCalledTimes(expected ? 1 : 0)
+  })
+
+  it('delivers the catch-up under the local date of the missed time, not of the delivery instant', async () => {
+    vi.setSystemTime(new Date('2026-12-09T22:04:00Z')) // 00:04 on 10 Dec in Kyiv
+    mockNotificationPreferenceFindMany.mockResolvedValue([
+      { userId: 'u', timezone: 'Europe/Kyiv', dailyEveningTime: 23 * 60 + 59 },
+    ])
+    await dailyEveningCron()
+    expect(mockScheduleDailyCycleOnce).toHaveBeenCalledWith(
+      NotificationEvent.DAILY_EVENING_DUE, 'u', expect.any(Date), '2026-12-09', 'Europe/Kyiv',
+    )
+  })
+
+  it('reads the local clock once per user regardless of the catch-up window length', async () => {
+    mockNotificationPreferenceFindMany.mockResolvedValue([
+      { userId: 'u', timezone: 'Europe/Kyiv', dailyMorningTime: 9 * 60 },
+    ])
+    await dailyMorningCron()
+    expect(mockGetMinutesInTimezone.mock.calls.filter(([, tz]) => tz === 'Europe/Kyiv').length).toBeLessThanOrEqual(2)
   })
 })

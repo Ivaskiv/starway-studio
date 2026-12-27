@@ -151,6 +151,9 @@ type GroupReportCandidate = {
   requests: unknown; postSessionReport: unknown; scheduledAt: Date
 }
 
+// TODO(confirm with coach): final lookback for unfinished group report reminders.
+export const UNFINISHED_GROUP_REPORT_LOOKBACK_DAYS = 14
+
 export function selectUnfinishedGroupReports<T extends GroupReportCandidate>(sessions: T[], now: Date): T[] {
   const practices = sessions.filter((session) => session.type === 'GROUP' && isGroupPracticeRequest(session.requests))
   return selectCanonicalMondayGroupPracticeSessions(practices).filter((session) => {
@@ -167,7 +170,9 @@ export async function scanUnfinishedGroupReports(now = new Date()): Promise<void
   const utcCandidate = new Date(`${week}T21:00:00.000Z`)
   const pragueHour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Prague', hour: '2-digit', hourCycle: 'h23' }).format(utcCandidate))
   const dueAt = new Date(utcCandidate.getTime() - (pragueHour - 21) * 60 * 60 * 1000)
-  const sessions = await prisma.zoomSession.findMany({ where: { type: 'GROUP', scheduledAt: { lte: dueAt } } })
+  // Only the two latest practice weeks are reminded; older unfinished sessions are stale backlog.
+  const lookbackStart = new Date(dueAt.getTime() - UNFINISHED_GROUP_REPORT_LOOKBACK_DAYS * 24 * 60 * 60 * 1000)
+  const sessions = await prisma.zoomSession.findMany({ where: { type: 'GROUP', scheduledAt: { gte: lookbackStart, lte: dueAt } } })
   for (const session of selectUnfinishedGroupReports(sessions, dueAt)) {
     if (!session.expertId) {
       const key = `weekly-group-report:ops:${session.id}:${week}`

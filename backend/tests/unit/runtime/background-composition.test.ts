@@ -12,17 +12,21 @@ const rootPackage = JSON.parse(readFileSync(resolve(process.cwd(), 'package.json
 }
 
 describe('background runtime deployment composition', () => {
-  it('deploys the existing background entrypoint beside the interactive webhook service', () => {
+  it('keeps one background owner: the web service embeds it and no second worker is declared', () => {
     expect(renderBlueprint).toMatch(/name: starway-api[\s\S]*startCommand: cd backend && node dist\/src\/index\.js/)
-    expect(renderBlueprint).toMatch(/type: worker[\s\S]*name: starway-background[\s\S]*startCommand: cd backend && node dist\/src\/background\/index\.js/)
+    expect(renderBlueprint).toMatch(/key: EMBED_BACKGROUND_RUNTIME\s+value: "true"/)
+    expect(renderBlueprint).not.toMatch(/type: worker/)
+    expect(renderBlueprint).not.toContain('starway-background')
+    // The standalone entrypoint stays available for a deliberate split, never alongside the embedded owner.
     expect(backendPackage.scripts?.['start:background']).toBe('node dist/src/background/index.js')
   })
 
-  it('starts exactly one canonical background runtime through the local dev supervisor', () => {
+  it('starts one process for the backend in local dev with the embedded background owner', () => {
     const dev = rootPackage.scripts?.dev ?? ''
 
     expect(dev).toContain('concurrently -k')
-    expect(dev.match(/pnpm -s --dir backend dev:background/g)).toHaveLength(1)
-    expect(dev).toContain('backend,background,web')
+    expect(dev).toContain('EMBED_BACKGROUND_RUNTIME=true pnpm -s --dir backend dev')
+    expect(dev).not.toContain('dev:background')
+    expect(dev).toContain('backend,web')
   })
 })

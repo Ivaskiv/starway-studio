@@ -36,6 +36,7 @@ import {
   startHttpServer,
   startRuntimeEventLoopMonitor,
 } from '../runtime/runtimeBootstrap.js'
+import { isEmbeddedBackgroundEnabled, startBackgroundServices, stopBackgroundServices } from '../runtime/backgroundServices.js'
 import { startInteractiveTelegramConsumers } from './telegramConsumerStartup.js'
 import { syncTelegramWebhookContract } from './telegramWebhookSync.js'
 
@@ -45,6 +46,7 @@ const PORT = Number(process.env.PORT) || 3001
 const isProduction = process.env.NODE_ENV === 'production'
 const TELEGRAM_WEBHOOK_URL = process.env.TELEGRAM_WEBHOOK_URL?.trim() || ''
 const START_TELEGRAM_BOT = process.env.START_TELEGRAM_BOT === 'true'
+const EMBEDDED_BACKGROUND = isEmbeddedBackgroundEnabled()
 const telegramDeliveryMode = resolveTelegramDeliveryMode()
 const telegramBotNames = readTelegramBotNames()
 const localTelegramConsumerState = resolveLocalTelegramConsumerState()
@@ -223,7 +225,15 @@ async function bootstrap() {
         ...describeInteractiveRuntime(),
         dbHost: databaseTarget.host,
         bot: telegramBotConfig.username || 'unknown',
+        embeddedBackground: EMBEDDED_BACKGROUND,
       })
+      if (EMBEDDED_BACKGROUND) {
+        await startBackgroundServices().catch((error: unknown) => {
+          console.error('❌ [BOOT] Embedded background services failed to start', {
+            error: error instanceof Error ? error.message : String(error),
+          })
+        })
+      }
     } catch (err: unknown) {
       console.warn('⚠️ [BOOT] Interactive DB unavailable, API continues in degraded mode', {
         target: getRuntimePrismaDatasourceTarget(),
@@ -286,6 +296,10 @@ async function shutdown(signal: string) {
       )
       console.log('🔌 Interactive HTTP server closed')
     })
+
+    if (EMBEDDED_BACKGROUND) {
+      await runShutdownStep('stop background services', stopBackgroundServices)
+    }
 
     await runShutdownStep('disconnect prisma', async () => {
       await safePrismaDisconnect(`interactive:${signal}`)

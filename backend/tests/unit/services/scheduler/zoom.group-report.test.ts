@@ -48,6 +48,15 @@ describe('weekly group report selection', () => {
     expect(mocks.enqueue.mock.calls.map((call) => call[3])).toContain('weekly-group-report:coach:s1:2026-11-08')
   })
 
+  it('queries only the two latest practice weeks so old unfinished sessions are not re-reminded', async () => {
+    mocks.findMany.mockResolvedValue([])
+    await scanUnfinishedGroupReports(new Date('2026-11-01T20:00:00Z'))
+    expect(mocks.findMany).toHaveBeenCalledWith({ where: { type: 'GROUP', scheduledAt: {
+      gte: new Date('2026-10-18T20:00:00Z'),
+      lte: new Date('2026-11-01T20:00:00Z'),
+    } } })
+    expect(mocks.enqueue).not.toHaveBeenCalled()
+  })
   it('does not send the current week early during restart before Sunday 21:00 Prague', async () => {
     mocks.findMany.mockResolvedValue([{ id: 'current-week', expertId: 'e1', type: 'GROUP', status: 'SCHEDULED', requests: { type: 'group_practice' }, postSessionReport: null, scheduledAt: new Date('2026-10-26T17:00:00Z') }])
     mocks.userFindMany.mockResolvedValue([{ id: 'coach' }])
