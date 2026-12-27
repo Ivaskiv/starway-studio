@@ -6,7 +6,7 @@ import { prisma,withRetry } from '../../../db/client.js'
 import { runWeeklyAnalysis } from '../../../modules/ai-mentor/weekly-analysis/service.js'
 import { NotificationEvent } from '../../notifications/NotificationEvent.js'
 import { notificationService } from '../../notifications/NotificationService.js'
-import { ensureNotificationPreferenceTableAvailability,getMinutesInTimezone,getStartOfUtcDay,getWeekdayInTimezone,hasActiveSchedulerProductEntitlement,hasMentorNotificationAccess,isWithinScheduledMinute } from '../common.js'
+import { ensureNotificationPreferenceTableAvailability,getMinutesInTimezone,getStartOfUtcDay,getWeekdayInTimezone,hasActiveSchedulerProductEntitlement,hasMentorNotificationAccess } from '../common.js'
 import { withRuntimeAdvisoryLock } from '../../../core/runtime/idempotency.js'
 import { getAccessControlState } from '../../../modules/access/control.service.js'
 
@@ -21,12 +21,28 @@ function getLocalDateKey(now: Date, timezone: string): string {
   return `${value('year')}-${value('month')}-${value('day')}`
 }
 
-function findRecentScheduledMinute(now: Date, timezone: string, targetMinutes: number): Date | null {
-  for (let elapsed = 0; elapsed <= 10; elapsed++) {
-    const candidate = new Date(now.getTime() - elapsed * 60_000)
-    if (isWithinScheduledMinute(candidate, timezone, targetMinutes, 0)) return candidate
-  }
-  return null
+const MINUTES_PER_DAY = 24 * 60
+// Maximum lateness (minutes after the configured local time) at which a missed
+// daily reminder is still delivered. The evening limit keeps delivery before
+// the 22:00 quiet hours. TODO(confirm with coach): final values.
+export const DAILY_MORNING_MAX_LATE_MINUTES = 240
+export const DAILY_EVENING_MAX_LATE_MINUTES = 60
+
+/**
+ * Returns the scheduled instant of the current local day when `now` is at most
+ * `maxLateMinutes` after it, otherwise null. Computed directly, so the cost per
+ * user stays constant regardless of the window length.
+ */
+function findCatchUpScheduledAt(
+  now: Date,
+  timezone: string,
+  targetMinutes: number,
+  maxLateMinutes: number,
+): Date | null {
+  const lateMinutes =
+    (getMinutesInTimezone(now, timezone) - targetMinutes + MINUTES_PER_DAY) % MINUTES_PER_DAY
+  if (lateMinutes > maxLateMinutes) return null
+  return new Date(now.getTime() - lateMinutes * 60_000)
 }
 
 async function dispatchDailyCycleNotification(input: {
@@ -79,7 +95,7 @@ export async function dailyMorningCron(): Promise<void> {
   }))
 
   await Promise.all(preferences.map(async (preference) => {
-    const scheduledAt = findRecentScheduledMinute(now, preference.timezone, preference.dailyMorningTime)
+    const scheduledAt = findCatchUpScheduledAt(now, preference.timezone, preference.dailyMorningTime, DAILY_MORNING_MAX_LATE_MINUTES)
     if (!scheduledAt) return
     if (!(await hasActiveSchedulerProductEntitlement(preference.userId, ['stankey', 'absystem'])) && !(await getAccessControlState(preference.userId)).hasSubscription) return
     console.info('[scheduler] morning telegram matched', {
@@ -118,7 +134,7 @@ export async function dailyEveningCron(): Promise<void> {
   }))
 
   await Promise.all(preferences.map(async (preference) => {
-    const scheduledAt = findRecentScheduledMinute(now, preference.timezone, preference.dailyEveningTime)
+    const scheduledAt = findCatchUpScheduledAt(now, preference.timezone, preference.dailyEveningTime, DAILY_EVENING_MAX_LATE_MINUTES)
     if (!scheduledAt) return
     if (!(await hasActiveSchedulerProductEntitlement(preference.userId, ['stankey', 'absystem'])) && !(await getAccessControlState(preference.userId)).hasSubscription) return
     console.info('[scheduler] evening telegram matched', {
