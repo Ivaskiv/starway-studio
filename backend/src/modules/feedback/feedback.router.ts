@@ -1,0 +1,23 @@
+import { Router, type Response } from 'express'
+import { authenticate } from '../auth/middleware/auth.js'
+import type { AuthenticatedRequest } from '../../types/globalTypes.js'
+import { submitFeedback } from './feedback.service.js'
+
+const router = Router()
+
+router.use(authenticate)
+
+router.post('/', async (req: AuthenticatedRequest, res: Response) => {
+  const userId = req.user?.id
+  if (!userId) return res.status(401).json({ error: 'unauthorized' })
+  try {
+    const result = await submitFeedback(userId, req.body)
+    if (result.ok) return res.status(201).json({ success: true, id: result.id })
+    return res.status(result.error === 'daily_limit' ? 409 : 400).json({ error: result.error })
+  } catch (error) {
+    console.error('[feedback] submit failed', { name: error instanceof Error ? error.name : 'unknown' })
+    return res.status(500).json({ error: 'feedback_failed' })
+  }
+})
+
+export default router
