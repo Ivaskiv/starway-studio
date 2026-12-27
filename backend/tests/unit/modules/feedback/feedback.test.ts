@@ -107,4 +107,16 @@ describe('POST feedback route', () => {
     expect((await post(valid)).status).toBe(500)
     quiet.mockRestore()
   })
+
+  it('logs the error class, code and first stack frame without echoing the message', async () => {
+    const error = Object.assign(new TypeError('secret user text 12345'), { code: 'P2021' })
+    mock.failWith = error
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    expect((await post({ ...valid, text: 'secret user text 12345' })).status).toBe(500)
+    const payload = logged.mock.calls.find((call) => call[0] === '[feedback] submit failed')?.[1]
+    logged.mockRestore()
+    expect(payload).toMatchObject({ name: 'TypeError', code: 'P2021' })
+    expect(typeof payload.at).toBe('string')
+    expect(JSON.stringify(payload)).not.toContain('secret user text')
+  })
 })
