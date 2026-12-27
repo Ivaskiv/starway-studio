@@ -100,8 +100,10 @@ export default function AppFeedbackCard() {
                   aria-label={FEEDBACK_COPY.ratingLabels[value - 1]}
                   onClick={() => setRating(value)}
                   className={cn(
-                    'flex h-12 flex-1 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] text-[var(--text-muted)] transition-colors',
-                    value <= rating && 'border-amber-400/60 bg-amber-400/15 text-amber-400',
+                    'flex h-12 flex-1 items-center justify-center rounded-xl border transition-colors',
+                    value <= rating
+                      ? 'border-amber-400/60 bg-amber-400/15 text-amber-400'
+                      : 'border-[var(--border)] bg-[var(--bg-secondary)] text-[var(--text-muted)]',
                   )}
                 >
                   <Star className={cn('h-6 w-6', value <= rating && 'fill-current')} aria-hidden="true" />
@@ -125,8 +127,10 @@ export default function AppFeedbackCard() {
                   aria-pressed={category === item.code}
                   onClick={() => setCategory(item.code)}
                   className={cn(
-                    'min-h-[40px] rounded-full border border-[var(--border)] bg-[var(--bg-secondary)] px-4 text-sm text-[var(--text-secondary)] transition-colors',
-                    category === item.code && 'border-transparent bg-[rgb(var(--accent-rgb))] font-semibold text-white',
+                    'min-h-[40px] rounded-full border px-4 text-sm transition-colors',
+                    category === item.code
+                      ? 'border-transparent bg-[rgb(var(--accent-rgb))] font-semibold text-white'
+                      : 'border-[var(--border)] bg-[var(--bg-secondary)] text-[var(--text-secondary)]',
                   )}
                 >
                   {item.label}
@@ -150,7 +154,13 @@ export default function AppFeedbackCard() {
 
           <p className="text-xs text-[var(--text-muted)]">{FEEDBACK_COPY.notice}</p>
 
-          <Button fullWidth disabled={!valid} loading={isLoading} onClick={handleSubmit}>
+          <Button
+            fullWidth
+            disabled={!valid}
+            loading={isLoading}
+            onClick={handleSubmit}
+            className="bg-[linear-gradient(180deg,rgb(var(--accent-soft-rgb)),rgb(var(--accent-rgb)))]"
+          >
             {FEEDBACK_COPY.send}
           </Button>
         </div>
