@@ -17,6 +17,8 @@ import {
 } from '../content/feedback.content'
 
 const RATINGS = [1, 2, 3, 4, 5] as const
+const SECTION = 'rounded-2xl border border-[var(--border)] bg-[rgba(255,255,255,0.03)] p-3'
+const LABEL = 'mb-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-muted)]'
 
 function httpStatusOf(error: unknown): number {
   const status = (error as { status?: unknown } | null)?.status
@@ -81,13 +83,13 @@ export default function AppFeedbackCard() {
       ) : null}
 
       {open ? (
-        <div className="mt-4 space-y-4">
+        <div className="mt-4 space-y-3 border-t border-[var(--border)] pt-4">
           <div>
             <h4 className="text-base font-semibold text-[var(--text-primary)]">{FEEDBACK_COPY.title}</h4>
             <p className="mt-1 text-sm text-[var(--text-secondary)]">{FEEDBACK_COPY.subtitle}</p>
           </div>
 
-          <div>
+          <div className={SECTION}>
             <div role="radiogroup" aria-label={FEEDBACK_COPY.subtitle} className="flex gap-2">
               {RATINGS.map(value => (
                 <button
@@ -99,20 +101,20 @@ export default function AppFeedbackCard() {
                   onClick={() => setRating(value)}
                   className={cn(
                     'flex h-12 flex-1 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] text-[var(--text-muted)] transition-colors',
-                    value <= rating && 'border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.10)] text-[rgb(var(--accent-soft-rgb))]',
+                    value <= rating && 'border-amber-400/60 bg-amber-400/15 text-amber-400',
                   )}
                 >
-                  <Star className={cn('h-5 w-5', value <= rating && 'fill-current')} aria-hidden="true" />
+                  <Star className={cn('h-6 w-6', value <= rating && 'fill-current')} aria-hidden="true" />
                 </button>
               ))}
             </div>
-            <p className="mt-2 min-h-[1.25rem] text-center text-xs text-[var(--text-muted)]">
+            <p className="mt-2 min-h-[1.25rem] text-center text-xs text-[var(--text-secondary)]">
               {rating ? FEEDBACK_COPY.ratingLabels[rating - 1] : ''}
             </p>
           </div>
 
-          <div role="group" aria-labelledby={`${groupId}-cat`}>
-            <p id={`${groupId}-cat`} className="mb-2 text-sm font-semibold text-[var(--text-primary)]">
+          <div role="group" aria-labelledby={`${groupId}-cat`} className={SECTION}>
+            <p id={`${groupId}-cat`} className={LABEL}>
               {FEEDBACK_COPY.categoryQuestion}
             </p>
             <div className="flex flex-wrap gap-2">
@@ -124,7 +126,7 @@ export default function AppFeedbackCard() {
                   onClick={() => setCategory(item.code)}
                   className={cn(
                     'min-h-[40px] rounded-full border border-[var(--border)] bg-[var(--bg-secondary)] px-4 text-sm text-[var(--text-secondary)] transition-colors',
-                    category === item.code && 'border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.14)] text-[var(--text-primary)]',
+                    category === item.code && 'border-transparent bg-[rgb(var(--accent-rgb))] font-semibold text-white',
                   )}
                 >
                   {item.label}
@@ -133,9 +135,10 @@ export default function AppFeedbackCard() {
             </div>
           </div>
 
-          <div>
+          <div className={SECTION}>
+            <p className={LABEL}>{FEEDBACK_COPY.textLabel}</p>
             <Textarea
-              label={FEEDBACK_COPY.textLabel}
+              aria-label={FEEDBACK_COPY.textLabel}
               placeholder={FEEDBACK_COPY.textPlaceholder}
               value={text}
               maxLength={FEEDBACK_RULES.maxTextLength}
