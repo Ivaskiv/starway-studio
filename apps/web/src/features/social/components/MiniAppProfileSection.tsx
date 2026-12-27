@@ -11,6 +11,7 @@ import { useGetTrialStatusQuery } from '@/features/trial/services/trial.api'
 import { TRIAL_TOTAL_DAYS } from '@/features/trial/utils/trialProgress'
 import { useGetUserJourneyQuery } from '@/features/progress/services/progress.api'
 import { useMemo, useRef } from 'react'
+import AppFeedbackCard from '@/features/feedback/components/AppFeedbackCard'
 import { useGenerateDeepLinkMutation } from '@/features/auth/services/deeplinks.api'
 import toast from 'react-hot-toast'
 
@@ -450,6 +451,7 @@ export default function MiniAppProfileSection({
           </div>
         </div>
       </section>
+      <AppFeedbackCard />
     </div>
   )
 }
