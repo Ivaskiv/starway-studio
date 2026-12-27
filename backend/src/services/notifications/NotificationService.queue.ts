@@ -18,6 +18,7 @@ import { canSendCrossChannelNotification, markCrossChannelNotificationSent, } fr
 import { buildFlowTimerAnalytics, resolveFlowTimerContext, shouldSkipFlowTimerDelivery, } from '../../core/state-machine/flowTimingFoundation.js'
 import { buildRuntimeTelemetry, claimRuntimeJobReplay, } from '../../core/runtime/idempotency.js'
 import { FOCUS_DOJIM_TIMER_IDS } from '../../modules/subscriptions/payments/business/types.js'
+import { hasActiveFocusSubscription } from '../../modules/subscriptions/payments/focus-access.js'
 import type { EventPayload } from './NotificationService.foundation.js'
 import { isJsonObject, toJsonObject, asString, asNumber, DAILY_LIMIT, startOfDay, endOfDay, toPersistedJobPayload } from './NotificationService.foundation.js'
 import { loadDeliveryUser } from './NotificationService.telegram.js'
@@ -281,15 +282,21 @@ export abstract class NotificationServiceQueue extends NotificationServiceBase {
       flow.timer?.id && FOCUS_DOJIM_TIMER_IDS.includes(flow.timer.id as (typeof FOCUS_DOJIM_TIMER_IDS)[number])
     )
     if (isFocusDojim && persisted.userId) {
+      // ProductSubscription is the only source of truth for paid access.
+      // User.focusPaid is a projection and is never cleared on expiry.
       const focusStatus = await prisma.user.findUnique({
         where: { id: persisted.userId },
-        select: { focusPaid: true, telegramEnabled: true },
+        select: { telegramEnabled: true },
       }).catch(() => null)
-      if (!focusStatus || focusStatus.focusPaid || !focusStatus.telegramEnabled) {
+      const hasActiveFocus = focusStatus
+        ? await hasActiveFocusSubscription(persisted.userId).catch(() => null)
+        : null
+      // An unknown entitlement skips the sales message instead of sending it.
+      if (!focusStatus || hasActiveFocus !== false || !focusStatus.telegramEnabled) {
         console.info('[notifications] skipped focus dojims by payment guard', {
           event: persisted.event,
           userId: persisted.userId,
-          focusPaid: focusStatus?.focusPaid ?? null,
+          hasActiveFocus,
           telegramEnabled: focusStatus?.telegramEnabled ?? null,
           timerId: flow.timer?.id ?? null,
         })

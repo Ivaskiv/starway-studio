@@ -18,6 +18,7 @@ const mockSendInApp = vi.fn()
 const mockCreateNotification = vi.fn()
 const mockSendFocusDojim = vi.fn()
 const mockDeliverCommerceReminder = vi.fn()
+const mockHasActiveFocusSubscription = vi.fn()
 
 vi.mock('../../../../src/db/client.ts', () => ({
   prisma: {
@@ -105,6 +106,11 @@ vi.mock('../../../../src/services/notifications/repositories/NotificationPrefere
   notificationPreferenceRepository: {
     ensureForUser: vi.fn().mockResolvedValue({ telegramEnabled: true }),
   },
+}))
+
+vi.mock('../../../../src/modules/subscriptions/payments/focus-access.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  hasActiveFocusSubscription: (...args: unknown[]) => mockHasActiveFocusSubscription(...args),
 }))
 
 vi.mock('../../../../src/modules/flow-control/service.js', () => ({
@@ -254,6 +260,7 @@ describe('NotificationServiceQueue Zoom reminder delivery guard', () => {
     mockSendTelegram.mockResolvedValue(true)
     mockSendInApp.mockResolvedValue(true)
     mockSendFocusDojim.mockResolvedValue(true)
+    mockHasActiveFocusSubscription.mockResolvedValue(false)
     mockDeliverCommerceReminder.mockResolvedValue('sent')
   })
 
@@ -437,6 +444,31 @@ describe('NotificationServiceQueue Zoom reminder delivery guard', () => {
       flowTimerId: 'RESULT_DOJIM_24H',
       user: expect.objectContaining({ id: 'test-user', telegramChatId: '777' }),
     }))
+    expect(mockSendTelegram).not.toHaveBeenCalled()
+  })
+
+  it('sends a Focus dojim after Focus expired even though the legacy focusPaid flag is still true', async () => {
+    mockUserFindUnique.mockResolvedValue({ id: 'test-user', focusPaid: true, telegramEnabled: true })
+    mockHasActiveFocusSubscription.mockResolvedValue(false)
+
+    await new TestNotificationQueue().processJob(dueBackgroundJob({ flow_timer_id: 'RESULT_DOJIM_24H' }))
+
+    expect(mockHasActiveFocusSubscription).toHaveBeenCalledWith('test-user')
+    expect(mockSendFocusDojim).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['active canonical Focus access', true, true],
+    ['an unknown entitlement', null, true],
+    ['disabled Telegram', false, false],
+  ])('skips a Focus dojim for %s', async (_label, activeFocus, telegramEnabled) => {
+    mockUserFindUnique.mockResolvedValue({ id: 'test-user', focusPaid: false, telegramEnabled })
+    if (activeFocus === null) mockHasActiveFocusSubscription.mockRejectedValue(new Error('lookup failed'))
+    else mockHasActiveFocusSubscription.mockResolvedValue(activeFocus)
+
+    await new TestNotificationQueue().processJob(dueBackgroundJob({ flow_timer_id: 'RESULT_DOJIM_24H' }))
+
+    expect(mockSendFocusDojim).not.toHaveBeenCalled()
     expect(mockSendTelegram).not.toHaveBeenCalled()
   })
 
