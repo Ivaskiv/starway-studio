@@ -4,12 +4,10 @@ import { LEVELS, getXpToNextLevel, resolveLevel } from './level.system.js'
 import { onXpGained } from './triggers.js'
 import type {
   RewardPayload,
-  GamificationEventType,
   GamificationProfileView,
   GamificationSummaryView,
 } from './types.js'
 import { getUserStreaks } from '../streak/service.js'
-import { rewardEngine } from './reward.engine.js'
 
 type BattleWinRewardDbClient = Pick<Prisma.TransactionClient, 'gamificationProfile' | 'streak'>
 const BATTLE_WIN_REWARD = { mindXP: 100, neuroGems: 20 } as const
@@ -352,24 +350,6 @@ export async function getSummary(userId: string): Promise<GamificationSummaryVie
       levelUpAvailable: false,
     },
   }
-}
-
-export async function handleGamificationEvent(userId: string, event: GamificationEventType) {
-  switch (event) {
-    case 'DAILY_COMPLETED':
-      await rewardEngine.onDailyEntryCreated(userId)
-      break
-    case 'AI_MESSAGE_SENT':
-      await rewardEngine.onMentorSessionCompleted(userId)
-      break
-    case 'TASK_COMPLETED':
-      await rewardEngine.onMicroTaskCompleted(userId)
-      break
-    default:
-      throw new Error('unsupported_gamification_event')
-  }
-
-  return getSummary(userId)
 }
 
 export async function getLevelState(userId: string) {
