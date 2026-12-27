@@ -77,7 +77,7 @@ describe.skipIf(process.env.RUN_GROUP_COMPLETION_POSTGRES !== '1')('group comple
     const keys = ids.flatMap((id) => ['2026-11-01', '2026-11-08'].map((week) => `weekly-group-report:ops:${id}:${week}`))
     try {
       expect(await state.db.zoomSession.count({ where: { id: { not: sessionId } } })).toBe(0)
-      for (const id of ids) { await assertTarget(); await state.db.zoomSession.create({ data: { id, topic: 'Synthetic ownerless', scheduledAt: new Date('2026-01-13T17:00:00Z'), requests: { type: 'group_practice' } } }) }
+      for (const id of ids) { await assertTarget(); await state.db.zoomSession.create({ data: { id, topic: 'Synthetic ownerless', scheduledAt: new Date('2026-10-27T17:00:00Z'), requests: { type: 'group_practice' } } }) }
       const { scanUnfinishedGroupReports } = await import('../../src/services/scheduler/zoom.js')
       await assertTarget(); await Promise.all([scanUnfinishedGroupReports(new Date('2026-11-01T20:00:00Z')), scanUnfinishedGroupReports(new Date('2026-11-01T20:00:00Z'))])
       const where = { payload: { path: ['payload', 'idempotencyKey'], equals: keys[0] } }
@@ -115,7 +115,7 @@ describe.skipIf(process.env.RUN_GROUP_COMPLETION_POSTGRES !== '1')('group comple
     let jobId: string | null = null
     try {
       await assertTarget(); await state.db.user.create({ data: { id: coachId, email: `coach-${email}`, expertId, role: 'EXPERT', activeRole: 'EXPERT' } })
-      await assertTarget(); await state.db.zoomSession.create({ data: { id: reminderSessionId, expertId, topic: 'Synthetic reminder', scheduledAt: new Date('2026-01-12T17:00:00Z'), requests: { type: 'group_practice' } } })
+      await assertTarget(); await state.db.zoomSession.create({ data: { id: reminderSessionId, expertId, topic: 'Synthetic reminder', scheduledAt: new Date('2026-10-26T17:00:00Z'), requests: { type: 'group_practice' } } })
       expect(await state.db.zoomSession.count({ where: { id: { notIn: [sessionId, reminderSessionId] } } })).toBe(0)
       const { scanUnfinishedGroupReports } = await import('../../src/services/scheduler/zoom.js')
       await assertTarget()
