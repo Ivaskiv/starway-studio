@@ -22,7 +22,7 @@ import { getRecoveryPolicy } from './recoveryPolicy.js';
 import { rewardEngine } from '../gamification/reward.engine.js';
 import { ensureUserExpertId } from '../ai-mentor/helpers.js';
 import { prisma } from '../../db/client.js';
-import { getSessionMeta } from './helpers.js';
+import { getJournalDayAnchor, getSessionMeta } from './helpers.js';
 import { generateMicroTasksFromEntry } from '../microTask/service.js';
 
 export async function retryDayAnalysis(req: AuthenticatedRequest, res: Response) {
@@ -172,8 +172,13 @@ export async function upsertEntry(req: AuthenticatedRequest, res: Response) {
       const regenerateMicroTasks = Boolean(payload.regenerateMicroTasks)
       const recoveryPolicy = getRecoveryPolicy(payload.date)
       const shouldGenerateMorningTasks = payload.session === 'morning' && !recoveryPolicy.isYesterday
-      if (!isFinalize && !regenerateMicroTasks) {
-        await rewardEngine.onDailyEntryCreated(user.id);
+      // Rewarded once per user, day and session when the session is completed, not on every save.
+      if (isFinalize && !regenerateMicroTasks) {
+        await rewardEngine.onDailySessionCompleted(
+          user.id,
+          payload.session,
+          getJournalDayAnchor(payload.date).toISOString().slice(0, 10),
+        );
       }
       if (isFinalize && payload.session === 'evening') {
         console.info('[DailyCycle] finalize evening requested, resolving microtasks before response', {
@@ -220,7 +225,11 @@ export async function upsertEntry(req: AuthenticatedRequest, res: Response) {
     };
 
     const entry = await upsertDailyEntry(entryInput);
-    await rewardEngine.onDailyEntryCreated(user.id);
+    await rewardEngine.onDailySessionCompleted(
+      user.id,
+      'entry',
+      getJournalDayAnchor(entryInput.date).toISOString().slice(0, 10),
+    );
 
     res.json(entry);
   } catch (err) {

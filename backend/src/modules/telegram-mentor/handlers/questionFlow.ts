@@ -211,7 +211,11 @@ export async function answerQuestion(ctx: Context, kind: SessionKind, answer: st
     channel: 'tg',
     finalize: true,
   })
-  await rewardEngine.onDailyEntryCreated(session.userId)
+  await rewardEngine.onDailySessionCompleted(
+    session.userId,
+    kind,
+    getJournalDayAnchor(synced.date).toISOString().slice(0, 10),
+  )
   await clearSession(session.userId, chatId)
   const replyMarkup = await getAccessAwareAppReplyMarkupForContext(ctx)
 
