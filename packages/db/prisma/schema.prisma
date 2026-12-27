@@ -142,6 +142,7 @@ model User {
   funnels                           Funnel[]
   funnelLeads                       FunnelLead[]
   gamificationProfile               GamificationProfile?
+  gamificationAwards                GamificationAward[]
   generationQuota                   GenerationQuota?              @relation("UserGenerationQuota")
   goalsSets                         GoalsSet[]
   mentorConfig                      MentorConfig?
@@ -1090,6 +1091,21 @@ model GamificationProfile {
 
   @@index([mindXP])
   @@index([level])
+}
+
+// One row per granted reward. The unique key makes a reward idempotent per user and event.
+model GamificationAward {
+  id        String   @id @default(uuid())
+  userId    String
+  awardKey  String
+  xp        Int      @default(0)
+  bitMind   Int      @default(0)
+  neuroGems Int      @default(0)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, awardKey])
+  @@index([userId, createdAt])
 }
 
 model Streak {

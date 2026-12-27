@@ -268,8 +268,30 @@ export async function applyRewardInTransaction(
   return { updated, level, event: { userId, previousLevel, nextLevel: updated.level, previousXp, nextXp: updated.mindXP } }
 }
 
-export async function applyReward(userId: string, reward: RewardPayload): Promise<GamificationProfileView> {
-  const { updated, level, event } = await prisma.$transaction(tx => applyRewardInTransaction(tx, userId, reward))
+export async function applyReward(
+  userId: string,
+  reward: RewardPayload,
+  options: { awardKey?: string } = {},
+): Promise<GamificationProfileView> {
+  const applied = await prisma.$transaction(async (tx) => {
+    if (options.awardKey) {
+      // ON CONFLICT DO NOTHING: a repeated key grants nothing and does not abort the transaction.
+      const claimed = await tx.gamificationAward.createMany({
+        data: [{
+          userId,
+          awardKey: options.awardKey,
+          xp: reward.xp ?? 0,
+          bitMind: reward.bitMind ?? 0,
+          neuroGems: reward.neuroGems ?? 0,
+        }],
+        skipDuplicates: true,
+      })
+      if (claimed.count === 0) return null
+    }
+    return applyRewardInTransaction(tx, userId, reward)
+  })
+  if (!applied) return getProfile(userId)
+  const { updated, level, event } = applied
   await onXpGained(event)
   const xpToNextLevel = getXpToNextLevel(updated.mindXP)
   const streak = await getDailyStreak(userId)
