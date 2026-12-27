@@ -8,6 +8,7 @@ import { useGetTrialStatusQuery } from '@/features/trial/services/trial.api'
 import { TRIAL_TOTAL_DAYS } from '@/features/trial/utils/trialProgress'
 import { useUserProgress } from '@/features/user/hooks/useUserProgress'
 import { GlassCard } from '@/ui'
+import AppFeedbackCard from '@/features/feedback/components/AppFeedbackCard'
 import { ArrowRight, BellRing, CreditCard, Settings, ShieldCheck, UserRound } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 
@@ -201,6 +202,8 @@ export default function AccountCabinetContent({
           </div>
         </GlassCard>
       </div>
+
+      <AppFeedbackCard />
     </div>
   )
 }
