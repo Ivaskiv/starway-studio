@@ -23,6 +23,7 @@ import { startNotificationJobWorker,stopNotificationJobWorker } from '../notific
 import { startRuntimeOutboxWorker,stopRuntimeOutboxWorker } from '../runtimeOutbox/worker.js'
 import { aiSellerFocusCheck24hCron,aiSellerFocusDojimBeforeZoom2Cron,aiSellerLeadFollowup3dCron,aiSellerLeadFollowup7dCron,aiSellerReactivationCron,aiSellerRetentionCron } from './ai-seller.js'
 import { scheduleBillingExpiryCheck,scheduleBillingExpiryWarning,scheduleInactivityComeback } from './billing.js'
+import { notifyUrgentFeedback, sendFeedbackDigest } from '../../modules/feedback/feedback.notify.js'
 import { aiInactiveCron,coachDailyBriefingCron,coachMonthlyStrategicPlannerCron,coachWeeklyPlannerSaturdayCron,coachWeeklyPlannerTuesdayCron,dailyEveningCron,dailyMorningCron,streakBrokenCron,streakRiskCron,weeklyContentReminderCron,weeklySummaryCron } from './daily/index.js'
 import { mentorReadinessCheckCron,personalProgramCheckCron,referralCheckCron,scheduleWinbackNotification } from './lifecycle.js'
 import { expireMicroTasksCron,markMissedDaysCron,microTaskReminderCron,nudgeCron,subscriptionExpiredCron,subscriptionExpiringCron,webMapBehindGoalsCron,webMapMonthEndAnalysisCron,webMapMonthStartReminderCron } from './operations.js'
@@ -172,6 +173,8 @@ const CANONICAL_CRON_REGISTRATIONS: readonly CanonicalCronRegistration[] = [
   { key: 'zoomSessionReminderScanCron', expression: '* * * * *', task: async () => { await scanZoomSessionReminders(bot) }, options: { critical: false } },
   { key: 'zoomCoachSummaryCron', expression: '*/5 * * * *', task: async () => { await scanZoomCoachSummary() }, options: { critical: false } },
   { key: 'unfinishedGroupReportCron', expression: '0 21 * * 0', task: async () => { await scanUnfinishedGroupReports() }, timezone: 'Europe/Prague' },
+  { key: 'appFeedbackUrgentCron', expression: '*/5 * * * *', task: async () => { await notifyUrgentFeedback() }, options: { critical: false } },
+  { key: 'appFeedbackDigestCron', expression: '0 21 * * *', task: async () => { await sendFeedbackDigest() }, timezone: 'Europe/Kyiv' },
   { key: 'zoomNoShowRecoveryCron', expression: '*/5 * * * *', task: async () => { await scanZoomNoShowRecovery(bot) }, options: { critical: false } },
   { key: 'zoomWeeklyChannelSyncCron', expression: '0 18 * * 0', task: syncZoomWeeklyChannelPostCron },
   { key: 'zoomSwapExpiryCron', expression: '*/30 * * * *', task: expireZoomSwapRequestsCron },
