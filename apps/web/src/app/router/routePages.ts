@@ -12,6 +12,7 @@ export {
   HomePage,
   InfoPage,
   LoginPage,
+  FeedbackSummaryPage,
   MasterPanelPage,
   MentorLandingPage,
   MentorSetupPage,

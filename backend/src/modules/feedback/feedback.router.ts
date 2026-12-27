@@ -1,7 +1,7 @@
 import { Router, type Response } from 'express'
 import { authenticate } from '../auth/middleware/auth.js'
 import type { AuthenticatedRequest } from '../../types/globalTypes.js'
-import { submitFeedback } from './feedback.service.js'
+import { FEEDBACK_SUMMARY_ROLES, getFeedbackSummary, parseSummaryDays, submitFeedback } from './feedback.service.js'
 
 const router = Router()
 
@@ -17,6 +17,17 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
   } catch (error) {
     console.error('[feedback] submit failed', { name: error instanceof Error ? error.name : 'unknown' })
     return res.status(500).json({ error: 'feedback_failed' })
+  }
+})
+
+router.get('/summary', async (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user) return res.status(401).json({ error: 'unauthorized' })
+  if (!FEEDBACK_SUMMARY_ROLES.includes(req.user.role)) return res.status(403).json({ error: 'forbidden' })
+  try {
+    return res.json(await getFeedbackSummary(parseSummaryDays(req.query.days)))
+  } catch (error) {
+    console.error('[feedback] summary failed', { name: error instanceof Error ? error.name : 'unknown' })
+    return res.status(500).json({ error: 'feedback_summary_failed' })
   }
 })
 
