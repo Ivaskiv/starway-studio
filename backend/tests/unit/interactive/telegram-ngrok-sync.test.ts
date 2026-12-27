@@ -47,6 +47,16 @@ describe('sync-ngrok local telegram mode recovery', () => {
     })
   })
 
+  it('does not let a stale ngrok or devtunnel origin reach the cloudflare web runtime', () => {
+    const nextEnv = buildCloudflareDevChildEnv('https://fresh-cloudflare.trycloudflare.com', {
+      USE_NGROK: 'true',
+      VITE_DEV_TUNNEL_URL: 'https://stale-devtunnel.euw.devtunnels.ms/',
+    })
+
+    expect(nextEnv.USE_NGROK).toBe('false')
+    expect(nextEnv.VITE_DEV_TUNNEL_URL).toBe('')
+  })
+
   it('forces the current cloudflare tunnel into the spawned dev runtime env', async () => {
     const nextEnv = buildCloudflareDevChildEnv('https://fresh-cloudflare.trycloudflare.com', {
       TELEGRAM_WEBAPP_BASE_URL: 'https://stale-cloudflare.trycloudflare.com',

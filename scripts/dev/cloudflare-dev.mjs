@@ -82,6 +82,11 @@ export function buildCloudflareDevChildEnv(publicUrl, currentEnv = process.env) 
   return {
     ...nextEnv,
     ...buildCloudflareDevEnvUpdates(publicUrl),
+    // Vite takes server.origin from VITE_DEV_TUNNEL_URL when USE_NGROK=true. A stale
+    // ngrok/devtunnel origin from an env file would make the Mini App load assets
+    // from a dead host, so the cloudflare runtime always disables it explicitly.
+    USE_NGROK: 'false',
+    VITE_DEV_TUNNEL_URL: '',
   }
 }
 
