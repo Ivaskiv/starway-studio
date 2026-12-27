@@ -85,6 +85,9 @@ export const TransferOwnershipPage = lazy(
 export const MasterPanelPage = lazy(
   () => import('@/features/admin/pages/MasterPanelPage')
 )
+export const FeedbackSummaryPage = lazy(
+  () => import('@/features/feedback/pages/FeedbackSummaryPage')
+)
 export const AdminAnalyticsPage = lazy(
   () => import('@/features/analytics/pages/AdminAnalytics')
 )

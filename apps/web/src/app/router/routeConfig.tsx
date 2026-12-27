@@ -7,6 +7,7 @@ import {
   AiMentorDashboardPage,
   CoursesPage,
   DashboardPage,
+  FeedbackSummaryPage,
   MasterPanelPage,
   MentorLandingPage,
   MentorSetupPage,
@@ -151,6 +152,12 @@ export const DASHBOARD_ROUTES: RouteConfig[] = [
     path: '/dashboard/admin/revenue',
     element: <AdminAnalyticsPage />,
     ability: 'admin.revenue.view',
+  },
+  {
+    path: '/dashboard/admin/feedback',
+    element: <FeedbackSummaryPage />,
+    ability: 'admin.clients.view',
+    showDeniedScreen: true,
   },
   {
     path: '/dashboard/admin/studio',

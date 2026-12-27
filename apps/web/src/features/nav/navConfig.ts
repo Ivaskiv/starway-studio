@@ -174,6 +174,7 @@ export const NAV_CONFIG: NavSectionConfig[] = [
               },
               { id: 'expert-reports', label: 'Звіти', icon: BarChart3, path: ROUTES.JOURNAL, roles: PRODUCT_OWNER_ROLES },
               { id: 'expert-stats', label: 'Статистика', icon: BarChart3, path: toAppRoutePath('/dashboard/admin/revenue'), roles: PRODUCT_OWNER_ROLES },
+              { id: 'expert-feedback', label: 'Відгуки', icon: BarChart3, path: toAppRoutePath('/dashboard/admin/feedback'), roles: ['EXPERT', 'SUPERADMIN'] },
             ],
           },
         ],

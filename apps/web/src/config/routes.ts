@@ -374,6 +374,11 @@ export const ROUTE_METADATA: Record<string, RouteMeta> & Record<RoutePath, Route
     requiresAuth: true,
     requiresPaid: false,
   },
+  [toAppRoutePath('/dashboard/admin/feedback')]: {
+    title: 'Відгуки',
+    requiresAuth: true,
+    requiresPaid: false,
+  },
   [toAppRoutePath('/dashboard/admin/revenue')]: {
     title: 'Аналітика',
     requiresAuth: true,

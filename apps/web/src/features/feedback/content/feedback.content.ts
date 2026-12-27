@@ -71,3 +71,21 @@ export const FEEDBACK_OUTCOME_TEXT: Record<FeedbackOutcome, string> = {
   dailyLimit: FEEDBACK_COPY.dailyLimit,
   error: FEEDBACK_COPY.error,
 }
+
+export const FEEDBACK_SUMMARY_COPY = {
+  title: 'Відгуки застосунку',
+  subtitle: 'Оцінки й побажання користувачів за обраний період.',
+  periods: [
+    { days: 7, label: '7 днів' },
+    { days: 30, label: '30 днів' },
+    { days: 90, label: '90 днів' },
+  ],
+  total: 'Усього',
+  average: 'Середня оцінка',
+  ratings: 'Розподіл оцінок',
+  categories: 'За категоріями',
+  recent: 'Останні відгуки',
+  empty: 'За цей період відгуків немає.',
+  error: 'Не вдалося завантажити відгуки.',
+  noAverage: '—',
+} as const
