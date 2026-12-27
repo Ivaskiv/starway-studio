@@ -3,6 +3,14 @@ import { authenticate } from '../auth/middleware/auth.js'
 import type { AuthenticatedRequest } from '../../types/globalTypes.js'
 import { FEEDBACK_SUMMARY_ROLES, getFeedbackSummary, parseSummaryDays, submitFeedback } from './feedback.service.js'
 
+/** Safe diagnostics: error class, Prisma code and the first stack frame. Never the message (it can echo user input). */
+export function describeFeedbackError(error: unknown): { name: string; code?: string; at?: string } {
+  if (!(error instanceof Error)) return { name: 'unknown' }
+  const code = (error as { code?: unknown }).code
+  const frame = error.stack?.split('\n').find((line) => line.trimStart().startsWith('at '))?.trim()
+  return { name: error.name, ...(typeof code === 'string' ? { code } : {}), ...(frame ? { at: frame } : {}) }
+}
+
 const router = Router()
 
 router.use(authenticate)
@@ -15,7 +23,7 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
     if (result.ok) return res.status(201).json({ success: true, id: result.id })
     return res.status(result.error === 'daily_limit' ? 409 : 400).json({ error: result.error })
   } catch (error) {
-    console.error('[feedback] submit failed', { name: error instanceof Error ? error.name : 'unknown' })
+    console.error('[feedback] submit failed', describeFeedbackError(error))
     return res.status(500).json({ error: 'feedback_failed' })
   }
 })
@@ -26,7 +34,7 @@ router.get('/summary', async (req: AuthenticatedRequest, res: Response) => {
   try {
     return res.json(await getFeedbackSummary(parseSummaryDays(req.query.days)))
   } catch (error) {
-    console.error('[feedback] summary failed', { name: error instanceof Error ? error.name : 'unknown' })
+    console.error('[feedback] summary failed', describeFeedbackError(error))
     return res.status(500).json({ error: 'feedback_summary_failed' })
   }
 })
