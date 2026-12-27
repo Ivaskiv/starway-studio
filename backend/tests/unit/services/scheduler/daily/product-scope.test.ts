@@ -12,6 +12,7 @@ const mockHasMentorNotificationAccess = vi.fn()
 const mockNotificationFindFirst = vi.fn()
 const mockWithRuntimeAdvisoryLock = vi.fn()
 const mockGetMinutesInTimezone = vi.fn()
+const mockDailyEntryFindUnique = vi.fn()
 
 vi.mock('../../../../../src/db/client.ts', () => ({
   prisma: {
@@ -29,6 +30,9 @@ vi.mock('../../../../../src/db/client.ts', () => ({
     },
     notification: {
       findFirst: (...args: unknown[]) => mockNotificationFindFirst(...args),
+    },
+    dailyEntry: {
+      findUnique: (...args: unknown[]) => mockDailyEntryFindUnique(...args),
     },
     $queryRaw: vi.fn(),
   },
@@ -88,6 +92,7 @@ vi.mock('../../../../../src/modules/zoom/reports/zoomPostReport.types.ts', () =>
 }))
 
 import { NotificationEvent } from '../../../../../src/services/notifications/NotificationEvent.ts'
+import { resolveMorningMaxLateMinutes } from '../../../../../src/services/scheduler/daily/notifications.ts'
 import {
   dailyEveningCron,
   dailyMorningCron,
@@ -109,6 +114,7 @@ describe('daily.jobs product-scoped notifications', () => {
     mockScheduleDailyCycleOnce.mockResolvedValue({})
     mockGetAccessControlState.mockResolvedValue({ hasSubscription: false })
     mockNotificationFindFirst.mockResolvedValue(null)
+    mockDailyEntryFindUnique.mockResolvedValue(null)
     mockWithRuntimeAdvisoryLock.mockImplementation(async (_input, task) => ({
       acquired: true,
       value: await task(),
@@ -131,6 +137,7 @@ describe('daily.jobs product-scoped notifications', () => {
       {
         userId: 'focus-only-user',
         dailyMorningTime: 8 * 60,
+        dailyEveningTime: 21 * 60,
         timezone: 'Europe/Kyiv',
       },
     ])
@@ -150,6 +157,7 @@ describe('daily.jobs product-scoped notifications', () => {
       {
         userId: 'absystem-user',
         dailyMorningTime: 8 * 60,
+        dailyEveningTime: 21 * 60,
         timezone: 'Europe/Kyiv',
       },
     ])
@@ -165,7 +173,7 @@ describe('daily.jobs product-scoped notifications', () => {
 
   it('dispatches a default 09:00 morning only at its configured minute and persists one local-day delivery key', async () => {
     mockNotificationPreferenceFindMany.mockResolvedValue([
-      { userId: 'absystem-user', dailyMorningTime: 9 * 60, timezone: 'Europe/Kyiv' },
+      { userId: 'absystem-user', dailyMorningTime: 9 * 60, timezone: 'Europe/Kyiv', dailyEveningTime: 21 * 60 },
     ])
 
     await dailyMorningCron()
@@ -181,7 +189,7 @@ describe('daily.jobs product-scoped notifications', () => {
   it('does not dispatch one minute before the configured time', async () => {
     vi.setSystemTime(new Date('2026-03-29T05:59:00.000Z'))
     mockNotificationPreferenceFindMany.mockResolvedValue([
-      { userId: 'absystem-user', dailyMorningTime: 9 * 60, timezone: 'Europe/Kyiv' },
+      { userId: 'absystem-user', dailyMorningTime: 9 * 60, timezone: 'Europe/Kyiv', dailyEveningTime: 21 * 60 },
     ])
 
     await dailyMorningCron()
@@ -194,7 +202,7 @@ describe('daily.jobs product-scoped notifications', () => {
     mockNotificationPreferenceFindMany.mockImplementation(async ({ where }) => {
       expect(where.telegramEnabled).toBe(true)
       return where.dailyMorningEnabled
-        ? [{ userId: 'u', timezone: 'Europe/Kyiv', dailyMorningTime: 540 }]
+        ? [{ userId: 'u', timezone: 'Europe/Kyiv', dailyMorningTime: 540, dailyEveningTime: 21 * 60 }]
         : [{ userId: 'u', timezone: 'Europe/Kyiv', dailyEveningTime: 1260 }]
     })
     mockScheduleDailyCycleOnce.mockImplementation(async (event, userId, _when, date) => { queued.add(`${userId}:${date}:${event}`) })
@@ -218,7 +226,7 @@ describe('daily.jobs product-scoped notifications', () => {
     ['evening', '2026-12-09T15:19:00Z', 'Asia/Kathmandu', 21 * 60, '2026-12-09'],
   ])('recovers a missed %s reminder in %s without duplicate jobs', async (kind, instant, timezone, time, localDate) => {
     vi.setSystemTime(new Date(instant))
-    mockNotificationPreferenceFindMany.mockResolvedValue([{ userId: 'u', timezone, dailyMorningTime: time, dailyEveningTime: time }])
+    mockNotificationPreferenceFindMany.mockResolvedValue([{ userId: 'u', timezone, dailyMorningTime: time, dailyEveningTime: kind === 'morning' ? 21 * 60 : time }])
     const jobs = new Set<string>()
     mockScheduleDailyCycleOnce.mockImplementation(async (event, userId, _at, day) => { jobs.add(`${userId}:${day}:${event}`) })
     const run = kind === 'morning' ? dailyMorningCron : dailyEveningCron
@@ -227,9 +235,9 @@ describe('daily.jobs product-scoped notifications', () => {
   })
 
   it('does not send before the configured minute or beyond the catch-up window', async () => {
-    mockNotificationPreferenceFindMany.mockResolvedValue([{ userId: 'u', timezone: 'Europe/Kyiv', dailyMorningTime: 540 }])
+    mockNotificationPreferenceFindMany.mockResolvedValue([{ userId: 'u', timezone: 'Europe/Kyiv', dailyMorningTime: 540, dailyEveningTime: 21 * 60 }])
     vi.setSystemTime(new Date('2026-12-09T06:59:00Z')); await dailyMorningCron()
-    vi.setSystemTime(new Date('2026-12-09T13:01:00Z')); await dailyMorningCron()
+    vi.setSystemTime(new Date('2026-12-09T19:00:00Z')); await dailyMorningCron()
     expect(mockScheduleDailyCycleOnce).not.toHaveBeenCalled()
   })
 
@@ -249,8 +257,8 @@ describe('daily.jobs product-scoped notifications', () => {
 
   it('keeps independently configured timezone schedules separate', async () => {
     mockNotificationPreferenceFindMany.mockResolvedValue([
-      { userId: 'kyiv-user', dailyMorningTime: 9 * 60, timezone: 'Europe/Kyiv' },
-      { userId: 'new-york-user', dailyMorningTime: 2 * 60, timezone: 'America/New_York' },
+      { userId: 'kyiv-user', dailyMorningTime: 9 * 60, timezone: 'Europe/Kyiv', dailyEveningTime: 21 * 60 },
+      { userId: 'new-york-user', dailyMorningTime: 2 * 60, timezone: 'America/New_York', dailyEveningTime: 21 * 60 },
     ])
     await dailyMorningCron()
 
@@ -264,7 +272,7 @@ describe('daily.jobs product-scoped notifications', () => {
 
   it('does not duplicate the same local daily event across repeated ticks or restarts', async () => {
     mockNotificationPreferenceFindMany.mockResolvedValue([
-      { userId: 'absystem-user', dailyMorningTime: 9 * 60, timezone: 'Europe/Kyiv' },
+      { userId: 'absystem-user', dailyMorningTime: 9 * 60, timezone: 'Europe/Kyiv', dailyEveningTime: 21 * 60 },
     ])
     mockNotificationFindFirst
       .mockResolvedValueOnce(null)
@@ -279,7 +287,7 @@ describe('daily.jobs product-scoped notifications', () => {
 
   it('does not dispatch while another scheduler instance holds the canonical daily lock', async () => {
     mockNotificationPreferenceFindMany.mockResolvedValue([
-      { userId: 'absystem-user', dailyMorningTime: 9 * 60, timezone: 'Europe/Kyiv' },
+      { userId: 'absystem-user', dailyMorningTime: 9 * 60, timezone: 'Europe/Kyiv', dailyEveningTime: 21 * 60 },
     ])
     mockWithRuntimeAdvisoryLock.mockResolvedValue({ acquired: false, value: null })
 
@@ -330,8 +338,8 @@ describe('daily.jobs product-scoped notifications', () => {
     expect(mockEmit).not.toHaveBeenCalled()
   })
   it.each([
-    ['morning', '2026-12-09T10:58:00Z', true],   // 12:58 Kyiv, 3h58 late
-    ['morning', '2026-12-09T11:01:00Z', false],  // 13:01 Kyiv, 4h01 late
+    ['morning', '2026-12-09T18:59:00Z', true],   // 20:59 Kyiv, last minute before the evening reminder
+    ['morning', '2026-12-09T19:00:00Z', false],  // 21:00 Kyiv, the evening reminder owns this minute
     ['evening', '2026-12-09T19:59:00Z', true],   // 21:59 Kyiv, 59 min late
     ['evening', '2026-12-09T20:01:00Z', false],  // 22:01 Kyiv, inside quiet hours
   ])('catches up a missed %s reminder only inside its own window (%s)', async (kind, instant, expected) => {
@@ -356,9 +364,46 @@ describe('daily.jobs product-scoped notifications', () => {
 
   it('reads the local clock once per user regardless of the catch-up window length', async () => {
     mockNotificationPreferenceFindMany.mockResolvedValue([
-      { userId: 'u', timezone: 'Europe/Kyiv', dailyMorningTime: 9 * 60 },
+      { userId: 'u', timezone: 'Europe/Kyiv', dailyMorningTime: 9 * 60, dailyEveningTime: 21 * 60 },
     ])
     await dailyMorningCron()
     expect(mockGetMinutesInTimezone.mock.calls.filter(([, tz]) => tz === 'Europe/Kyiv').length).toBeLessThanOrEqual(2)
+  })
+
+  it('does not remind about a morning session already completed that day', async () => {
+    vi.setSystemTime(new Date('2026-12-09T15:00:00Z')) // 17:00 Kyiv, catch-up
+    mockNotificationPreferenceFindMany.mockResolvedValue([
+      { userId: 'u', timezone: 'Europe/Kyiv', dailyMorningTime: 9 * 60, dailyEveningTime: 21 * 60 },
+    ])
+    mockDailyEntryFindUnique.mockResolvedValue({ content: { morningMeta: { completedAt: '2026-12-09T06:30:00.000Z' } } })
+    await dailyMorningCron()
+    expect(mockScheduleDailyCycleOnce).not.toHaveBeenCalled()
+    expect(mockDailyEntryFindUnique).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId_date: { userId: 'u', date: expect.any(Date) } },
+    }))
+  })
+
+  it.each([
+    ['no entry today', null],
+    ['an unfinished morning draft', { content: { morning: { q1: 'a' }, morningMeta: { lastQuestionIndex: 1 } } }],
+    ['only the evening completed', { content: { eveningMeta: { completedAt: '2026-12-09T18:00:00.000Z' } } }],
+  ])('still reminds when there is %s', async (_label, entry) => {
+    vi.setSystemTime(new Date('2026-12-09T15:00:00Z'))
+    mockNotificationPreferenceFindMany.mockResolvedValue([
+      { userId: 'u', timezone: 'Europe/Kyiv', dailyMorningTime: 9 * 60, dailyEveningTime: 21 * 60 },
+    ])
+    mockDailyEntryFindUnique.mockResolvedValue(entry)
+    await dailyMorningCron()
+    expect(mockScheduleDailyCycleOnce).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    [9 * 60, 21 * 60, 719],
+    [9 * 60, 9 * 60, 0],
+    [9 * 60, 9 * 60 + 1, 0],
+    [23 * 60, 8 * 60, 539],
+    [Number.NaN, 21 * 60, 0],
+  ])('bounds the morning catch-up before the evening reminder (%i -> %i = %i)', (morning, evening, expected) => {
+    expect(resolveMorningMaxLateMinutes(morning, evening)).toBe(expected)
   })
 })

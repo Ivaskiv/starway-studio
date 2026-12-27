@@ -9,6 +9,7 @@ import { notificationService } from '../../notifications/NotificationService.js'
 import { ensureNotificationPreferenceTableAvailability,getMinutesInTimezone,getStartOfUtcDay,getWeekdayInTimezone,hasActiveSchedulerProductEntitlement,hasMentorNotificationAccess } from '../common.js'
 import { withRuntimeAdvisoryLock } from '../../../core/runtime/idempotency.js'
 import { getAccessControlState } from '../../../modules/access/control.service.js'
+import { getJournalDayAnchor, getSessionMeta } from '../../../modules/daily-cycle/helpers.js'
 
 function getLocalDateKey(now: Date, timezone: string): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -24,9 +25,29 @@ function getLocalDateKey(now: Date, timezone: string): string {
 const MINUTES_PER_DAY = 24 * 60
 // Maximum lateness (minutes after the configured local time) at which a missed
 // daily reminder is still delivered. The evening limit keeps delivery before
-// the 22:00 quiet hours. TODO(confirm with coach): final values.
-export const DAILY_MORNING_MAX_LATE_MINUTES = 240
+// the 22:00 quiet hours. TODO(confirm with coach): final evening value.
 export const DAILY_EVENING_MAX_LATE_MINUTES = 60
+
+/**
+ * A missed morning reminder is caught up until the user's own evening reminder,
+ * and never at or after it. Invalid times disable the catch-up (exact minute only).
+ */
+export function resolveMorningMaxLateMinutes(morningMinutes: number, eveningMinutes: number): number {
+  if (!Number.isFinite(morningMinutes) || !Number.isFinite(eveningMinutes)) return 0
+  const gap = (eveningMinutes - morningMinutes + MINUTES_PER_DAY) % MINUTES_PER_DAY
+  return Math.max(0, gap - 1)
+}
+
+// A reminder for a session that is already completed that day is noise.
+async function isMorningSessionCompleted(userId: string, scheduledAt: Date): Promise<boolean> {
+  const entry = await prisma.dailyEntry.findUnique({
+    where: { userId_date: { userId, date: getJournalDayAnchor(scheduledAt) } },
+    select: { content: true },
+  })
+  if (!entry) return false
+  const completedAt = getSessionMeta(entry.content, 'morning').completedAt
+  return typeof completedAt === 'string' && completedAt.trim().length > 0
+}
 
 /**
  * Returns the scheduled instant of the current local day when `now` is at most
@@ -90,14 +111,16 @@ export async function dailyMorningCron(): Promise<void> {
     select: {
       userId: true,
       dailyMorningTime: true,
+      dailyEveningTime: true,
       timezone: true,
     },
   }))
 
   await Promise.all(preferences.map(async (preference) => {
-    const scheduledAt = findCatchUpScheduledAt(now, preference.timezone, preference.dailyMorningTime, DAILY_MORNING_MAX_LATE_MINUTES)
+    const scheduledAt = findCatchUpScheduledAt(now, preference.timezone, preference.dailyMorningTime, resolveMorningMaxLateMinutes(preference.dailyMorningTime, preference.dailyEveningTime))
     if (!scheduledAt) return
     if (!(await hasActiveSchedulerProductEntitlement(preference.userId, ['stankey', 'absystem'])) && !(await getAccessControlState(preference.userId)).hasSubscription) return
+    if (await isMorningSessionCompleted(preference.userId, scheduledAt)) return
     console.info('[scheduler] morning telegram matched', {
       userId: preference.userId,
       timezone: preference.timezone,
