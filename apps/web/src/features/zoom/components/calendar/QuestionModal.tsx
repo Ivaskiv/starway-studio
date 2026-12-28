@@ -27,7 +27,7 @@ export function QuestionModal({
       onClose={onCancel}
       fitVisualViewport
       overlayClassName="bg-black/60"
-      containerClassName="z-[1000] items-center justify-center px-3 pt-[max(1rem,env(safe-area-inset-top))] pb-[calc(5.5rem+env(safe-area-inset-bottom))]"
+      containerClassName="z-[1000] items-center justify-center px-3 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]"
       panelClassName="flex max-h-full w-full max-w-lg flex-col overflow-hidden rounded-[28px] border border-white/10 bg-[#0d1117] p-0 shadow-[0_24px_80px_rgba(0,0,0,0.45)]"
     >
       <div className="shrink-0 border-b border-white/10 px-4 py-4">

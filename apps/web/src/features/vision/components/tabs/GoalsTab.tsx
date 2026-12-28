@@ -152,7 +152,7 @@ export function GoalsTab({ goals, compact = false }: { goals: WebMapGoal[]; comp
           <div className="flex flex-wrap gap-2"><Button variant="glass" color="muted" disabled={deleteGoalState.isLoading} onClick={() => setDeleteTarget(null)}>СКАСУВАТИ</Button><Button variant="glass" color="error" loading={deleteGoalState.isLoading} onClick={() => void handleDelete()}>{deleteTarget?.isMain ? 'ВСЕ ОДНО ВИДАЛИТИ' : 'ВИДАЛИТИ'}</Button></div>
         </section>
       </BaseModal>
-      <BaseModal isOpen={progressInfoOpen} onClose={() => setProgressInfoOpen(false)} fitVisualViewport containerClassName="z-[100] px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(5.5rem,calc(env(safe-area-inset-bottom)+4.5rem))]" panelClassName="max-h-[78dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-2xl border border-blue-400/25 bg-[#071b32] p-5 text-[var(--text-primary)] shadow-2xl">
+      <BaseModal isOpen={progressInfoOpen} onClose={() => setProgressInfoOpen(false)} fitVisualViewport containerClassName="z-[100] px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]" panelClassName="max-h-[78dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-2xl border border-blue-400/25 bg-[#071b32] p-5 text-[var(--text-primary)] shadow-2xl">
         <section role="dialog" aria-modal="true" aria-labelledby="goals-progress-explanation-title">
           <div className="flex items-start justify-between gap-3">
             <h3 id="goals-progress-explanation-title" className="text-base font-semibold tracking-wide">ЯК РАХУЄТЬСЯ ПРОГРЕС</h3>
