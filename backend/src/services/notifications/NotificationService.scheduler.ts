@@ -1,4 +1,5 @@
 import { NotificationChannel, type Prisma, type Notification, NotificationStatus, NotificationType, type NotificationJob, type User, } from '@starway/db/prisma-client'
+import { getDailyReminderCopy } from '../../lib/notifications/dailyReminderCopy.js'
 import { prisma } from '../../db/client.js'
 import { NotificationEvent } from './NotificationEvent.js'
 import { buildNotificationData, getNotificationDuplicateWindowStart, isCriticalNotificationTemplate, resolveNotificationTemplateKey, resolveNotificationType, } from './domain/notificationPolicy.js'
@@ -421,13 +422,13 @@ export abstract class NotificationServiceScheduler extends NotificationServiceQu
       })
     }
 
+    const handoffCopy = getDailyReminderCopy(input.session)
+
     return this.sendDirectTelegramNotification({
       userId: input.userId,
       type: input.session === 'morning' ? NotificationType.DAILY_MORNING : NotificationType.DAILY_EVENING,
-      title: input.session === 'morning' ? '🌅 Твій фокус' : '🌙 Що було найцінніше сьогодні?',
-      body: input.session === 'morning'
-        ? 'Один короткий крок уже визначений. Обери, де зручно продовжити: у mini app, на сайті або прямо тут у Telegram.'
-        : 'Закрий день одним коротким підсумком. Обери, де зручно завершити цикл: у mini app, на сайті або прямо тут у Telegram.',
+      title: handoffCopy.title,
+      body: handoffCopy.body,
       templateKey: `session_handoff_${input.session}_${dateKey}`,
       ctaActions: buildMentorTelegramActions({
         miniAppUrl,
