@@ -176,12 +176,12 @@ export function SessionSuccess({
                         className={
                           completionSummary.morningSaved
                             ? 'text-[var(--semantic-success)]'
-                            : 'text-[var(--semantic-warning)]'
+                            : 'text-[var(--text-muted)]'
                         }
                       >
                         {completionSummary.morningSaved
                           ? 'Збережено'
-                          : 'Немає підтвердження'}
+                          : 'Не було'}
                       </span>
                     </p>
                     <p className="flex items-center justify-between gap-2">
@@ -196,12 +196,12 @@ export function SessionSuccess({
                         className={
                           completionSummary.eveningSaved
                             ? 'text-[var(--semantic-success)]'
-                            : 'text-[var(--semantic-warning)]'
+                            : 'text-[var(--text-muted)]'
                         }
                       >
                         {completionSummary.eveningSaved
                           ? 'Збережено'
-                          : 'Немає підтвердження'}
+                          : 'Не було'}
                       </span>
                     </p>
                     <p className="flex items-center justify-between gap-2">
