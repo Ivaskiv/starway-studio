@@ -7,6 +7,7 @@ import BottomNav, {
   type BottomNavVariant,
 } from '@/components/miniapp/BottomNav'
 import { useSystemState } from '@/features/auth/hooks/useSystemState'
+import FeedbackLauncher from '@/features/feedback/components/FeedbackLauncher'
 import type { MiniAppPageId } from '@/features/social/types/miniapp'
 import DashboardSideRails from '@/layout/DashboardSideRails'
 
@@ -310,6 +311,8 @@ export default function MiniAppLayout({
           {children}
         </div>
       </div>
+
+      {activeTab === 'profile' ? null : <FeedbackLauncher screen={activeTab} />}
 
       <BottomNav
         activeTab={resolvedActiveTab}
