@@ -1,3 +1,6 @@
+import { getRealEmail } from '@/features/auth/utils/email'
+
+const realEmailName = (email: string | null | undefined): string | undefined => getRealEmail(email)?.split('@')[0]
 import { ROUTES } from '@/config/routes'
 import { useSystemState } from '@/features/auth/hooks/useSystemState'
 import { useAuth } from '@/features/auth/hooks/useAuth'
@@ -32,12 +35,13 @@ export default function AccountCabinetContent({
 
   if (!user) return null
 
-  const displayName = user.firstName || user.name || user.email?.split('@')[0] || 'Учень'
+  const displayName = user.firstName || user.name || realEmailName(user.email) || 'Учень'
   const initials = displayName.charAt(0).toUpperCase()
   const hasTelegram = Boolean(
     connections?.connections?.some(connection => connection.provider === 'telegram'),
   )
-  const hasEmail = Boolean(user.email && !user.email.startsWith('telegram-guest-'))
+  const realEmail = getRealEmail(user.email)
+  const hasEmail = Boolean(realEmail)
   const isPaid = Boolean(user.access?.isPaid || subscription?.isActive || accessControl?.hasSubscription)
   const isTrial = !isPaid && Boolean(trial?.isActive || user.access?.isTrial)
   const hasMentorAccess = Boolean(accessControl?.hasSubscription || isTrial || isPaid)
@@ -95,7 +99,7 @@ export default function AccountCabinetContent({
                   {planLabel}
                 </span>
               </div>
-              <p className="mt-1 truncate text-sm text-[var(--text-muted)]">{user.email ?? 'Email не додано'}</p>
+              <p className="mt-1 truncate text-sm text-[var(--text-muted)]">{realEmail ?? 'Email не додано'}</p>
               <p className="mt-1 text-xs text-[var(--text-muted)]">
                 {hasMentorAccess ? 'Доступ до ABsystem активний' : 'Доступ до ABsystem не активний'}
               </p>
