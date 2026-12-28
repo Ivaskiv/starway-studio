@@ -47,7 +47,11 @@ export type GamificationEventType =
 
 export type PathHistoryKind = 'morning' | 'evening' | 'day' | 'action' | 'microTask' | 'wheel' | 'mentorChat' | 'rhythm' | 'battle' | 'other'
 
+export type PathBadgeKey = 'morning' | 'evening' | 'fullDay' | 'wheel' | 'coach'
+
 export interface PathView {
+  levels: Array<{ level: number; title: string; stage: string; meaning: string; startsAt: number; reached: boolean }>
+  badges: Record<PathBadgeKey, boolean>
   points: number
   level: { level: number; title: string; stage: string; meaning: string; startsAt: number }
   next: { title: string; stage: string; pointsLeft: number; approxFullDays: number; startsAt: number } | null

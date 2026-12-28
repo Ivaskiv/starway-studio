@@ -14,7 +14,12 @@ export interface PathHistoryItem {
   days?: number
 }
 
+export type PathBadgeKey = 'morning' | 'evening' | 'fullDay' | 'wheel' | 'coach'
+
 export interface PathView {
+  levels: Array<{ level: number; title: string; stage: string; meaning: string; startsAt: number; reached: boolean }>
+  /** Real conditions only: each badge is derived from the award journal. */
+  badges: Record<PathBadgeKey, boolean>
   points: number
   level: { level: number; title: string; stage: string; meaning: string; startsAt: number }
   next: { title: string; stage: string; pointsLeft: number; approxFullDays: number; startsAt: number } | null
@@ -41,7 +46,7 @@ export function classifyAwardKey(awardKey: string): { kind: PathHistoryKind; day
 }
 
 export async function getPathView(userId: string): Promise<PathView> {
-  const [profile, rhythm, awards] = await Promise.all([
+  const [profile, rhythm, awards, kinds] = await Promise.all([
     getProfile(userId),
     getRhythm(userId),
     prisma.gamificationAward.findMany({
@@ -50,13 +55,34 @@ export async function getPathView(userId: string): Promise<PathView> {
       take: HISTORY_LIMIT,
       select: { awardKey: true, xp: true, createdAt: true },
     }),
+    prisma.gamificationAward.findMany({
+      where: { userId, OR: [{ awardKey: { startsWith: 'daily:' } }, { awardKey: { startsWith: 'wheel:' } }, { awardKey: { startsWith: 'mentor:' } }] },
+      select: { awardKey: true },
+      take: 2000,
+    }),
   ])
+  const seen = new Set(kinds.map(item => classifyAwardKey(item.awardKey).kind))
   const points = profile.mindXP
   const current = [...LEVEL_RULES].reverse().find(rule => points >= rule.xpThreshold) ?? LEVEL_RULES[0]
   const upcoming = LEVEL_RULES.find(rule => rule.level === current.level + 1) ?? null
   const pointsLeft = upcoming ? Math.max(0, upcoming.xpThreshold - points) : 0
 
   return {
+    levels: LEVEL_RULES.map(rule => ({
+      level: rule.level,
+      title: rule.title,
+      stage: rule.stage,
+      meaning: rule.meaning,
+      startsAt: rule.xpThreshold,
+      reached: points >= rule.xpThreshold,
+    })),
+    badges: {
+      morning: seen.has('morning'),
+      evening: seen.has('evening'),
+      fullDay: seen.has('day'),
+      wheel: seen.has('wheel'),
+      coach: seen.has('mentorChat'),
+    },
     points,
     level: { level: current.level, title: current.title, stage: current.stage, meaning: current.meaning, startsAt: current.xpThreshold },
     next: upcoming
