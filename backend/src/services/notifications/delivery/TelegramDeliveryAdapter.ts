@@ -7,7 +7,7 @@ import {
   formatTelegramMessage,
   type TelegramMessage,
 } from '../../../lib/telegram/messageFormatter.js'
-import type { DeliveryMessage, DeliveryUser } from './types.js'
+import type { DeliveryMessage, DeliveryUser, TelegramSendOptions } from './types.js'
 
 function isSafeTelegramWebAppUrl(value: string): boolean {
   try {
@@ -101,21 +101,21 @@ function buildText(message: DeliveryMessage): TelegramMessage {
   })
 }
 
-function resolveChatId(user: DeliveryUser) {
+export function resolveTelegramChatId(user: DeliveryUser) {
   return user.telegramLinks[0]?.chatId ?? user.telegramChatId ?? user.telegramUserId ?? null
 }
 
 export class TelegramDeliveryAdapter {
-  async send(user: DeliveryUser, message: DeliveryMessage): Promise<boolean> {
-    const chatId = resolveChatId(user)
+  async send(user: DeliveryUser, message: DeliveryMessage, options?: TelegramSendOptions): Promise<boolean> {
+    const chatId = resolveTelegramChatId(user)
     if (!chatId) return false
 
     try {
       const renderer = new TelegramConversationRenderer()
       const text = buildText(message)
 
-      return renderer.renderOutbound(
-        { chatId, transportBot: bot },
+      return await renderer.renderOutbound(
+        { chatId, transportBot: bot, ...(options?.onDelivered ? { onDelivered: options.onDelivered } : {}) },
         {
           text: null,
           buttons: buildButtons(message),

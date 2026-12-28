@@ -8,6 +8,8 @@ import { trackEvent } from '../../modules/events/service.js'
 import { resolveUserState } from '../../modules/telegram-mentor/handlers/start.js'
 import { NotificationEvent } from './NotificationEvent.js'
 import { notificationDeliveryLayer } from './delivery/NotificationDeliveryLayer.js'
+import { replacePreviousTelegramReminders } from './delivery/TelegramReminderReplacer.js'
+import { isReplaceableReminderType } from './domain/reminderReplacement.js'
 import { buildNotificationData, getNotificationDuplicateWindowStart, isCriticalNotificationTemplate, resolveNotificationTemplateKey, resolveNotificationType, resolveCrossChannelNotificationKey, } from './domain/notificationPolicy.js'
 import { notificationPreferenceRepository } from './repositories/NotificationPreferenceRepository.js'
 import { notificationJobService } from './services/NotificationJobService.js'
@@ -594,6 +596,8 @@ export abstract class NotificationServiceQueue extends NotificationServiceBase {
     const flowTimerId = persisted.event === NotificationEvent.AB_TEST_FOLLOWUP
       ? asString(payload?.flow_timer_id ?? payload?.flowTimerId)
       : null
+    const replaceable = isReplaceableReminderType(type)
+    const deliveredMessageIds: string[] = []
     const sent = persisted.event === NotificationEvent.AB_TEST_FOLLOWUP
       && flowTimerId
       && FOCUS_DOJIM_TIMER_IDS.includes(flowTimerId as (typeof FOCUS_DOJIM_TIMER_IDS)[number])
@@ -603,14 +607,23 @@ export abstract class NotificationServiceQueue extends NotificationServiceBase {
         flowTimerId: flowTimerId as AbTestFollowupTimerId,
         payload,
       })
-      : await notificationDeliveryLayer.sendTelegram(user, message)
+      : replaceable
+        ? await notificationDeliveryLayer.sendTelegram(user, message, {
+          onDelivered: (receipt) => {
+            if (receipt.messageId) deliveredMessageIds.push(receipt.messageId)
+          },
+        })
+        : await notificationDeliveryLayer.sendTelegram(user, message)
 
-    await this.createNotification({
+    const telegramRecord = await this.createNotification({
       userId: user.id,
       type,
       title: message.title,
       body: message.body,
-      data: buildNotificationData(persisted.event, payload, message),
+      data: {
+        ...buildNotificationData(persisted.event, payload, message),
+        ...(deliveredMessageIds.length ? { telegramMessageIds: deliveredMessageIds } : {}),
+      },
       templateKey,
       channel: NotificationChannel.TELEGRAM,
       status: sent ? NotificationStatus.SENT : NotificationStatus.FAILED,
@@ -619,6 +632,16 @@ export abstract class NotificationServiceQueue extends NotificationServiceBase {
 
     if (!sent) {
       throw new Error('notification_delivery_failed')
+    }
+
+    if (replaceable && telegramRecord?.id) {
+      // The new reminder is already delivered; clearing older ones must never fail the job.
+      await replacePreviousTelegramReminders({ user, currentNotificationId: telegramRecord.id }).catch((error: unknown) => {
+        console.warn('[notifications] previous reminders were not replaced', {
+          userId: user.id,
+          reason: error instanceof Error ? error.name : 'unknown_error',
+        })
+      })
     }
 
     await markCrossChannelNotificationSent(user.id, crossChannelKey, 'telegram')

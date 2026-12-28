@@ -47,6 +47,8 @@ function mapButtonsToReplyMarkup(buttons: ConversationButton[]) {
 type OutboundRenderTarget = {
   chatId: string
   transportBot?: Telegraf
+  /** Called once per text/card message that was actually sent. */
+  onDelivered?: (receipt: { messageId: string | null }) => Promise<void> | void
 }
 
 export class TelegramConversationRenderer {
@@ -211,7 +213,7 @@ export class TelegramConversationRenderer {
       const sent = await sendDedupedTelegramMessage(chatId, response.text, {
         reply_markup: mapButtonsToReplyMarkup(response.buttons),
         link_preview_options: { is_disabled: true },
-      }, transportBot)
+      }, transportBot, target.onDelivered)
       rendered = rendered || sent
     }
 
@@ -224,7 +226,7 @@ export class TelegramConversationRenderer {
         ...(cardButtons.length
           ? { reply_markup: mapButtonsToReplyMarkup(cardButtons) }
           : {}),
-      }, transportBot)
+      }, transportBot, target.onDelivered)
       rendered = rendered || sent
     }
 
