@@ -75,7 +75,14 @@ export default function PathScreen() {
     setPopup(null)
   }
 
-  if (!path) return <div className="px-4 pt-5 text-sm text-[var(--text-muted)]">{PATH_TEXT.screenTitle}</div>
+  if (!path) {
+    return (
+      <div className="px-4 pt-5">
+        <p className="text-[11px] uppercase tracking-[0.22em] text-[var(--text-muted)]">{PATH_TEXT.screenTitle}</p>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">{PATH_TEXT.subtitle}</p>
+      </div>
+    )
+  }
 
   const span = path.next ? path.next.startsAt - path.level.startsAt : 0
   const done = path.points - path.level.startsAt
