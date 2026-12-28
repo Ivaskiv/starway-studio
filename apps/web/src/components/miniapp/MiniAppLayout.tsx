@@ -50,8 +50,9 @@ const START_PARAM_ROUTE_MAP: Readonly<Record<string, string>> = {
 const COACH_TAB_BY_HASH: Readonly<
   Partial<Record<string, BottomNavTab>>
 > = {
+  '#notifications': 'notifications',
   '#participants': 'participants',
-  '#battle': 'battle',
+  '#battle': 'more',
   '#analytics': 'analytics',
   '#more': 'more',
 }
@@ -278,6 +279,7 @@ export default function MiniAppLayout({
     (tab: BottomNavTab) => {
       if (navVariant === 'coach') {
         switch (tab) {
+          case 'notifications':
           case 'participants':
           case 'battle':
           case 'analytics':

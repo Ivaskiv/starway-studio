@@ -102,3 +102,96 @@ export function feedbackScreenFromPath(pathname: string): string {
     .replace(/-+$/g, '')
   return slug || 'home'
 }
+
+/** Statuses as stored by the backend. NEW and NOTIFIED are system states shown to the coach as one. */
+export type FeedbackStatusCode = 'NEW' | 'NOTIFIED' | 'IN_PROGRESS' | 'DONE'
+export type FeedbackStatusTone = 'new' | 'progress' | 'done'
+
+export const FEEDBACK_STATUS_VIEW: Record<FeedbackStatusCode, { label: string; tone: FeedbackStatusTone }> = {
+  NEW: { label: 'Нова', tone: 'new' },
+  NOTIFIED: { label: 'Нова', tone: 'new' },
+  IN_PROGRESS: { label: 'У роботі', tone: 'progress' },
+  DONE: { label: 'Враховано', tone: 'done' },
+}
+
+export function feedbackStatusView(status: string): { label: string; tone: FeedbackStatusTone } {
+  return FEEDBACK_STATUS_VIEW[status as FeedbackStatusCode] ?? FEEDBACK_STATUS_VIEW.NEW
+}
+
+/** Statuses the coach can set from a card, in the order of the workflow. */
+export const COACH_STATUS_ACTIONS = [
+  { status: 'IN_PROGRESS', label: 'Взяти в роботу' },
+  { status: 'DONE', label: 'Враховано' },
+] as const
+
+export type CoachSettableStatus = (typeof COACH_STATUS_ACTIONS)[number]['status']
+
+/** The next step the coach can take for a given status; none once the feedback is done. */
+export function nextCoachStatusAction(status: string): (typeof COACH_STATUS_ACTIONS)[number] | null {
+  const view = feedbackStatusView(status)
+  if (view.tone === 'new') return COACH_STATUS_ACTIONS[0]
+  if (view.tone === 'progress') return COACH_STATUS_ACTIONS[1]
+  return null
+}
+
+export type RatingTone = 'good' | 'warn' | 'bad'
+
+export function ratingTone(rating: number): RatingTone {
+  if (rating <= FEEDBACK_RULES.lowRatingUpTo) return 'bad'
+  return rating === 3 ? 'warn' : 'good'
+}
+
+export const feedbackRatingText = (rating: number): string => `${rating} з ${FEEDBACK_RULES.maxRating}`
+
+export const feedbackCategoryLabel = (code: string): string =>
+  FEEDBACK_CATEGORIES.find((category) => category.code === code)?.label ?? code
+
+/** Human names for screen slugs the clients send (see feedbackScreenFromPath). */
+const SCREEN_LABELS: ReadonlyArray<readonly [prefix: string, label: string]> = [
+  ['miniapp-profile', 'Профіль'],
+  ['miniapp-zoom-calendar', 'Календар'],
+  ['miniapp-library', 'Бібліотека'],
+  ['miniapp-tracker', 'Трекер'],
+  ['miniapp-ai', 'Ментор'],
+  ['miniapp-focus', 'ФОКУС'],
+  ['miniapp-home', 'Головна'],
+  ['miniapp', 'Застосунок'],
+  ['dashboard', 'Кабінет'],
+  ['home', 'Головна'],
+  ['profile', 'Профіль'],
+]
+
+export function feedbackScreenLabel(screen: string | null): string {
+  if (!screen) return 'Застосунок'
+  return SCREEN_LABELS.find(([prefix]) => screen === prefix || screen.startsWith(`${prefix}-`))?.[1] ?? 'Застосунок'
+}
+
+const MS_PER_DAY = 86_400_000
+
+/** Calendar-day distance in the viewer's time zone: today and yesterday are named, older ones show a date. */
+export function formatFeedbackWhen(iso: string, now: Date = new Date()): string {
+  const created = new Date(iso)
+  if (Number.isNaN(created.getTime())) return ''
+  const startOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+  const days = Math.round((startOfDay(now) - startOfDay(created)) / MS_PER_DAY)
+  const time = created.toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit', hour12: false })
+  if (days <= 0) return time
+  if (days === 1) return 'вчора'
+  return created.toLocaleDateString('uk-UA', { day: 'numeric', month: 'short' })
+}
+
+export const COACH_INBOX_COPY = {
+  title: 'Сповіщення',
+  subtitle: 'Відгуки клієнтів',
+  needsAttention: 'Потребують уваги',
+  totalFeedback: 'Усього відгуків',
+  empty: 'Нових відгуків немає.',
+  error: 'Не вдалося завантажити відгуки.',
+  retry: 'Спробувати ще раз',
+  loading: 'Завантажуємо відгуки…',
+  statusError: 'Не вдалося змінити статус.',
+  noText: 'Без коментаря',
+  period: 'За 30 днів',
+} as const
+
+export const COACH_INBOX_PERIOD_DAYS = 30

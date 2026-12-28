@@ -125,6 +125,7 @@ describe('canonical coach main menu', () => {
     const { reply_markup } = buildCoachMainMenuReplyMarkup('EXPERT', url)
     expect(reply_markup.inline_keyboard).toEqual([
       [expect.objectContaining({ text: 'ZOOM КАЛЕНДАР', web_app: { url } })],
+      [expect.objectContaining({ text: 'СПОВІЩЕННЯ', web_app: { url: `${url}#notifications` } })],
       [expect.objectContaining({ text: 'УЧАСНИКИ', web_app: { url: `${url}#participants` } }), expect.objectContaining({ text: 'BATTLE', web_app: { url: `${url}#battle` } })],
       [expect.objectContaining({ text: 'АНАЛІТИКА', web_app: { url: `${url}#analytics` } }), expect.objectContaining({ text: 'ЩЕ', web_app: { url: `${url}#more` } })],
     ])

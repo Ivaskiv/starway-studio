@@ -544,6 +544,9 @@ describe('registerCoachBotHandlers', () => {
         expect.objectContaining({ text: 'ZOOM КАЛЕНДАР' }),
       ],
       [
+        expect.objectContaining({ text: 'СПОВІЩЕННЯ' }),
+      ],
+      [
         expect.objectContaining({ text: 'УЧАСНИКИ' }),
         expect.objectContaining({ text: 'BATTLE' }),
       ],
@@ -555,6 +558,7 @@ describe('registerCoachBotHandlers', () => {
     expect(payload.reply_markup).not.toHaveProperty('keyboard')
     expect(keyboard.flat().map((button) => button.text)).toEqual([
       'ZOOM КАЛЕНДАР',
+      'СПОВІЩЕННЯ',
       'УЧАСНИКИ',
       'BATTLE',
       'АНАЛІТИКА',
@@ -562,6 +566,7 @@ describe('registerCoachBotHandlers', () => {
     ])
     expect(keyboard.flat().map((button) => button.web_app?.url)).toEqual([
       'https://miniapp.example/miniapp/zoom-calendar?dl=coach-zoom-token&zoomRole=coach',
+      'https://miniapp.example/miniapp/zoom-calendar?dl=coach-zoom-token&zoomRole=coach#notifications',
       'https://miniapp.example/miniapp/zoom-calendar?dl=coach-zoom-token&zoomRole=coach#participants',
       'https://miniapp.example/miniapp/zoom-calendar?dl=coach-zoom-token&zoomRole=coach#battle',
       'https://miniapp.example/miniapp/zoom-calendar?dl=coach-zoom-token&zoomRole=coach#analytics',
@@ -634,7 +639,7 @@ describe('registerCoachBotHandlers', () => {
       const main = getReplyCall(ctx, 1)
       expect(main.text).not.toContain('<b>ПОТРЕБУЄ УВАГИ')
       expect(getInlineKeyboard(main.payload).flat().map((button) => button.text)).toEqual([
-        'ZOOM КАЛЕНДАР', 'УЧАСНИКИ', 'BATTLE', 'АНАЛІТИКА', 'ЩЕ',
+        'ZOOM КАЛЕНДАР', 'СПОВІЩЕННЯ', 'УЧАСНИКИ', 'BATTLE', 'АНАЛІТИКА', 'ЩЕ',
       ])
       if (count === 0) return
 

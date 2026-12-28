@@ -4,7 +4,7 @@ import { formatWeekRange } from './coachPanelPresentation'
 export interface CoachPanelHeaderProps {
   coachHeaderName: string
   canManageZoom: boolean
-  activeCoachScreen: 'calendar' | 'participants' | 'battle' | 'analytics' | 'more'
+  activeCoachScreen: 'calendar' | 'notifications' | 'participants' | 'battle' | 'analytics' | 'more'
   calendarMode: 'calendar' | 'availability'
   weekFrom: string
   onCreateSession: (date: Date) => void

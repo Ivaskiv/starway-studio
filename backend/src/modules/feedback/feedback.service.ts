@@ -71,6 +71,27 @@ export async function submitFeedback(userId: string, body: unknown): Promise<Fee
 }
 
 export const FEEDBACK_SUMMARY_ROLES: readonly string[] = ['EXPERT', 'SUPERADMIN']
+
+/** Ratings up to this value are urgent: they reach the coach right away and count as "needs attention". */
+export const FEEDBACK_URGENT_RATING_MAX = 2
+
+/** NEW and NOTIFIED are system states; the coach moves a feedback to IN_PROGRESS and then DONE. */
+export const COACH_FEEDBACK_STATUSES = ['IN_PROGRESS', 'DONE'] as const
+export type CoachFeedbackStatus = (typeof COACH_FEEDBACK_STATUSES)[number]
+const UNHANDLED_STATUSES = ['NEW', 'NOTIFIED'] as const
+const FEEDBACK_ID_PATTERN = /^[0-9a-f-]{36}$/i
+
+export function parseCoachFeedbackStatus(raw: unknown): CoachFeedbackStatus | null {
+  return COACH_FEEDBACK_STATUSES.find((status) => status === raw) ?? null
+}
+
+export const isFeedbackId = (raw: unknown): raw is string => typeof raw === 'string' && FEEDBACK_ID_PATTERN.test(raw)
+
+/** Idempotent: setting the same status again is a no-op that still reports success. */
+export async function setFeedbackStatus(id: string, status: CoachFeedbackStatus): Promise<'ok' | 'not_found'> {
+  const { count } = await prisma.appFeedback.updateMany({ where: { id }, data: { status } })
+  return count === 1 ? 'ok' : 'not_found'
+}
 const SUMMARY_DEFAULT_DAYS = 30
 const SUMMARY_MAX_DAYS = 365
 const SUMMARY_RECENT_LIMIT = 50
@@ -78,6 +99,7 @@ const SUMMARY_RECENT_LIMIT = 50
 export type FeedbackSummary = {
   days: number
   total: number
+  needsAttention: number
   average: number | null
   byRating: Record<number, number>
   byCategory: Record<string, number>
@@ -87,6 +109,7 @@ export type FeedbackSummary = {
     category: string
     text: string | null
     screen: string | null
+    status: string
     createdAt: string
     author: string
   }>
@@ -101,16 +124,19 @@ export function parseSummaryDays(raw: unknown): number {
 /** Aggregates are computed by the database; only the latest rows are loaded. */
 export async function getFeedbackSummary(days: number, now: Date = new Date()): Promise<FeedbackSummary> {
   const where = { createdAt: { gte: new Date(now.getTime() - days * 86_400_000) } }
-  const [ratings, categories, average, recent] = await Promise.all([
+  const [ratings, categories, average, needsAttention, recent] = await Promise.all([
     prisma.appFeedback.groupBy({ by: ['rating'], where, _count: { _all: true } }),
     prisma.appFeedback.groupBy({ by: ['category'], where, _count: { _all: true } }),
     prisma.appFeedback.aggregate({ where, _avg: { rating: true } }),
+    prisma.appFeedback.count({
+      where: { ...where, rating: { lte: FEEDBACK_URGENT_RATING_MAX }, status: { in: [...UNHANDLED_STATUSES] } },
+    }),
     prisma.appFeedback.findMany({
       where,
       orderBy: { createdAt: 'desc' },
       take: SUMMARY_RECENT_LIMIT,
       select: {
-        id: true, rating: true, category: true, text: true, screen: true, createdAt: true,
+        id: true, rating: true, category: true, text: true, screen: true, status: true, createdAt: true,
         user: { select: { firstName: true, lastName: true, telegramUserName: true } },
       },
     }),
@@ -122,6 +148,7 @@ export async function getFeedbackSummary(days: number, now: Date = new Date()): 
   return {
     days,
     total: Object.values(byRating).reduce((sum, count) => sum + count, 0),
+    needsAttention,
     average: average._avg.rating === null ? null : Math.round(average._avg.rating * 10) / 10,
     byRating,
     byCategory,
@@ -131,6 +158,7 @@ export async function getFeedbackSummary(days: number, now: Date = new Date()): 
       category: row.category,
       text: row.text,
       screen: row.screen,
+      status: row.status,
       createdAt: row.createdAt.toISOString(),
       author: [row.user.firstName, row.user.lastName].filter(Boolean).join(' ').trim()
         || (row.user.telegramUserName ? `@${row.user.telegramUserName}` : 'Користувач'),
