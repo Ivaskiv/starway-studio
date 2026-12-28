@@ -1,15 +1,21 @@
 import { NotificationEvent } from './NotificationEvent.js'
+import { RETIRED_NOTIFICATION_EVENTS, isGamificationNotificationsEnabled } from '../../modules/gamification/gamification.rules.js'
 import { notificationPreferenceRepository } from './repositories/NotificationPreferenceRepository.js'
 import type { DeliveryMessage, DeliveryUser } from './delivery/types.js'
 import type { EventPayload } from './NotificationService.foundation.js'
 import { NotificationServiceScheduler } from './NotificationService.scheduler.js'
 import { buildNotificationMessage } from './NotificationService.message.js'
 
+const isRetiredGamificationEvent = (event: NotificationEvent): boolean =>
+  (RETIRED_NOTIFICATION_EVENTS as readonly string[]).includes(event)
+
 export class NotificationService extends NotificationServiceScheduler {
   protected isEventEnabledByPreferences(
     event: NotificationEvent,
     preferences: Awaited<ReturnType<typeof notificationPreferenceRepository.ensureForUser>>,
   ) {
+    if (isRetiredGamificationEvent(event)) return false
+    if (!isGamificationNotificationsEnabled() && (event === NotificationEvent.LEVEL_UP || event === NotificationEvent.STREAK_MILESTONE)) return false
     switch (event) {
       case NotificationEvent.DAILY_MORNING_DUE:
         return preferences.dailyMorningEnabled

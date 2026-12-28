@@ -1,3 +1,4 @@
+import { getRhythm } from './rhythm.js'
 import type { Prisma } from '@starway/db/prisma-client'
 import { prisma } from '../../db/client.js'
 import { LEVELS, getXpToNextLevel, resolveLevel } from './level.system.js'
@@ -8,10 +9,11 @@ import type {
   GamificationSummaryView,
 } from './types.js'
 import { getUserStreaks } from '../streak/service.js'
+import { POINTS } from './gamification.rules.js'
 
 type BattleWinRewardDbClient = Pick<Prisma.TransactionClient, 'gamificationProfile' | 'streak'>
-const BATTLE_WIN_REWARD = { mindXP: 100, neuroGems: 20 } as const
-const BATTLE_SHARED_REWARD = { mindXP: 50, neuroGems: 10 } as const
+const BATTLE_WIN_REWARD = { mindXP: POINTS.battleWin, neuroGems: 0 } as const
+const BATTLE_SHARED_REWARD = { mindXP: POINTS.battleShared, neuroGems: 0 } as const
 
 async function ensureProfile(userId: string) {
   return prisma.gamificationProfile.upsert({
@@ -246,11 +248,38 @@ export async function getProfile(userId: string): Promise<GamificationProfileVie
   }
 }
 
+export interface AwardOptions {
+  /** Journal key: a repeated key grants nothing. */
+  awardKey?: string
+  /** At most `max` awards whose key starts with `prefix` (the per-day limit of an event). */
+  limit?: { prefix: string; max: number }
+}
+
 export async function applyRewardInTransaction(
-  client: Pick<Prisma.TransactionClient, 'gamificationProfile'>,
+  client: Pick<Prisma.TransactionClient, 'gamificationProfile'> & Partial<Pick<Prisma.TransactionClient, 'gamificationAward'>>,
   userId: string,
   reward: RewardPayload,
+  options: AwardOptions = {},
 ) {
+  if (options.awardKey) {
+    if (!client.gamificationAward) throw new Error('award_journal_unavailable')
+    if (options.limit) {
+      const used = await client.gamificationAward.count({ where: { userId, awardKey: { startsWith: options.limit.prefix } } })
+      if (used >= options.limit.max) return null
+    }
+    // ON CONFLICT DO NOTHING: a repeated key grants nothing and does not abort the transaction.
+    const claimed = await client.gamificationAward.createMany({
+      data: [{
+        userId,
+        awardKey: options.awardKey,
+        xp: reward.xp ?? 0,
+        bitMind: reward.bitMind ?? 0,
+        neuroGems: reward.neuroGems ?? 0,
+      }],
+      skipDuplicates: true,
+    })
+    if (claimed.count === 0) return null
+  }
   await client.gamificationProfile.upsert({ where: { userId }, update: {}, create: { userId } })
   const updateData: Prisma.GamificationProfileUpdateInput = {}
   if (reward.bitMind) updateData.bitMind = { increment: reward.bitMind }
@@ -268,40 +297,35 @@ export async function applyRewardInTransaction(
   return { updated, level, event: { userId, previousLevel, nextLevel: updated.level, previousXp, nextXp: updated.mindXP } }
 }
 
+/** Applies a reward once per award key and reports whether anything was granted. */
+export async function grantReward(
+  userId: string,
+  reward: RewardPayload,
+  options: AwardOptions = {},
+): Promise<{ granted: boolean; profile: GamificationProfileView }> {
+  const applied = await prisma.$transaction(tx => applyRewardInTransaction(tx, userId, reward, options))
+  if (!applied) return { granted: false, profile: await getProfile(userId) }
+  const { updated, level, event } = applied
+  await onXpGained(event)
+  const streak = await getDailyStreak(userId)
+  return {
+    granted: true,
+    profile: {
+      ...updated,
+      xpToNextLevel: getXpToNextLevel(updated.mindXP),
+      levelTitle: level.title,
+      unlocks: level.unlocks,
+      currentStreakDays: streak?.current ?? undefined,
+    },
+  }
+}
+
 export async function applyReward(
   userId: string,
   reward: RewardPayload,
-  options: { awardKey?: string } = {},
+  options: AwardOptions = {},
 ): Promise<GamificationProfileView> {
-  const applied = await prisma.$transaction(async (tx) => {
-    if (options.awardKey) {
-      // ON CONFLICT DO NOTHING: a repeated key grants nothing and does not abort the transaction.
-      const claimed = await tx.gamificationAward.createMany({
-        data: [{
-          userId,
-          awardKey: options.awardKey,
-          xp: reward.xp ?? 0,
-          bitMind: reward.bitMind ?? 0,
-          neuroGems: reward.neuroGems ?? 0,
-        }],
-        skipDuplicates: true,
-      })
-      if (claimed.count === 0) return null
-    }
-    return applyRewardInTransaction(tx, userId, reward)
-  })
-  if (!applied) return getProfile(userId)
-  const { updated, level, event } = applied
-  await onXpGained(event)
-  const xpToNextLevel = getXpToNextLevel(updated.mindXP)
-  const streak = await getDailyStreak(userId)
-  return {
-    ...updated,
-    xpToNextLevel,
-    levelTitle: level.title,
-    unlocks: level.unlocks,
-    currentStreakDays: streak?.current ?? undefined,
-  }
+  return (await grantReward(userId, reward, options)).profile
 }
 
 export async function getStreakSummary(userId: string) {
@@ -329,10 +353,9 @@ export async function getStreakSummary(userId: string) {
 
 export async function getSummary(userId: string): Promise<GamificationSummaryView> {
   await ensureProfile(userId)
-  const [profile, streak, entryStreak] = await Promise.all([
+  const [profile, rhythm] = await Promise.all([
     prisma.gamificationProfile.findUnique({ where: { userId } }),
-    getDailyStreak(userId),
-    getDailyEntryStreak(userId),
+    getRhythm(userId),
   ])
 
   if (!profile) {
@@ -343,19 +366,13 @@ export async function getSummary(userId: string): Promise<GamificationSummaryVie
   const nextLevel = LEVELS.find(item => item.level === level.level + 1) ?? null
   const currentLevelXp = Math.max(0, profile.mindXP - level.xpThreshold)
   const nextLevelXp = nextLevel ? Math.max(0, nextLevel.xpThreshold - level.xpThreshold) : 0
-  const resolvedCurrent = Math.max(streak?.current ?? 0, entryStreak.current)
-  const resolvedLongest = Math.max(streak?.longest ?? 0, entryStreak.longest)
-  const streakLastAt = streak?.lastAt ? new Date(streak.lastAt) : null
-  const lastActivityAt = [streakLastAt, entryStreak.lastAt].filter(Boolean).sort((a, b) => b!.getTime() - a!.getTime())[0] ?? null
-  const streakAtRisk = Boolean(
-    resolvedCurrent > 3 && lastActivityAt && !isToday(lastActivityAt),
-  )
 
   return {
+    // One rhythm calculation for the app and for messages.
     streak: {
-      current: resolvedCurrent,
-      longest: resolvedLongest,
-      lastActivityAt: lastActivityAt?.toISOString() ?? null,
+      current: rhythm.current,
+      longest: rhythm.record,
+      lastActivityAt: null,
     },
     xp: {
       total: profile.mindXP,
@@ -368,7 +385,7 @@ export async function getSummary(userId: string): Promise<GamificationSummaryVie
       neuroGems: profile.neuroGems,
     },
     flags: {
-      streakAtRisk,
+      streakAtRisk: false,
       levelUpAvailable: false,
     },
   }
@@ -385,6 +402,3 @@ export async function getLevelState(userId: string) {
   }
 }
 
-export async function awardStreakBonus(userId: string) {
-  return applyReward(userId, { xp: 30 })
-}

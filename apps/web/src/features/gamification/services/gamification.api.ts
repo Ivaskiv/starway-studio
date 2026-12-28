@@ -1,5 +1,5 @@
 import { api } from '@/services/api'
-import type { GamificationEventType, GamificationProfile, GamificationSummary, StreakSummary } from '../types'
+import type { GamificationEventType, GamificationProfile, PathView, GamificationSummary, StreakSummary } from '../types'
 
 export const gamificationApi = api.injectEndpoints({
   endpoints: (builder) => ({
@@ -18,6 +18,11 @@ export const gamificationApi = api.injectEndpoints({
       transformResponse: (response: { success: boolean; summary: StreakSummary }) => response.summary,
       providesTags: ['Streak'],
     }),
+    getPath: builder.query<PathView, void>({
+      query: () => '/gamification/path',
+      transformResponse: (response: { success: boolean; path: PathView }) => response.path,
+      providesTags: ['GamificationProfile', 'Streak', 'UserProgress'],
+    }),
     emitGamificationEvent: builder.mutation<GamificationSummary, { event: GamificationEventType; source?: 'web' | 'miniapp' | 'tg' }>({
       query: ({ event, source = 'web' }) => ({
         url: '/gamification/events',
@@ -32,6 +37,7 @@ export const gamificationApi = api.injectEndpoints({
 
 export const {
   useEmitGamificationEventMutation,
+  useGetPathQuery,
   useGetProfileQuery,
   useGetSummaryQuery,
   useGetUserStreakQuery,

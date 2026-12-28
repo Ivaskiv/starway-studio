@@ -45,6 +45,7 @@ const START_PARAM_ROUTE_MAP: Readonly<Record<string, string>> = {
   profile: '/miniapp/profile',
   subscription: '/miniapp/profile?panel=subscription',
   level_up: '/miniapp/profile?panel=level_up',
+  path: '/miniapp/profile?panel=path',
 }
 
 const COACH_TAB_BY_HASH: Readonly<

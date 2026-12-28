@@ -634,12 +634,12 @@ describe('battle.service', () => {
       where: { userId: 'user-1' },
       create: {
         userId: 'user-1',
-        mindXP: 100,
-        neuroGems: 20,
+        mindXP: 30,
+        neuroGems: 0,
       },
       update: {
-        mindXP: { increment: 100 },
-        neuroGems: { increment: 20 },
+        mindXP: { increment: 30 },
+        neuroGems: { increment: 0 },
       },
     })
     expect(mockStreakCreate).toHaveBeenCalledWith({
@@ -803,12 +803,12 @@ describe('battle.service', () => {
       where: { userId: 'user-1' },
       create: {
         userId: 'user-1',
-        mindXP: 50,
-        neuroGems: 10,
+        mindXP: 15,
+        neuroGems: 0,
       },
       update: {
-        mindXP: { increment: 50 },
-        neuroGems: { increment: 10 },
+        mindXP: { increment: 15 },
+        neuroGems: { increment: 0 },
       },
     })
 
@@ -816,12 +816,12 @@ describe('battle.service', () => {
       where: { userId: 'user-2' },
       create: {
         userId: 'user-2',
-        mindXP: 50,
-        neuroGems: 10,
+        mindXP: 15,
+        neuroGems: 0,
       },
       update: {
-        mindXP: { increment: 50 },
-        neuroGems: { increment: 10 },
+        mindXP: { increment: 15 },
+        neuroGems: { increment: 0 },
       },
     })
 

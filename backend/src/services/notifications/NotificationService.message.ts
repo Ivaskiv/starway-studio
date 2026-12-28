@@ -10,7 +10,8 @@ import { FOCUS_DOJIM_TIMER_IDS } from '../../modules/subscriptions/payments/busi
 import { resolveAbTestFollowupCopy } from '@/products/ab-system/content/abTest.followups.js'
 import { AB_TEST_OPEN_FOCUS_BUTTON_TEXT, AB_TEST_SHOW_INSIDE_CTA_TEXT, type TelegramContentBlock, } from '@/products/ab-system/content/abTest.shared.js'
 import type { EventPayload } from './NotificationService.foundation.js'
-import { asString, STREAK_MILESTONE_REWARDS, TELEGRAM_SAFE_FRONTEND_URL, buildMiniAppStartUrl, buildTelegramSafeWebDeepLink, buildWebFlowUrl, buildMentorTelegramActions, buildWeeklySummaryPayload } from './NotificationService.foundation.js'
+import { asString, TELEGRAM_SAFE_FRONTEND_URL, buildMiniAppStartUrl, buildTelegramSafeWebDeepLink, buildWebFlowUrl, buildMentorTelegramActions, buildWeeklySummaryPayload } from './NotificationService.foundation.js'
+import { LEVEL_RULES, RHYTHM_MILESTONES } from '../../modules/gamification/gamification.rules.js'
 import { buildTelegramCard } from './NotificationService.telegram.js'
 import { resolveTelegramWebappBaseUrl } from '../../config/webapp.js'
 import { resolveGreetingName } from '../../lib/telegram/messageFormatter.js'
@@ -192,23 +193,14 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
         }
       }
       case NotificationEvent.STREAK_MILESTONE: {
-        const current = Number(payload?.current ?? 0)
-        const reward = STREAK_MILESTONE_REWARDS[current]
-        const streakMessages: Record<number, string> = {
-          3: 'Ти вже формуєш звичку. Перші три дні були найскладніші — ти їх пройшла.',
-          7: 'Тиждень без зупинки. Звичка вже починає закріплюватися.',
-          14: 'Два тижні системної роботи. Ти вже не стартуєш — ти продовжуєш.',
-          30: 'Місяць безперервної роботи. Це вже архітектура звички, не випадковий ривок.',
-          100: 'Сто днів. Це легендарна стабільність і реальний системний стиль.',
-        }
-        const rewardLine = reward
-          ? ` Нагорода: +${reward.neuroGems} NEUROGEMS${reward.bitMind ? ` · +${reward.bitMind} BITMIND` : ''}.`
-          : ''
+        const days = Number(payload?.current ?? 0)
+        const milestone = RHYTHM_MILESTONES.find(item => item.days === days)
+        const points = Number(payload?.points ?? milestone?.points ?? 0)
         return {
-          title: `Стрік ${current} днів`,
-          body: `${firstName}, ${streakMessages[current] ?? 'Ти зафіксувала важливу серію днів.'}${rewardLine}`,
-          ctaText: current >= 30 ? 'Відкрити нагороду' : 'Мій прогрес',
-          ctaUrl: buildMiniAppStartUrl(current >= 30 ? 'level_up' : 'tracker'),
+          title: `Ритм: ${days} днів`,
+          body: `${milestone?.text ?? 'Ритм триває.'} Зараховано ${points} балів.`,
+          ctaText: 'Відкрити мій шлях',
+          ctaUrl: buildMiniAppStartUrl('path'),
         }
       }
       case NotificationEvent.STREAK_BROKEN:
@@ -225,25 +217,12 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
       }
       case NotificationEvent.LEVEL_UP:
       {
-        const nextLevel = LEVELS.find(level => level.level === Number(payload?.level ?? 1))
-        const rewardMap: Record<string, number> = {
-          Explorer: 20,
-          Thinker: 30,
-          Builder: 50,
-          Strategist: 100,
-          Visionary: 120,
-          Architect: 160,
-          Mentor: 200,
-          Mastermind: 240,
-          Oracle: 300,
-        }
+        const reached = LEVEL_RULES.find(level => level.level === Number(payload?.level ?? 1))
         return {
-          title: 'Новий рівень',
-          body: nextLevel
-            ? `${firstName} → ${nextLevel.title}. +${rewardMap[nextLevel.title] ?? 0} NEUROGEMS нараховано. Нові можливості вже відкриті.`
-            : `Рівень ${Number(payload?.level ?? 1)} відкрито. Твій прогрес зафіксований, відкрий кабінет і подивись що вже відкрито.`,
-          ctaText: 'Відкрити нові можливості',
-          ctaUrl: buildMiniAppStartUrl('profile'),
+          title: reached ? `Новий рівень: ${reached.title}` : 'Новий рівень',
+          body: reached?.reachedText ?? 'Твій прогрес зафіксований.',
+          ctaText: 'Відкрити мій шлях',
+          ctaUrl: buildMiniAppStartUrl('path'),
         }
       }
       case NotificationEvent.NEAR_LEVEL_UP:

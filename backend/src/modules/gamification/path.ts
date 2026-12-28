@@ -1,0 +1,73 @@
+import { prisma } from '../../db/client.js'
+import { FULL_DAY_POINTS, LEVEL_RULES, RHYTHM_MILESTONES } from './gamification.rules.js'
+import { getProfile } from './service.js'
+import { getRhythm, type RhythmState } from './rhythm.js'
+
+export type PathHistoryKind = 'morning' | 'evening' | 'day' | 'action' | 'microTask' | 'wheel' | 'mentorChat' | 'rhythm' | 'battle' | 'other'
+
+export interface PathHistoryItem {
+  kind: PathHistoryKind
+  points: number
+  /** ISO date-time of the award. */
+  at: string
+  /** Rhythm milestone days, when kind is rhythm. */
+  days?: number
+}
+
+export interface PathView {
+  points: number
+  level: { level: number; title: string; stage: string; meaning: string; startsAt: number }
+  next: { title: string; stage: string; pointsLeft: number; approxFullDays: number; startsAt: number } | null
+  rhythm: Pick<RhythmState, 'current' | 'record' | 'activeToday' | 'week'>
+  milestones: Array<{ days: number; points: number; text: string; reached: boolean }>
+  history: PathHistoryItem[]
+  stages: Array<{ stage: string; reached: boolean; current: boolean }>
+}
+
+const HISTORY_LIMIT = 30
+
+export function classifyAwardKey(awardKey: string): { kind: PathHistoryKind; days?: number } {
+  if (/^daily:\d{4}-\d{2}-\d{2}:morning$/.test(awardKey)) return { kind: 'morning' }
+  if (/^daily:\d{4}-\d{2}-\d{2}:evening$/.test(awardKey)) return { kind: 'evening' }
+  if (/^daily:\d{4}-\d{2}-\d{2}:day$/.test(awardKey)) return { kind: 'day' }
+  if (awardKey.startsWith('action:')) return { kind: 'action' }
+  if (awardKey.startsWith('micro:')) return { kind: 'microTask' }
+  if (awardKey.startsWith('wheel:')) return { kind: 'wheel' }
+  if (awardKey.startsWith('mentor:')) return { kind: 'mentorChat' }
+  if (awardKey.startsWith('battle')) return { kind: 'battle' }
+  const rhythm = /^rhythm:[^:]+:(\d+)$/.exec(awardKey)
+  if (rhythm) return { kind: 'rhythm', days: Number(rhythm[1]) }
+  return { kind: 'other' }
+}
+
+export async function getPathView(userId: string): Promise<PathView> {
+  const [profile, rhythm, awards] = await Promise.all([
+    getProfile(userId),
+    getRhythm(userId),
+    prisma.gamificationAward.findMany({
+      where: { userId, xp: { gt: 0 } },
+      orderBy: { createdAt: 'desc' },
+      take: HISTORY_LIMIT,
+      select: { awardKey: true, xp: true, createdAt: true },
+    }),
+  ])
+  const points = profile.mindXP
+  const current = [...LEVEL_RULES].reverse().find(rule => points >= rule.xpThreshold) ?? LEVEL_RULES[0]
+  const upcoming = LEVEL_RULES.find(rule => rule.level === current.level + 1) ?? null
+  const pointsLeft = upcoming ? Math.max(0, upcoming.xpThreshold - points) : 0
+
+  return {
+    points,
+    level: { level: current.level, title: current.title, stage: current.stage, meaning: current.meaning, startsAt: current.xpThreshold },
+    next: upcoming
+      ? { title: upcoming.title, stage: upcoming.stage, pointsLeft, approxFullDays: Math.max(1, Math.ceil(pointsLeft / FULL_DAY_POINTS)), startsAt: upcoming.xpThreshold }
+      : null,
+    rhythm: { current: rhythm.current, record: rhythm.record, activeToday: rhythm.activeToday, week: rhythm.week },
+    milestones: RHYTHM_MILESTONES.map(item => ({ ...item, reached: rhythm.record >= item.days })),
+    history: awards.map(item => ({ ...classifyAwardKey(item.awardKey), points: item.xp, at: item.createdAt.toISOString() })),
+    stages: [...new Set(LEVEL_RULES.map(rule => rule.stage))].map(stage => {
+      const levels = LEVEL_RULES.filter(rule => rule.stage === stage)
+      return { stage, reached: points >= levels[0].xpThreshold, current: stage === current.stage }
+    }),
+  }
+}

@@ -22,11 +22,20 @@ const db = vi.hoisted(() => {
       return { userId: 'u', mindXP: xp, level }
     }),
   }
+  const awards = new Set<string>()
+  const gamificationAward = {
+    count: vi.fn(async ({ where }: any) => [...awards].filter(key => key.startsWith(where.awardKey.startsWith)).length),
+    createMany: vi.fn(async ({ data }: any) => {
+      if (awards.has(data[0].awardKey)) return { count: 0 }
+      awards.add(data[0].awardKey)
+      return { count: 1 }
+    }),
+  }
   return {
-    microTask, gamificationProfile,
+    microTask, gamificationProfile, gamificationAward,
     dailyEntry: { findUnique: vi.fn(async () => ({ userId: 'u' })) },
-    $transaction: vi.fn(async (fn: any) => fn({ microTask, gamificationProfile })),
-    reset: (deadline: Date | null) => { task = { id: 't', userId: 'u', title: 'Task', xpReward: 20, status: 'active', isCompleted: false, originalDueAt: deadline, aiContext: null }; xp = 0; level = 1 },
+    $transaction: vi.fn(async (fn: any) => fn({ microTask, gamificationProfile, gamificationAward })),
+    reset: (deadline: Date | null) => { awards.clear(); task = { id: 't', userId: 'u', title: 'Task', xpReward: 20, status: 'active', isCompleted: false, originalDueAt: deadline, aiContext: null }; xp = 0; level = 1 },
     getXp: () => xp,
     getTask: () => task,
   }
@@ -41,23 +50,30 @@ import { completeMicroTask as completeDaily, resolveEveningMicroTasks } from '@/
 const future = () => new Date(Date.now() + 60_000)
 describe('atomic microtask completion', () => {
   beforeEach(() => { vi.clearAllMocks(); db.reset(future()) })
-  it('awards the existing XP once on time and ignores a duplicate', async () => {
+  it('awards the approved 2 points once on time and ignores a duplicate', async () => {
     await completeMicroTask('t', 'u'); await completeMicroTask('t', 'u')
-    expect(db.getXp()).toBe(20); expect(db.getTask().status).toBe('done')
+    expect(db.getXp()).toBe(2); expect(db.getTask().status).toBe('done')
   })
   it.each([['late', new Date(0)], ['unknown deadline', null]])('awards no XP for %s', async (_name, due) => {
     db.reset(due); await completeMicroTask('t', 'u'); expect(db.getXp()).toBe(0)
     expect(db.getTask().status).toBe('done')
   })
+  it('gives points for at most two micro-tasks a day', async () => {
+    for (const id of ['t1', 't2', 't3']) {
+      Object.assign(db.getTask(), { id, status: 'active', isCompleted: false, originalDueAt: future() })
+      await completeMicroTask(id, 'u')
+    }
+    expect(db.getXp()).toBe(4)
+  })
   it('allows only one concurrent transition and reward', async () => {
     await Promise.all([completeMicroTask('t', 'u'), completeMicroTask('t', 'u')])
-    expect(db.getXp()).toBe(20); expect(db.gamificationProfile.update).toHaveBeenCalledTimes(1)
+    expect(db.getXp()).toBe(2); expect(db.gamificationProfile.update).toHaveBeenCalledTimes(1)
   })
   it('does not award XP for skip or reopen a completed task', async () => {
     await skipMicroTask('t', 'u'); await completeMicroTask('t', 'u')
     expect(db.getXp()).toBe(0); expect(db.getTask().status).toBe('skipped')
     db.reset(future()); await completeMicroTask('t', 'u'); await skipMicroTask('t', 'u'); await completeMicroTask('t', 'u')
-    expect(db.getXp()).toBe(20); expect(db.getTask().status).toBe('done')
+    expect(db.getXp()).toBe(2); expect(db.getTask().status).toBe('done')
   })
   it('reschedules without awarding XP or changing the original deadline', async () => {
     const deadline = db.getTask().originalDueAt
@@ -66,6 +82,6 @@ describe('atomic microtask completion', () => {
   })
   it('uses the same completion owner for Daily Cycle', async () => {
     await completeDaily('entry', 't'); await completeMicroTask('t', 'u')
-    expect(db.getXp()).toBe(20); expect(db.getTask().status).toBe('done')
+    expect(db.getXp()).toBe(2); expect(db.getTask().status).toBe('done')
   })
 })

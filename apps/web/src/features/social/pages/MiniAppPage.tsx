@@ -72,7 +72,7 @@ export default function MiniAppPage() {
   const profilePanel = useMemo(() => {
     const search = new URLSearchParams(location.search)
     const panel = search.get('panel')
-    if (panel === 'subscription' || panel === 'settings' || panel === 'profile' || panel === 'level_up' || panel === 'journey') {
+    if (panel === 'subscription' || panel === 'settings' || panel === 'profile' || panel === 'level_up' || panel === 'journey' || panel === 'path') {
       return panel
     }
     return null

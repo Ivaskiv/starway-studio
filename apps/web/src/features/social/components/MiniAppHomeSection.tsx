@@ -9,7 +9,6 @@ import { getMicroTaskSphereMeta } from '@/features/microTask/utils/sphereMeta'
 
 interface MiniAppHomeSectionProps {
   hasAccess: boolean
-  profileBitMind: number
   profileLevel: number
   profileStreak: number
   trialDay: number
@@ -21,7 +20,6 @@ interface MiniAppHomeSectionProps {
 
 export default function MiniAppHomeSection({
   hasAccess,
-  profileBitMind,
   profileLevel,
   profileStreak,
   trialDay,
@@ -68,14 +66,7 @@ export default function MiniAppHomeSection({
       )}
 
       <div className="space-y-3">
-        <div className="grid grid-cols-3 gap-2">
-          <GameBadge
-            label="BITMIND"
-            value={profileBitMind}
-            variant="xp"
-            description={GAMIFICATION_GLOSSARY.bitmind.description}
-            instruction={GAMIFICATION_GLOSSARY.bitmind.instruction}
-          />
+        <div className="grid grid-cols-2 gap-2">
           <GameBadge
             label="Ритм"
             value={profileStreak}
