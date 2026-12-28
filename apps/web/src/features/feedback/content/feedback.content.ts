@@ -91,3 +91,14 @@ export const FEEDBACK_SUMMARY_COPY = {
   error: 'Не вдалося завантажити відгуки.',
   noAverage: '—',
 } as const
+
+/** Turns a route path into a screen slug accepted by the feedback API (`[a-z0-9_-]{1,40}`). */
+export function feedbackScreenFromPath(pathname: string): string {
+  const slug = pathname
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/g, '')
+  return slug || 'home'
+}

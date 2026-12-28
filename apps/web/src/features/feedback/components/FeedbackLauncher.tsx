@@ -3,21 +3,24 @@ import { MessageSquare } from 'lucide-react'
 import { FEEDBACK_COPY } from '../content/feedback.content'
 import AppFeedbackModal from './AppFeedbackModal'
 
-/** Always-available entry above the Mini App navigation. Opens the shared feedback modal. */
+/** Icon-only floating rail on the right edge, shared by the Mini App and the website. Opens the feedback modal. */
 export default function FeedbackLauncher({ screen }: { screen: string }) {
   const [open, setOpen] = useState(false)
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-haspopup="dialog"
-        className="ios-glass-soft fixed bottom-[calc(7.5rem+env(safe-area-inset-bottom))] right-4 z-[60] inline-flex h-10 items-center gap-2 rounded-full px-4 text-xs font-semibold text-[var(--text-primary)]"
-      >
-        <MessageSquare className="h-4 w-4 text-[rgb(var(--accent-soft-rgb))]" aria-hidden="true" />
-        {FEEDBACK_COPY.launcher}
-      </button>
+      <div className="pointer-events-none fixed right-2 top-1/2 z-[60] -translate-y-1/2">
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-haspopup="dialog"
+          aria-label={FEEDBACK_COPY.launcher}
+          title={FEEDBACK_COPY.launcher}
+          className="pointer-events-auto flex h-[48px] w-[48px] items-center justify-center rounded-[18px] border border-[rgba(59,130,246,0.28)] bg-[rgba(17,24,39,0.82)] text-[rgb(96,165,250)] shadow-[0_16px_34px_rgba(15,34,70,0.28)] transition-colors hover:bg-[rgba(59,130,246,0.2)]"
+        >
+          <MessageSquare className="h-5 w-5" aria-hidden="true" />
+        </button>
+      </div>
       <AppFeedbackModal isOpen={open} onClose={() => setOpen(false)} screen={screen} />
     </>
   )
