@@ -90,6 +90,7 @@ export const MENU_PAYMENTS_PATTERN =
 /*
  * COACH NAVIGATION CONTRACT — FROZEN
  * Do not change labels/actions/routes without explicit product approval.
+ * 2026-12-28: СПОВІЩЕННЯ (client feedback inbox) added with the product owner's approval.
  * Calendar is the persistent Telegram menu button; section links are inline
  * WebApp buttons and retain the same canonical Mini App route.
  */
@@ -100,6 +101,7 @@ export const COACH_NAVIGATION_CONTRACT = {
     zoomRole: 'coach',
   },
   sections: [
+    { label: 'СПОВІЩЕННЯ', panel: 'notifications' },
     { label: 'УЧАСНИКИ', panel: 'participants' },
     { label: 'BATTLE', panel: 'battle' },
     { label: 'АНАЛІТИКА', panel: 'analytics' },
@@ -566,7 +568,7 @@ export function buildCoachMainMenuInlineMarkup(calendarUrl: string) {
   })
   const coachPanelUrl = (panel: (typeof COACH_NAVIGATION_CONTRACT.sections)[number]['panel']) =>
     `${calendarUrl.split('#')[0]}#${panel}`
-  const [participants, battle, analytics, more] = COACH_NAVIGATION_CONTRACT.sections
+  const [notifications, participants, battle, analytics, more] = COACH_NAVIGATION_CONTRACT.sections
 
   return {
     reply_markup: {
@@ -577,6 +579,7 @@ export function buildCoachMainMenuInlineMarkup(calendarUrl: string) {
             calendarUrl.split('#')[0],
           ),
         ],
+        [Markup.button.webApp(notifications.label, coachPanelUrl(notifications.panel))],
         [
           Markup.button.webApp(participants.label, coachPanelUrl(participants.panel)),
           Markup.button.webApp(battle.label, coachPanelUrl(battle.panel)),

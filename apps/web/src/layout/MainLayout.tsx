@@ -347,7 +347,7 @@ export default function MainLayout({
           )}
         </div>
 
-        {!isEmbeddedFrame && !isMiniAppContext ? <FeedbackLauncher screen={feedbackScreenFromPath(location.pathname)} /> : null}
+        {!isEmbeddedFrame && !isMiniAppContext && !isPrivilegedStaffRole ? <FeedbackLauncher screen={feedbackScreenFromPath(location.pathname)} /> : null}
         </div>
       </LayoutContext.Provider>
     )

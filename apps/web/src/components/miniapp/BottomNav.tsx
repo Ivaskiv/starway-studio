@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 
 import { cn } from '@/lib/utils'
 
-export type BottomNavTab = 'focus' | 'home' | 'library' | 'ai' | 'tracker' | 'profile' | 'participants' | 'battle' | 'analytics' | 'more'
+export type BottomNavTab = 'focus' | 'home' | 'library' | 'ai' | 'tracker' | 'profile' | 'notifications' | 'participants' | 'battle' | 'analytics' | 'more'
 export type BottomNavVariant = 'user' | 'coach'
 
 export interface BottomNavProps {
@@ -174,10 +174,19 @@ const USER_NAV_ITEMS: NavItem[] = [
   { id: 'profile', label: 'ПРОФІЛЬ', Icon: ProfileIcon },
 ]
 
+function BellIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className="h-6 w-6" aria-hidden="true">
+      <path d="M6 9a6 6 0 1 1 12 0c0 4 1.5 5.5 2 6.5H4c.5-1 2-2.5 2-6.5Z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M10 19a2 2 0 0 0 4 0" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 const COACH_NAV_ITEMS: NavItem[] = [
+  { id: 'notifications', label: 'Сповіщення', Icon: BellIcon },
   { id: 'home', label: 'Календар', Icon: HomeIcon },
   { id: 'participants', label: 'Учасники', Icon: ProfileIcon },
-  { id: 'battle', label: 'Battle', Icon: TrackerIcon },
   { id: 'analytics', label: 'Аналітика', Icon: LibraryIcon },
   { id: 'more', label: 'Ще', Icon: AIIcon },
 ]

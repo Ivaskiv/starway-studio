@@ -7,7 +7,9 @@ const db = vi.hoisted(() => ({
   categories: [] as Array<{ category: string; _count: { _all: number } }>,
   avg: null as number | null,
   recent: [] as unknown[],
+  attention: 0,
   lastWhere: null as unknown,
+  lastAttentionWhere: null as unknown,
 }))
 
 vi.mock('../../../../src/db/client.js', () => ({
@@ -18,6 +20,7 @@ vi.mock('../../../../src/db/client.js', () => ({
         return args.by[0] === 'rating' ? db.ratings : db.categories
       },
       aggregate: async () => ({ _avg: { rating: db.avg } }),
+      count: async (args: { where: unknown }) => { db.lastAttentionWhere = args.where; return db.attention },
       findMany: async () => db.recent,
     },
   },
@@ -48,8 +51,9 @@ beforeEach(() => {
   db.ratings = [{ rating: 5, _count: { _all: 3 } }, { rating: 1, _count: { _all: 1 } }]
   db.categories = [{ category: 'GOOD', _count: { _all: 3 } }, { category: 'BUG', _count: { _all: 1 } }]
   db.avg = 4.0000001
+  db.attention = 1
   db.recent = [{
-    id: 'f1', rating: 1, category: 'BUG', text: 'Не відкривається', screen: 'profile',
+    id: 'f1', rating: 1, category: 'BUG', text: 'Не відкривається', screen: 'profile', status: 'NEW',
     createdAt: new Date('2026-12-27T10:00:00Z'),
     user: { firstName: 'Ірина', lastName: null, telegramUserName: 'iryna' },
   }]
@@ -74,12 +78,22 @@ describe('GET /api/feedback/summary', () => {
     expect(body).toMatchObject({
       days: 7,
       total: 4,
+      needsAttention: 1,
       average: 4,
       byRating: { 1: 1, 2: 0, 3: 0, 4: 0, 5: 3 },
       byCategory: { GOOD: 3, BUG: 1 },
     })
-    expect(body.recent[0]).toMatchObject({ id: 'f1', author: 'Ірина', rating: 1 })
+    expect(body.recent[0]).toMatchObject({ id: 'f1', author: 'Ірина', rating: 1, status: 'NEW' })
     expect(JSON.stringify(body)).not.toMatch(/userId|telegramUserId|email/)
+  })
+
+  it('counts as needing attention only urgent ratings that no one has taken yet', async () => {
+    await get('/summary?days=7', 'EXPERT')
+    expect(db.lastAttentionWhere).toMatchObject({
+      rating: { lte: 2 },
+      status: { in: ['NEW', 'NOTIFIED'] },
+      createdAt: { gte: expect.any(Date) },
+    })
   })
 
   it('returns an empty summary without ratings', async () => {

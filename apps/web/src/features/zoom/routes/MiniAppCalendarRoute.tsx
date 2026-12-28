@@ -15,8 +15,12 @@ export default function MiniAppCalendarRoute() {
   const [searchParams, setSearchParams] = useSearchParams()
   const location = useLocation()
   const effectiveRole = user?.activeRole ?? role ?? user?.role ?? null
-  const canSwitchZoomRole = Boolean(user && isCoachRole(effectiveRole))
   const requestedZoomRole = searchParams.get('zoomRole')
+  // The coach bot opens the Mini App with zoomRole=coach: a coach-capable account gets the coach UI there
+  // even while its active persona is USER (the persona only decides the default, never locks the coach out).
+  const canSwitchZoomRole = Boolean(
+    user && (isCoachRole(effectiveRole) || (requestedZoomRole === 'coach' && isCoachRole(user.role))),
+  )
   const isUserPreview = canSwitchZoomRole && requestedZoomRole === 'user'
   const isCoach = canSwitchZoomRole && !isUserPreview
   const isRestoringSession = authRestoreStatus === 'idle' || authRestoreStatus === 'restoring'
@@ -58,7 +62,7 @@ export default function MiniAppCalendarRoute() {
             targetSessionId={searchParams.get('sessionId')}
             targetScheduledAt={searchParams.get('scheduledAt')}
             targetCompletionMode={searchParams.get('completion') === 'manual' ? 'manual' : searchParams.get('completion') === 'auto' ? 'auto' : null}
-            activeScreen={({ '#participants': 'participants', '#battle': 'battle', '#analytics': 'analytics', '#more': 'more' } as const)[location.hash] ?? 'calendar'}
+            activeScreen={({ '#notifications': 'notifications', '#participants': 'participants', '#battle': 'battle', '#analytics': 'analytics', '#more': 'more' } as const)[location.hash] ?? 'calendar'}
           />
         </main>
       ) : user ? (

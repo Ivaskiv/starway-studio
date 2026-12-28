@@ -1,9 +1,10 @@
 import { prisma } from '../../db/client.js'
 import { sendOpsTelegramMessage } from '../../lib/telegram.js'
 import { escapeHtml } from '../../services/scheduler/daily/shared.js'
+import { FEEDBACK_URGENT_RATING_MAX } from './feedback.service.js'
 
 /** Ratings up to this value are sent to the coach right away. */
-export const URGENT_RATING_MAX = 2
+export const URGENT_RATING_MAX = FEEDBACK_URGENT_RATING_MAX
 const DIGEST_LIMIT = 30
 const TEXT_PREVIEW = 400
 

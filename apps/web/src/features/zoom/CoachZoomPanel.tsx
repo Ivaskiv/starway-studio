@@ -7,6 +7,7 @@ import type { BattleSession, BattleOutcome } from './components/coach/coachPanel
 import { CoachSessionActions } from './components/coach/CoachSessionActions'
 import { CoachActionModal } from './components/coach/CoachActionModal'
 import { BattleCard } from './components/coach/BattleCard'
+import { CoachFeedbackInbox } from '@/features/feedback/components/CoachFeedbackInbox'
 import { CoachParticipantsSummary, CoachAnalyticsSummary, CoachMoreSummary } from './components/coach/CoachSummaries'
 import { CoachPanelHeader } from './components/coach/CoachPanelHeader'
 import { useAppSelector } from '@/app/hooks'
@@ -59,7 +60,7 @@ export interface CoachZoomPanelProps {
   targetSessionId?: string | null
   targetScheduledAt?: string | null
   targetCompletionMode?: 'manual' | 'auto' | null
-  activeScreen?: 'calendar' | 'participants' | 'battle' | 'analytics' | 'more'
+  activeScreen?: 'calendar' | 'notifications' | 'participants' | 'battle' | 'analytics' | 'more'
 }
 
 export function parseCoachTargetScheduledAt(value: string | null | undefined): Date | null {
@@ -505,7 +506,7 @@ export function CoachZoomPanel({
 
   return (
     <div className="flex flex-col gap-3 text-white" data-coach-zoom-panel="weekly-diary">
-      <CoachPanelHeader
+      {activeCoachScreen === 'notifications' ? <CoachFeedbackInbox /> : <CoachPanelHeader
         coachHeaderName={coachHeaderName}
         canManageZoom={canManageZoom}
         activeCoachScreen={activeCoachScreen}
@@ -516,9 +517,9 @@ export function CoachZoomPanel({
         onPreviousWeek={goToPreviousWeek}
         onCurrentWeek={goToCurrentWeek}
         onNextWeek={goToNextWeek}
-      />
+      />}
 
-      {activeCoachScreen === 'calendar' && calendarMode === 'availability' ? (
+      {activeCoachScreen === 'notifications' ? null : activeCoachScreen === 'calendar' && calendarMode === 'availability' ? (
         <ZoomAvailabilityEditor
           weekAnchor={weekAnchor}
           sessions={sessions}
@@ -552,7 +553,7 @@ export function CoachZoomPanel({
         canManageZoom={canManageZoom}
       />}
 
-      {activeCoachScreen === 'battle' && <section id="battle" className="scroll-mt-4">
+      {(activeCoachScreen === 'battle' || activeCoachScreen === 'more') && <section id="battle" className="scroll-mt-4">
         <SectionLabel
           label="АКТИВНІ BATTLES"
           count={displayBattles.length}
