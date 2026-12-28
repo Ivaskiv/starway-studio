@@ -1,4 +1,5 @@
 import { getRealEmail } from '@/features/auth/utils/email'
+import MiniAppAddEmail from './MiniAppAddEmail'
 import GamificationWidget from '@/features/gamification/components/GamificationWidget'
 import { ArrowLeft, ArrowRight, BellRing, CreditCard, GitBranch, Settings, ShieldCheck, UserRound } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
@@ -208,9 +209,7 @@ export default function MiniAppProfileSection({
                 </div>
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-[var(--text-secondary)]">Email</span>
-                  <span className={hasEmail ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}>
-                    {realEmail ?? 'Не додано'}
-                  </span>
+                  {realEmail ? <span className="text-[var(--text-primary)]">{realEmail}</span> : <MiniAppAddEmail />}
                 </div>
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-[var(--text-secondary)]">Telegram</span>
@@ -354,9 +353,11 @@ export default function MiniAppProfileSection({
             <div className="min-w-0 flex-1">
               <p className="text-[11px] uppercase tracking-[0.22em] text-[rgb(var(--accent-soft-rgb))]">Профіль</p>
               <h2 className="mt-2 truncate text-xl font-medium text-[var(--text-primary)]">{displayName}</h2>
-              <p className="mt-1 truncate text-sm text-[var(--text-secondary)]">
-                {realEmail ?? 'Email можна додати пізніше'}
-              </p>
+              {realEmail ? (
+                <p className="mt-1 truncate text-sm text-[var(--text-secondary)]">{realEmail}</p>
+              ) : (
+                <MiniAppAddEmail />
+              )}
             </div>
           </div>
         </div>

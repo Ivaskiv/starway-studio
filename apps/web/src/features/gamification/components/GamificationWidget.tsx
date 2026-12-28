@@ -31,7 +31,7 @@ export default function GamificationWidget() {
         </span>
       )}
       <span className="mt-2 flex items-center justify-end gap-1 px-1 text-sm text-[rgb(var(--accent-soft-rgb))]">
-        Відкрити дорогу <ArrowRight className="h-4 w-4" aria-hidden="true" />
+        Відкрити шлях <ArrowRight className="h-4 w-4" aria-hidden="true" />
       </span>
     </div>
   )
