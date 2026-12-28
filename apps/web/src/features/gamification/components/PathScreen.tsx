@@ -1,4 +1,4 @@
-import { HelpCircle } from 'lucide-react'
+import { Flame, HelpCircle, Star } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { useGetPathQuery } from '../services/gamification.api'
@@ -49,8 +49,10 @@ function HelpButton({ label, onClick }: { label: string; onClick: () => void }) 
 }
 
 const CARD = 'rounded-[20px] border border-[var(--border)] bg-[var(--bg-secondary)] p-4'
+const TILE =
+  'rounded-[20px] border border-[rgba(255,255,255,0.11)] bg-[linear-gradient(145deg,rgba(255,255,255,0.075),rgba(255,255,255,0.015))] p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_10px_28px_rgba(0,0,0,0.28)]'
 const BAR =
-  'h-2 w-full overflow-hidden rounded-full [&::-webkit-progress-bar]:bg-[rgba(255,255,255,0.08)] [&::-webkit-progress-value]:bg-[rgb(var(--accent-soft-rgb))] [&::-moz-progress-bar]:bg-[rgb(var(--accent-soft-rgb))]'
+  'h-1.5 w-full overflow-hidden rounded-full [&::-webkit-progress-bar]:bg-[rgba(255,255,255,0.08)] [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-[linear-gradient(90deg,rgb(var(--accent-soft-rgb)),var(--semantic-success))] [&::-moz-progress-bar]:bg-[rgb(var(--accent-soft-rgb))]'
 
 export default function PathScreen() {
   const { data: path } = useGetPathQuery()
@@ -80,36 +82,49 @@ export default function PathScreen() {
 
   return (
     <div className="space-y-3 px-4 pt-5 pb-6">
-      <section className={CARD}>
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="text-[11px] uppercase tracking-[0.2em] text-[var(--text-muted)]">{PATH_TEXT.levelLabel}</p>
-            <h2 className="mt-1 text-2xl font-medium text-[var(--text-primary)]">{path.level.title}</h2>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">{path.level.meaning}</p>
-          </div>
-          <HelpButton label="Що таке рівень" onClick={() => setPopup('level')} />
-        </div>
-        <div className="mt-4 space-y-2">
-          {path.next ? <progress className={BAR} value={done} max={Math.max(1, span)} /> : null}
-          <p className="text-sm text-[var(--text-primary)]">
-            {path.next ? PATH_TEXT.leftToNext(path.next.pointsLeft, path.next.title) : PATH_TEXT.lastLevel}
-          </p>
-          {path.next ? <p className="text-xs text-[var(--text-muted)]">{PATH_TEXT.approxDays(path.next.approxFullDays)}</p> : null}
-          <p className="text-xs text-[var(--text-muted)]">{path.points} {PATH_TEXT.pointsUnit}</p>
-        </div>
-      </section>
+      <header className="px-1 pb-1">
+        <p className="text-[11px] uppercase tracking-[0.22em] text-[var(--text-muted)]">{PATH_TEXT.screenTitle}</p>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">{PATH_TEXT.subtitle}</p>
+      </header>
 
-      <section className={CARD}>
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-medium text-[var(--text-primary)]">{PATH_TEXT.rhythmTitle}</h3>
-          <HelpButton label="Що таке ритм" onClick={() => setPopup('rhythm')} />
-        </div>
-        <ol className="mt-3 flex items-center justify-between">
+      <div className="grid grid-cols-2 gap-2.5">
+        <section className={TILE}>
+          <div className="flex items-center justify-between">
+            <p className="flex items-center gap-1.5 text-[11px] uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+              <Star className="h-4 w-4 text-[rgb(var(--accent-soft-rgb))]" aria-hidden="true" />
+              {PATH_TEXT.levelLabel}
+            </p>
+            <HelpButton label="Що таке рівень" onClick={() => setPopup('level')} />
+          </div>
+          <p className="mt-2 text-xl font-semibold text-[var(--text-primary)]">{path.level.title}</p>
+        </section>
+        <section className={TILE}>
+          <div className="flex items-center justify-between">
+            <p className="flex items-center gap-1.5 text-[11px] uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+              <Flame className="h-4 w-4 text-[rgb(var(--accent-soft-rgb))]" aria-hidden="true" />
+              {PATH_TEXT.rhythmLabel}
+            </p>
+            <HelpButton label="Що таке ритм" onClick={() => setPopup('rhythm')} />
+          </div>
+          <p className="mt-2 text-2xl font-semibold text-[var(--text-primary)]">{path.rhythm.current} дн.</p>
+        </section>
+      </div>
+
+      <section className={TILE}>
+        {path.next ? <progress className={BAR} value={done} max={Math.max(1, span)} /> : null}
+        <p className="mt-2.5 text-sm text-[var(--text-primary)]">
+          {path.next ? PATH_TEXT.leftToNext(path.next.pointsLeft, path.next.title) : PATH_TEXT.lastLevel}
+        </p>
+        <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+          {path.next ? `${PATH_TEXT.approxDays(path.next.approxFullDays).replace(/\.$/, '')} · ` : ''}
+          {path.points} {PATH_TEXT.pointsUnit}
+        </p>
+        <ol className="mt-3.5 flex items-center justify-between">
           {path.rhythm.week.map(item => (
-            <li key={item.day} className="flex flex-col items-center gap-1.5">
+            <li key={item.day} className="flex flex-col items-center gap-1">
               <span
-                className={`h-7 w-7 rounded-full border ${
-                  item.active ? 'border-[rgb(var(--accent-soft-rgb))] bg-[rgb(var(--accent-soft-rgb))]' : 'border-[var(--border)]'
+                className={`h-6 w-6 rounded-full border-[1.5px] ${
+                  item.active ? 'border-[var(--semantic-success)]' : 'border-[var(--border)]'
                 }`}
                 aria-label={item.active ? 'День у ритмі' : 'День без сесії'}
               />
@@ -117,10 +132,8 @@ export default function PathScreen() {
             </li>
           ))}
         </ol>
-        <p className="mt-3 text-sm text-[var(--text-secondary)]">
-          {path.rhythm.current > 0
-            ? `${PATH_TEXT.rhythmCurrent(path.rhythm.current)} · ${PATH_TEXT.rhythmRecord(path.rhythm.record)}`
-            : PATH_TEXT.rhythmEmpty}
+        <p className="mt-3 text-xs text-[var(--text-muted)]">
+          {path.rhythm.current > 0 ? PATH_TEXT.rhythmRecord(path.rhythm.record) : PATH_TEXT.rhythmEmpty}
         </p>
       </section>
 
