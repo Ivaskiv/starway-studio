@@ -21,7 +21,16 @@ export interface DeliveryMessage {
   }>
 }
 
+export interface TelegramDeliveryReceipt {
+  messageId: string | null
+}
+
+export interface TelegramSendOptions {
+  /** Called once for every Telegram message that was actually sent. */
+  onDelivered?: (receipt: TelegramDeliveryReceipt) => Promise<void> | void
+}
+
 export interface NotificationDeliveryAdapter {
-  sendTelegram(user: DeliveryUser, message: DeliveryMessage): Promise<boolean>
+  sendTelegram(user: DeliveryUser, message: DeliveryMessage, options?: TelegramSendOptions): Promise<boolean>
   sendInApp(user: DeliveryUser, message: DeliveryMessage): Promise<boolean>
 }

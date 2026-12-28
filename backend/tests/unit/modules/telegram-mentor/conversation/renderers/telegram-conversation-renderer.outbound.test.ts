@@ -54,6 +54,7 @@ describe('TelegramConversationRenderer outbound', () => {
         },
       },
       expect.anything(),
+      undefined,
     )
   })
 
@@ -88,7 +89,48 @@ describe('TelegramConversationRenderer outbound', () => {
         },
       },
       expect.anything(),
+      undefined,
     )
+  })
+
+  it('hands the delivery callback to the deduped transport for text and cards, so message ids can be stored', async () => {
+    const renderer = new TelegramConversationRenderer()
+    const onDelivered = vi.fn()
+
+    await renderer.renderOutbound({ chatId: '777', onDelivered }, {
+      text: 'Текст',
+      buttons: [],
+      cards: [{ kind: 'message', text: 'Картка', parseMode: 'HTML' }],
+      media: [],
+      nextActions: [],
+      telemetry: {},
+      analytics: {},
+    })
+
+    expect(mocks.sendDedupedTelegramMessage).toHaveBeenCalledTimes(2)
+    for (const call of mocks.sendDedupedTelegramMessage.mock.calls) {
+      expect(call[0]).toBe('777')
+      expect(call[4]).toBe(onDelivered)
+    }
+  })
+
+  it('does not report a delivery when the deduped transport skips the message', async () => {
+    const renderer = new TelegramConversationRenderer()
+    const onDelivered = vi.fn()
+    mocks.sendDedupedTelegramMessage.mockResolvedValue(false)
+
+    const sent = await renderer.renderOutbound({ chatId: '777', onDelivered }, {
+      text: null,
+      buttons: [],
+      cards: [{ kind: 'message', text: 'Картка' }],
+      media: [],
+      nextActions: [],
+      telemetry: {},
+      analytics: {},
+    })
+
+    expect(sent).toBe(false)
+    expect(onDelivered).not.toHaveBeenCalled()
   })
 
   it('renders outbound media through the shared renderer', async () => {
