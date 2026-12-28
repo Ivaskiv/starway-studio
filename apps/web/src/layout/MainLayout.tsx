@@ -12,6 +12,8 @@ import { isTelegramMiniApp } from '@/features/social/utils/telegramWebApp'
 import { useSmartNavigation } from '@/hooks/useSmartNavigation'
 import Breadcrumb from '@/layout/Breadcrumb'
 import Footer from '@/layout/Footer'
+import FeedbackLauncher from '@/features/feedback/components/FeedbackLauncher'
+import { feedbackScreenFromPath } from '@/features/feedback/content/feedback.content'
 import Header from '@/layout/Header'
 import Sidebar from '@/layout/Sidebar'
 
@@ -345,6 +347,7 @@ export default function MainLayout({
           )}
         </div>
 
+        {!isEmbeddedFrame ? <FeedbackLauncher screen={feedbackScreenFromPath(location.pathname)} /> : null}
         </div>
       </LayoutContext.Provider>
     )

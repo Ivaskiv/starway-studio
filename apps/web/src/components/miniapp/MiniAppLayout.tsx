@@ -312,7 +312,7 @@ export default function MiniAppLayout({
         </div>
       </div>
 
-      {activeTab === 'profile' ? null : <FeedbackLauncher screen={activeTab} />}
+      <FeedbackLauncher screen={activeTab} />
 
       <BottomNav
         activeTab={resolvedActiveTab}

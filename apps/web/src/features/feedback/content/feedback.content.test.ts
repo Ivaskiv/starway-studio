@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  feedbackScreenFromPath,
   FEEDBACK_CATEGORIES,
   FEEDBACK_COPY,
   FEEDBACK_OUTCOME_TEXT,
@@ -52,5 +53,19 @@ describe('feedback outcomes', () => {
 
   it('keeps the category codes in sync with the backend', () => {
     expect(FEEDBACK_CATEGORIES.map(item => item.code)).toEqual(['CHANGE', 'ADD', 'BUG', 'GOOD'])
+  })
+})
+
+describe('feedbackScreenFromPath', () => {
+  it('builds an API-safe slug from a route', () => {
+    expect(feedbackScreenFromPath('/dashboard/admin/feedback')).toBe('dashboard-admin-feedback')
+    expect(feedbackScreenFromPath('/miniapp/zoom-calendar?x=1')).toBe('miniapp-zoom-calendar-x-1')
+  })
+
+  it('falls back to home and never exceeds the API limit', () => {
+    expect(feedbackScreenFromPath('/')).toBe('home')
+    const long = feedbackScreenFromPath(`/${'a'.repeat(80)}/b`)
+    expect(long.length).toBeLessThanOrEqual(40)
+    expect(long).toMatch(/^[a-z0-9_-]{1,40}$/)
   })
 })
