@@ -7,6 +7,7 @@ import type { PathView } from '../types'
 import PathAwardModal from './PathAwardModal'
 import PathPopup from './PathPopup'
 import PathSummary from './PathSummary'
+import { PATH_GLOW, PATH_THEME } from './pathTheme'
 import PathRoad, { type RoadEntryView } from './PathRoad'
 
 const SEEN_PREFIX = 'starway:path-popup:'
@@ -79,7 +80,7 @@ export default function PathScreen() {
   }
 
   return (
-    <div className="space-y-3 px-4 pt-5 pb-6">
+    <div className={`space-y-3 px-4 pt-5 pb-6 ${PATH_THEME} ${PATH_GLOW}`}>
       <PathSummary path={path} renderHelp={(id, label) => <HelpButton label={label} onClick={() => setPopup(id)} />} />
 
       <PathRoad path={path} onOpen={setAward} />

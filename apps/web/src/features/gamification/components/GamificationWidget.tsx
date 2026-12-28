@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { useGetPathQuery } from '../services/gamification.api'
 import { PATH_TEXT } from '../content/pathContent'
 import PathSummary from './PathSummary'
+import { PATH_THEME } from './pathTheme'
 
 /** «Мій шлях» block for the profile: the same summary as on the path screen; a tap opens the full road. */
 export default function GamificationWidget() {
@@ -19,7 +20,7 @@ export default function GamificationWidget() {
       onKeyDown={event => {
         if (event.key === 'Enter' || event.key === ' ') open()
       }}
-      className="block w-full cursor-pointer text-left"
+      className={`block w-full cursor-pointer text-left ${PATH_THEME}`}
     >
       {path ? (
         <PathSummary path={path} />

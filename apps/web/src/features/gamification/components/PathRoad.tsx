@@ -104,6 +104,14 @@ export default function PathRoad({ path, onOpen }: PathRoadProps) {
             <stop offset={offset(currentY + 160)} className="[stop-color:var(--text-muted)]" />
             <stop offset="1" className="[stop-color:var(--text-muted)]" />
           </linearGradient>
+          <linearGradient id={`${gradientId}-glass`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#ffffff" stopOpacity="0.075" />
+            <stop offset="1" stopColor="#ffffff" stopOpacity="0.015" />
+          </linearGradient>
+          <linearGradient id={`${gradientId}-current`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" className="[stop-color:rgb(var(--accent-soft-rgb))]" stopOpacity="0.22" />
+            <stop offset="1" className="[stop-color:rgb(var(--accent-soft-rgb))]" stopOpacity="0.04" />
+          </linearGradient>
         </defs>
 
         {segments.map(d => (
@@ -115,7 +123,7 @@ export default function PathRoad({ path, onOpen }: PathRoadProps) {
           const isCurrent = stageOfNow(entries) === header.stage
           return (
             <g key={header.stage}>
-              <rect x="16" y={header.y} width="358" height="40" rx="16" className={`fill-[var(--bg-secondary)] ${isCurrent ? 'stroke-[rgb(var(--accent-soft-rgb))]' : 'stroke-[var(--border)]'}`} strokeWidth="1" />
+              <rect x="16" y={header.y} width="358" height="40" rx="16" fill={`url(#${gradientId}-${isCurrent ? 'current' : 'glass'})`} className={isCurrent ? 'stroke-[rgb(var(--accent-soft-rgb))]' : 'stroke-white/10'} strokeOpacity={isCurrent ? 0.55 : 1} strokeWidth="1" />
               <text x="32" y={header.y + 24} className={`text-[11px] font-semibold tracking-[0.24em] ${isCurrent ? 'fill-[rgb(var(--accent-soft-rgb))]' : 'fill-[var(--text-secondary)]'}`}>{header.stage}</text>
               <text x="358" y={header.y + 24} textAnchor="end" className="fill-[var(--text-muted)] text-[11px]">{progress ? `${progress.done} з ${progress.total}` : ''}</text>
             </g>
@@ -140,7 +148,7 @@ export default function PathRoad({ path, onOpen }: PathRoadProps) {
               role="listitem"
               tabIndex={0}
               aria-label={`${entry.title}: ${entry.reached ? ROAD_TEXT.received : ROAD_TEXT.notReceived}`}
-              className="cursor-pointer outline-none"
+              className={`cursor-pointer outline-none ${entry.reached ? (entry.gold ? '[filter:drop-shadow(0_6px_10px_rgba(233,196,106,0.2))]' : '[filter:drop-shadow(0_6px_10px_rgba(61,220,151,0.2))]') : entry.now ? '[filter:drop-shadow(0_6px_12px_rgba(79,140,255,0.45))]' : ''}`}
               onClick={() => onOpen(entry)}
               onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onOpen(entry) } }}
               onMouseEnter={() => setHovered(node.id)}
