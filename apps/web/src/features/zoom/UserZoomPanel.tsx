@@ -44,11 +44,10 @@ export interface UserZoomPanelProps {
   targetSessionId?: string | null;
 }
 
-type UserPanelTab = 'sessions' | 'progress' | 'materials' | 'rewards' | 'ai' | 'more';
+type UserPanelTab = 'sessions' | 'progress' | 'materials' | 'ai' | 'more';
 
 type UserProgressTab = 'overview' | 'goals' | 'statistics';
 
-type UserRewardsTab = 'all' | 'achievements' | 'bonuses' | 'levels';
 
 type UserCreateAction = 'menu' | 'group' | 'individual' | 'battle' | null;
 
@@ -57,15 +56,13 @@ function useUserZoomPanelModel({ userId, targetSessionId }: UserZoomPanelProps) 
   const { getModuleAccess, isLoading: isAccessLoading, isError: isAccessError, state: accessState, zoomAccess } = useSystemState();
   const [searchParams, setSearchParams] = useSearchParams();
   const panel = searchParams.get('panel');
-  const activeTab: UserPanelTab = panel === 'progress' || panel === 'materials' || panel === 'rewards' || panel === 'ai' || panel === 'more'
+  const activeTab: UserPanelTab = panel === 'progress' || panel === 'materials' || panel === 'ai' || panel === 'more'
     ? panel
     : 'sessions';
   const [activeProgressTab, setActiveProgressTab] = useState<UserProgressTab>('overview');
   const [activeSessionsTab, setActiveSessionsTab] = useState<UserSessionsTab>('all');
   const [mySessionsFilter, setMySessionsFilter] = useState<MySessionsFilter>('upcoming');
   const [accessMessage, setAccessMessage] = useState<string | null>(null);
-  const [activeRewardsTab, setActiveRewardsTab] = useState<UserRewardsTab>('all');
-  const [rewardDetailsOpen, setRewardDetailsOpen] = useState(false);
   const now = new Date();
   const calendarQueryWindowRef = useRef<UserCalendarQueryWindow | null>(null);
   const calendarQueryWindow = retainUserCalendarQueryWindow(calendarQueryWindowRef.current, now);
@@ -393,7 +390,7 @@ function useUserZoomPanelModel({ userId, targetSessionId }: UserZoomPanelProps) 
   };
 
   return {
-    userId, user, getModuleAccess, isAccessLoading, isAccessError, accessState, zoomAccess, searchParams, setSearchParams, panel, activeTab, activeProgressTab, setActiveProgressTab, activeSessionsTab, setActiveSessionsTab, mySessionsFilter, setMySessionsFilter, accessMessage, setAccessMessage, activeRewardsTab, setActiveRewardsTab, rewardDetailsOpen, setRewardDetailsOpen, now, monthStart, calendarMonthEnd, nextMondayWindowEnd, monthEnd, sessions, refetchCalendar, mySessionsResponse, refetchMySessions, sessionHistoryLoadFailed, leaderboard, logProgress, acceptBattle, declineBattle, pendingSwaps, acceptSwap, declineSwap, instructionsOpen, setInstructionsOpen, createAction, setCreateAction, requestedUserSession, setRequestedUserSession, individualDate, setIndividualDate, individualTime, setIndividualTime, individualQuestion, setIndividualQuestion, individualRequestError, setIndividualRequestError, individualCalendarMonth, setIndividualCalendarMonth, individualCalendarFirstDate, individualCalendarStart, individualCalendarEnd, createIndividualRequest, isCreatingIndividualRequest, openPayment, individualAvailability, isFetchingIndividualAvailability, isIndividualAvailabilityError, refetchIndividualAvailability, individualAvailabilitySummary, selectedIndividualSlot, hasOnlyBusyIndividualSlots, todayKey, calendarMonthLabel, calendarMonthDays, calendarOffset, individualFreeSlotCount, selectedIndividualDaySummary, individualQuestionValidationError, canSubmitIndividualRequest, activeBattle, bookedSessionIds, availableSessions, displayMySessions, displayAvailableSessions, individualCalendarGroupSessions, visibleCalendarSessions, mySessionsPresentation, myCalendarSessions, displayActiveBattle, displayLeaderboard, myStats, weekStart, dayFromMonday, weekEnd, completedThisWeek, weeklyZoomPractices, weeklyIndividualSessions, weeklyCompletedBattles, materialSessions, handleLogProgress, handleAcceptBattle, handleDeclineBattle, handleBookingCta, profileName, profileInitials, hasAiMentorAccess, ownedProducts, subscribedProducts, setActiveTab, selectIndividualDate, moveIndividualCalendarMonth, closeCreateModal, handleIndividualRequest
+    userId, user, getModuleAccess, isAccessLoading, isAccessError, accessState, zoomAccess, searchParams, setSearchParams, panel, activeTab, activeProgressTab, setActiveProgressTab, activeSessionsTab, setActiveSessionsTab, mySessionsFilter, setMySessionsFilter, accessMessage, setAccessMessage, now, monthStart, calendarMonthEnd, nextMondayWindowEnd, monthEnd, sessions, refetchCalendar, mySessionsResponse, refetchMySessions, sessionHistoryLoadFailed, leaderboard, logProgress, acceptBattle, declineBattle, pendingSwaps, acceptSwap, declineSwap, instructionsOpen, setInstructionsOpen, createAction, setCreateAction, requestedUserSession, setRequestedUserSession, individualDate, setIndividualDate, individualTime, setIndividualTime, individualQuestion, setIndividualQuestion, individualRequestError, setIndividualRequestError, individualCalendarMonth, setIndividualCalendarMonth, individualCalendarFirstDate, individualCalendarStart, individualCalendarEnd, createIndividualRequest, isCreatingIndividualRequest, openPayment, individualAvailability, isFetchingIndividualAvailability, isIndividualAvailabilityError, refetchIndividualAvailability, individualAvailabilitySummary, selectedIndividualSlot, hasOnlyBusyIndividualSlots, todayKey, calendarMonthLabel, calendarMonthDays, calendarOffset, individualFreeSlotCount, selectedIndividualDaySummary, individualQuestionValidationError, canSubmitIndividualRequest, activeBattle, bookedSessionIds, availableSessions, displayMySessions, displayAvailableSessions, individualCalendarGroupSessions, visibleCalendarSessions, mySessionsPresentation, myCalendarSessions, displayActiveBattle, displayLeaderboard, myStats, weekStart, dayFromMonday, weekEnd, completedThisWeek, weeklyZoomPractices, weeklyIndividualSessions, weeklyCompletedBattles, materialSessions, handleLogProgress, handleAcceptBattle, handleDeclineBattle, handleBookingCta, profileName, profileInitials, hasAiMentorAccess, ownedProducts, subscribedProducts, setActiveTab, selectIndividualDate, moveIndividualCalendarMonth, closeCreateModal, handleIndividualRequest
   };
 }
 
