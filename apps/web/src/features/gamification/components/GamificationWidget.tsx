@@ -3,34 +3,35 @@ import { useNavigate } from 'react-router-dom'
 
 import { useGetPathQuery } from '../services/gamification.api'
 import { PATH_TEXT } from '../content/pathContent'
+import PathSummary from './PathSummary'
 
-/** Compact «Мій шлях» block: level and stage, what is left to the next level, rhythm. */
+/** «Мій шлях» block for the profile: the same summary as on the path screen; a tap opens the full road. */
 export default function GamificationWidget() {
   const navigate = useNavigate()
   const { data: path } = useGetPathQuery()
+  const open = () => navigate('/miniapp/profile?panel=path')
+
   return (
-    <button
-      type="button"
-      onClick={() => navigate('/miniapp/profile?panel=path')}
-      className="dashboard-liquid-card flex w-full items-center justify-between gap-3 p-4 text-left"
+    <div
+      role="link"
+      tabIndex={0}
+      onClick={open}
+      onKeyDown={event => {
+        if (event.key === 'Enter' || event.key === ' ') open()
+      }}
+      className="block w-full cursor-pointer text-left"
     >
-      <span className="min-w-0">
-        <span className="block text-[11px] uppercase tracking-[0.2em] text-[var(--text-muted)]">{PATH_TEXT.screenTitle}</span>
-        {path ? (
-          <>
-            <span className="mt-1 block text-lg font-medium text-[var(--text-primary)]">{path.level.title}</span>
-            <span className="mt-1 block text-xs text-[var(--text-secondary)]">
-              {path.next ? PATH_TEXT.leftToNext(path.next.pointsLeft, path.next.title) : PATH_TEXT.lastLevel}
-            </span>
-            {path.rhythm.current > 0 ? (
-              <span className="mt-1 block text-xs text-[var(--text-muted)]">{PATH_TEXT.rhythmCurrent(path.rhythm.current)}</span>
-            ) : null}
-          </>
-        ) : (
+      {path ? (
+        <PathSummary path={path} />
+      ) : (
+        <span className="dashboard-liquid-card block p-4">
+          <span className="block text-[11px] uppercase tracking-[0.2em] text-[var(--text-muted)]">{PATH_TEXT.screenTitle}</span>
           <span className="mt-1 block text-sm text-[var(--text-secondary)]">{PATH_TEXT.subtitle}</span>
-        )}
+        </span>
+      )}
+      <span className="mt-2 flex items-center justify-end gap-1 px-1 text-sm text-[rgb(var(--accent-soft-rgb))]">
+        Відкрити дорогу <ArrowRight className="h-4 w-4" aria-hidden="true" />
       </span>
-      <ArrowRight className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
-    </button>
+    </div>
   )
 }
