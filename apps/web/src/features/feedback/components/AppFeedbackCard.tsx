@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { MessageSquare, Star } from 'lucide-react'
 import { Button, GlassCard, Textarea } from '@/ui'
 import { cn } from '@/lib/utils'
@@ -33,6 +33,13 @@ export default function AppFeedbackCard() {
   const [outcome, setOutcome] = useState<FeedbackOutcome | null>(null)
   const [submit, { isLoading }] = useSubmitAppFeedbackMutation()
   const groupId = useId()
+  const cardRef = useRef<HTMLDivElement>(null)
+  const showOutcome = (value: FeedbackOutcome) => {
+    setOutcome(value)
+    if (value === 'success' || value === 'successLow' || value === 'dailyLimit') {
+      requestAnimationFrame(() => cardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+    }
+  }
 
   const valid = isFeedbackDraftValid({ rating, category, text })
   const hint = rating ? (isTextRequired(rating) ? FEEDBACK_COPY.hintRequired : FEEDBACK_COPY.hintOptional) : null
@@ -40,6 +47,7 @@ export default function AppFeedbackCard() {
   const handleSubmit = async () => {
     if (!valid || !category || isLoading) return
     const trimmed = text.trim()
+    setOutcome(null)
     try {
       await submit({
         rating,
@@ -48,19 +56,19 @@ export default function AppFeedbackCard() {
         screen: 'profile',
         source: isTelegramMiniApp() ? 'MINI_APP' : 'WEB',
       }).unwrap()
-      setOutcome(feedbackOutcomeFromStatus(null, rating))
+      showOutcome(feedbackOutcomeFromStatus(null, rating))
       setOpen(false)
       setRating(0)
       setCategory(null)
       setText('')
     } catch (error) {
-      setOutcome(feedbackOutcomeFromStatus(httpStatusOf(error), rating))
+      showOutcome(feedbackOutcomeFromStatus(httpStatusOf(error), rating))
       if (httpStatusOf(error) === 409) setOpen(false)
     }
   }
 
   return (
-    <GlassCard className="p-4">
+    <GlassCard className="p-4" ref={cardRef}>
       <button
         type="button"
         onClick={() => setOpen(value => !value)}
@@ -76,7 +84,7 @@ export default function AppFeedbackCard() {
         </span>
       </button>
 
-      {outcome ? (
+      {outcome && !open ? (
         <p role="status" className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-3 text-sm text-[var(--text-primary)]">
           {FEEDBACK_OUTCOME_TEXT[outcome]}
         </p>
@@ -163,6 +171,11 @@ export default function AppFeedbackCard() {
           >
             {FEEDBACK_COPY.send}
           </Button>
+          {outcome ? (
+            <p role="alert" className="rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-3 text-sm text-[var(--text-primary)]">
+              {FEEDBACK_OUTCOME_TEXT[outcome]}
+            </p>
+          ) : null}
         </div>
       ) : null}
     </GlassCard>
