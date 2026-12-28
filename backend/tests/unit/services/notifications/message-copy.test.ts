@@ -30,6 +30,13 @@ describe('notification message copy', () => {
     expect(message.ctaUrl).toBe(buildMiniAppStartUrl('subscription'))
   })
 
+  it('opens the profile, not the access plans, from the level-up message', async () => {
+    const message = await buildNotificationMessage(NotificationEvent.LEVEL_UP, recipient, { level: 3 })
+    expect(message.ctaText).toBe('Відкрити нові можливості')
+    expect(message.ctaUrl).toBe(buildMiniAppStartUrl('profile'))
+    expect(message.ctaUrl).not.toContain('level_up')
+  })
+
   it('preserves a valid name and the milestone action', async () => {
     const message = await buildNotificationMessage(NotificationEvent.STREAK_MILESTONE, recipient, { current: 30 })
     expect(message.body).toContain('Віра,')

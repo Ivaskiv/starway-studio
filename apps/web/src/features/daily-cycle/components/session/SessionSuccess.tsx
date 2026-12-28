@@ -50,7 +50,6 @@ interface SessionSuccessProps {
     tasksPending?: boolean
     onRetryAnalysis?: () => void
     isRetryingAnalysis?: boolean
-    analysisRetryError?: boolean
     win?: string
     onReturnToTelegram?: () => void
   }
@@ -136,11 +135,7 @@ export function SessionSuccess({
                   </section>
                 ) : null
               )
-            ) : (
-              <p className="text-sm text-[var(--text-secondary)]">
-                Аналіз дня недоступний. Відповіді збережено.
-              </p>
-            )}
+            ) : null}
           </div>
         ) : null}
         {stage === 'saved' && completionSummary
@@ -276,16 +271,11 @@ export function SessionSuccess({
                   ) : null}
                   {!analysis && completionSummary.onRetryAnalysis ? (
                     <section className="rounded-2xl bg-[var(--bg-secondary)] p-4">
-                      <p className="text-[var(--semantic-warning)]">
-                        {completionSummary.analysisRetryError
-                          ? 'Не вдалося створити аналіз. Спробуй ще раз.'
-                          : 'Аналіз дня недоступний.'}
-                      </p>
                       <button
                         type="button"
                         disabled={completionSummary.isRetryingAnalysis}
                         onClick={completionSummary.onRetryAnalysis}
-                        className="mt-2 min-h-11 text-left font-semibold text-[var(--text-primary)] underline disabled:opacity-60"
+                        className="min-h-11 text-left font-semibold text-[var(--text-primary)] underline disabled:opacity-60"
                       >
                         {completionSummary.isRetryingAnalysis
                           ? 'Готуємо аналіз…'

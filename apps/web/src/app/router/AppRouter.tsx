@@ -25,6 +25,7 @@ import { DailyCycleFlow } from '@/features/daily-cycle/components/DailyCycleFlow
 import { useSessionOrchestrator } from '@/features/auth/context/SessionOrchestratorContext'
 import MainLayout from '@/layout/MainLayout'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { MiniAppEntryRedirect } from './MiniAppEntryRedirect'
 
 const HOME_ALIASES = ['/home', '/landing', '/welcome'] as const
 const TASK_REDIRECT_PATHS = ['/task', '/tasks', '/planner'] as const
@@ -149,7 +150,7 @@ function TelegramMiniAppRouter() {
     <Routes>
       <Route
         path="/miniapp"
-        element={<Navigate to={MINIAPP_ZOOM_TARGET} replace />}
+        element={<MiniAppEntryRedirect />}
       />
       <Route
         path="/miniapp/zoom-calendar"

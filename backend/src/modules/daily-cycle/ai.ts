@@ -6,6 +6,7 @@ import { MODEL_FOR_TASK } from '../../lib/openaiModels.js'
 import type { DailyEntryForAi, DayAnalysisResult } from './types.js'
 import { stableHash } from '../../services/aiGuard.service.js'
 import { runRegisteredAiTask } from '../../services/aiTaskRunner.service.js'
+import { buildFallbackDayAnalysis } from './analysis.fallback.js'
 
 type DailyAnalysisContext = Omit<DailyEntryForAi, 'tasks'> & {
   tasks: Array<DailyEntryForAi['tasks'][number] & { status?: string; result?: string }>
@@ -125,7 +126,7 @@ export async function generateDailyAiAnalysis(entry: DailyAnalysisContext, userI
   const prompt = buildDayAnalysisPrompt(entry)
 
   try {
-    return await runRegisteredAiTask(
+    const generated = await runRegisteredAiTask(
       'daily_analysis',
       {
         userId: userId ?? stableHash(entry).slice(0, 16),
@@ -167,9 +168,11 @@ export async function generateDailyAiAnalysis(entry: DailyAnalysisContext, userI
       },
       () => null,
     )
+    // The user always gets a report: when generation is unavailable, show the rule-based one.
+    return generated ?? buildFallbackDayAnalysis(entry)
   } catch (error) {
     console.error('generateDailyAiAnalysis error:', error)
-    return null
+    return buildFallbackDayAnalysis(entry)
   }
 }
 

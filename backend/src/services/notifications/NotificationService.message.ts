@@ -243,7 +243,7 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
             ? `${firstName} → ${nextLevel.title}. +${rewardMap[nextLevel.title] ?? 0} NEUROGEMS нараховано. Нові можливості вже відкриті.`
             : `Рівень ${Number(payload?.level ?? 1)} відкрито. Твій прогрес зафіксований, відкрий кабінет і подивись що вже відкрито.`,
           ctaText: 'Відкрити нові можливості',
-          ctaUrl: buildMiniAppStartUrl('level_up'),
+          ctaUrl: buildMiniAppStartUrl('profile'),
         }
       }
       case NotificationEvent.NEAR_LEVEL_UP:

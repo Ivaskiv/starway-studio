@@ -158,7 +158,7 @@ export function DailyCycleFlow({
   const { data: webMapDailyQuestion } = useGetDailyQuestionQuery(undefined, {
     skip: !userId || session !== 'morning',
   })
-  const [retryDayAnalysis, { isLoading: isRetryingAnalysis, isError: analysisRetryError }] = useRetryDayAnalysisMutation()
+  const [retryDayAnalysis, { isLoading: isRetryingAnalysis }] = useRetryDayAnalysisMutation()
   const [submitDailyCycle] = useSubmitDailyCycleMutation()
   const [saveMorningAnswer] = useSaveMorningAnswerMutation()
   const [saveSessionAnswer] = useSaveSessionAnswerMutation()
@@ -577,7 +577,7 @@ export function DailyCycleFlow({
       return <div className={shellClassName}><SessionSuccess session="evening" embedded={embedded} analysis={analysis}
         onFinishDay={() => navigate(location.pathname.startsWith(`${ROUTES.MINIAPP}/`) ? `${ROUTES.MINIAPP}/tracker` : ROUTES.GOALS)}
         completionSummary={{ date: `${displayDate} · ${format(parseDateKey(dateKey) ?? new Date(), 'EEEE', { locale: uk }).replace(/^./u, letter => letter.toLocaleUpperCase('uk'))}`, morningSaved: Boolean(getSessionCompletedAt(sessionEntry?.content, 'morning')), eveningSaved: true,
-          onRetryAnalysis: sessionEntry?.id && !analysis ? () => { void retryDayAnalysis(sessionEntry.id).unwrap().then(async () => { if (recoveryMode) await refetchRequestedEntry(); else await refetchTodayEntry() }).catch(() => undefined) } : undefined, isRetryingAnalysis, analysisRetryError,
+          onRetryAnalysis: sessionEntry?.id && !analysis ? () => { void retryDayAnalysis(sessionEntry.id).unwrap().then(async () => { if (recoveryMode) await refetchRequestedEntry(); else await refetchTodayEntry() }).catch(() => undefined) } : undefined, isRetryingAnalysis,
           tasksLabel, tasksPending: microTasksLoading || dayTasks.some(task => (!task.status || task.status === 'PENDING' || task.status === 'manual') && task.meta?.uiStatus !== 'done' && task.meta?.uiStatus !== 'skipped'), win: sessionAnswersFromContent?.win, onReturnToTelegram: returnToTelegram }} /></div>
     }
 
