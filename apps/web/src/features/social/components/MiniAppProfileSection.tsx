@@ -4,8 +4,9 @@ import { useNavigate } from 'react-router-dom'
 import { useAppSelector } from '@/app/hooks'
 import { useSystemState } from '@/features/auth/hooks/useSystemState'
 import { selectCurrentUser } from '@/features/auth/services/auth.slice'
-import { useGetSummaryQuery } from '@/features/gamification/services/gamification.api'
+import { useGetPathQuery } from '@/features/gamification/services/gamification.api'
 import { useGetConnectionsQuery } from '@/features/social/services/social.api'
+import PathScreen from '@/features/gamification/components/PathScreen'
 import MiniAppSubscriptionPanel from '@/features/social/components/MiniAppSubscriptionPanel'
 import { useGetTrialStatusQuery } from '@/features/trial/services/trial.api'
 import { TRIAL_TOTAL_DAYS } from '@/features/trial/utils/trialProgress'
@@ -17,7 +18,7 @@ import toast from 'react-hot-toast'
 
 interface MiniAppProfileSectionProps {
   displayName: string
-  panel?: 'subscription' | 'settings' | 'profile' | 'level_up' | 'journey' | null
+  panel?: 'subscription' | 'settings' | 'profile' | 'level_up' | 'journey' | 'path' | null
 }
 
 function formatJourneyDate(value: string): string {
@@ -82,7 +83,7 @@ export default function MiniAppProfileSection({
     }
   }
   const { accessControl, subscription } = useSystemState()
-  const { data: summary } = useGetSummaryQuery(undefined, { skip: !userId })
+  const { data: pathView } = useGetPathQuery(undefined, { skip: !userId })
   const { data: trial } = useGetTrialStatusQuery(undefined, { skip: !userId })
   const { data: connections } = useGetConnectionsQuery(undefined, { skip: !userId })
   const journey = useGetUserJourneyQuery(undefined, { skip: !userId || panel !== 'journey' })
@@ -105,6 +106,8 @@ export default function MiniAppProfileSection({
       </div>
     )
   }
+
+  if (panel === 'path') return <PathScreen />
 
   if (panel === 'journey') {
     const data = journey.data
@@ -170,9 +173,8 @@ export default function MiniAppProfileSection({
   const hasEmail = Boolean(user?.email && !user.email.startsWith('telegram-guest-'))
   const hasPaidAccess = Boolean(user?.access?.isPaid || subscription?.isActive || accessControl?.hasSubscription)
   const isTrial = !hasPaidAccess && Boolean(trial?.isActive || user?.access?.isTrial)
-  const bitMind = summary?.rewards.bitMind ?? 0
-  const neuroGems = summary?.rewards.neuroGems ?? 0
-  const streak = summary?.streak.current ?? 0
+  const streak = pathView?.rhythm.current ?? 0
+  const pathLevelTitle = pathView?.level.title ?? ''
   const notificationSettings = user?.settings?.notifications as {
     enabled?: boolean
     morningTime?: string
@@ -227,14 +229,6 @@ export default function MiniAppProfileSection({
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-[var(--text-secondary)]">Поточний ритм</span>
                   <span className="text-[var(--text-primary)]">{streak} дн.</span>
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-[var(--text-secondary)]">BitMind</span>
-                  <span className="text-[var(--text-primary)]">{bitMind}</span>
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-[var(--text-secondary)]">NeuroGems</span>
-                  <span className="text-[var(--text-primary)]">{neuroGems}</span>
                 </div>
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-[var(--text-secondary)]">ABsystem</span>
@@ -373,20 +367,17 @@ export default function MiniAppProfileSection({
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-px bg-[var(--border)]">
-          <div className="bg-[rgba(255,255,255,0.02)] px-4 py-3 text-center">
-            <p className="text-[10px] uppercase tracking-[0.2em] text-[var(--text-muted)]">BitMind</p>
-            <p className="mt-1 text-lg font-medium text-[var(--text-primary)]">{bitMind}</p>
-          </div>
-          <div className="bg-[rgba(255,255,255,0.02)] px-4 py-3 text-center">
-            <p className="text-[10px] uppercase tracking-[0.2em] text-[var(--text-muted)]">NeuroGems</p>
-            <p className="mt-1 text-lg font-medium text-[var(--text-primary)]">{neuroGems}</p>
-          </div>
-          <div className="bg-[rgba(255,255,255,0.02)] px-4 py-3 text-center">
-            <p className="text-[10px] uppercase tracking-[0.2em] text-[var(--text-muted)]">Ритм</p>
-            <p className="mt-1 text-lg font-medium text-[var(--text-primary)]">{streak}</p>
-          </div>
-        </div>
+        <button
+          type="button"
+          onClick={() => navigate('/miniapp/profile?panel=path')}
+          className="flex w-full items-center justify-between gap-3 bg-[rgba(255,255,255,0.02)] px-4 py-3 text-left"
+        >
+          <span>
+            <span className="block text-[10px] uppercase tracking-[0.2em] text-[var(--text-muted)]">Мій шлях</span>
+            <span className="mt-1 block text-lg font-medium text-[var(--text-primary)]">{pathLevelTitle}</span>
+          </span>
+          <span className="text-sm text-[var(--text-secondary)]">{streak > 0 ? `Ритм: ${streak} дн.` : 'Відкрити'}</span>
+        </button>
 
         <div className="space-y-3 px-5 py-4">
           <div className="rounded-[20px] border border-[var(--border)] bg-[rgba(255,255,255,0.02)] px-4 py-4">

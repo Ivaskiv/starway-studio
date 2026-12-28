@@ -15,12 +15,11 @@ const recipient = {
 }
 
 describe('notification message copy', () => {
-  it.each(['V3', '550e8400-e29b-41d4-a716-446655440000'])('uses a neutral greeting for %s', async firstName => {
+  it.each(['V3', '550e8400-e29b-41d4-a716-446655440000'])('never puts a technical name into the rhythm message for %s', async firstName => {
     const message = await buildNotificationMessage(NotificationEvent.STREAK_MILESTONE, { ...recipient, firstName }, { current: 7 })
     expect(message.body).not.toContain(firstName)
-    expect(message.body).toContain('Привіт,')
     expect(`${message.title} ${message.body} ${message.ctaText}`).not.toMatch(/\p{Extended_Pictographic}/u)
-    expect(message.ctaUrl).toBe(buildMiniAppStartUrl('tracker'))
+    expect(message.ctaUrl).toBe(buildMiniAppStartUrl('path'))
   })
 
   it.each(['V3', '550e8400-e29b-41d4-a716-446655440000'])('keeps focus copy neutral for %s', async firstName => {
@@ -30,19 +29,21 @@ describe('notification message copy', () => {
     expect(message.ctaUrl).toBe(buildMiniAppStartUrl('subscription'))
   })
 
-  it('opens the profile, not the access plans, from the level-up message', async () => {
+  it('announces the new level by its stage and opens the path screen', async () => {
     const message = await buildNotificationMessage(NotificationEvent.LEVEL_UP, recipient, { level: 3 })
-    expect(message.ctaText).toBe('Відкрити нові можливості')
-    expect(message.ctaUrl).toBe(buildMiniAppStartUrl('profile'))
-    expect(message.ctaUrl).not.toContain('level_up')
+    expect(message.title).toBe('Новий рівень: ЦІЛЬ I')
+    expect(message.body).toBe('Етап СТАН пройдено. Тепер головне — сформулювати, чого ти хочеш.')
+    expect(message.ctaText).toBe('Відкрити мій шлях')
+    expect(message.ctaUrl).toBe(buildMiniAppStartUrl('path'))
+    expect(`${message.title} ${message.body}`).not.toMatch(/NEUROGEMS|BITMIND|XP|Thinker|\p{Extended_Pictographic}/iu)
   })
 
-  it('preserves a valid name and the milestone action', async () => {
-    const message = await buildNotificationMessage(NotificationEvent.STREAK_MILESTONE, recipient, { current: 30 })
-    expect(message.body).toContain('Віра,')
-    expect(`${message.title} ${message.body} ${message.ctaText}`).not.toMatch(/\p{Extended_Pictographic}/u)
-    expect(message.ctaText).toBe('Відкрити нагороду')
-    expect(message.ctaUrl).toBe(buildMiniAppStartUrl('level_up'))
+  it('sends the approved rhythm milestone text with the points and opens the path screen', async () => {
+    const message = await buildNotificationMessage(NotificationEvent.STREAK_MILESTONE, recipient, { current: 7, points: 30 })
+    expect(message.body).toBe('Тиждень у ритмі. Це вже система, а не випадок. Зараховано 30 балів.')
+    expect(message.ctaText).toBe('Відкрити мій шлях')
+    expect(message.ctaUrl).toBe(buildMiniAppStartUrl('path'))
+    expect(`${message.title} ${message.body} ${message.ctaText}`).not.toMatch(/\p{Extended_Pictographic}|NEUROGEMS|BITMIND/iu)
   })
 
   it('keeps the morning callback while removing emoji from the message', async () => {

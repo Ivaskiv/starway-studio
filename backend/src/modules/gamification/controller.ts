@@ -1,5 +1,6 @@
 import type { Response } from 'express'
 import type { AuthenticatedRequest } from '../../types/globalTypes.js'
+import { getPathView } from './path.js'
 import { getProfile, getStreakSummary, getSummary } from './service.js'
 import { trackEvent } from '../events/service.js'
 import { resolveUserState } from '../telegram-mentor/handlers/start.js'
@@ -74,4 +75,14 @@ export async function getSummaryHandler(req: AuthenticatedRequest, res: Response
 export function postEventHandler(req: AuthenticatedRequest, res: Response) {
   if (!req.user?.id) return res.status(401).json({ error: 'unauthorized' })
   return res.status(410).json({ error: 'gamification_events_server_side_only' })
+}
+
+export async function getPathHandler(req: AuthenticatedRequest, res: Response) {
+  if (!req.user?.id) return res.status(401).json({ error: 'unauthorized' })
+  try {
+    return res.json({ success: true, path: await getPathView(req.user.id) })
+  } catch (err) {
+    console.error('❌ getGamificationPath', err)
+    return res.status(500).json({ error: 'server_error' })
+  }
 }

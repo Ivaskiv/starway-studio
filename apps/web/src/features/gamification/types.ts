@@ -44,3 +44,15 @@ export type GamificationEventType =
   | 'DAILY_COMPLETED'
   | 'AI_MESSAGE_SENT'
   | 'TASK_COMPLETED'
+
+export type PathHistoryKind = 'morning' | 'evening' | 'day' | 'action' | 'microTask' | 'wheel' | 'mentorChat' | 'rhythm' | 'battle' | 'other'
+
+export interface PathView {
+  points: number
+  level: { level: number; title: string; stage: string; meaning: string; startsAt: number }
+  next: { title: string; stage: string; pointsLeft: number; approxFullDays: number; startsAt: number } | null
+  rhythm: { current: number; record: number; activeToday: boolean; week: Array<{ day: string; active: boolean }> }
+  milestones: Array<{ days: number; points: number; text: string; reached: boolean }>
+  history: Array<{ kind: PathHistoryKind; points: number; at: string; days?: number }>
+  stages: Array<{ stage: string; reached: boolean; current: boolean }>
+}

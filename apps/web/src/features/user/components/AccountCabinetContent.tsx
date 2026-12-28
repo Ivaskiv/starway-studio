@@ -66,9 +66,8 @@ export default function AccountCabinetContent({
     },
   } as const
   const stats = [
-    { label: 'BITMIND', value: summary?.rewards.bitMind ?? 0 },
-    { label: 'NEUROGEMS', value: summary?.rewards.neuroGems ?? 0 },
-    { label: 'Streak', value: summary?.streak.current ?? 0 },
+    { label: 'Бали', value: summary?.xp.total ?? 0 },
+    { label: 'Ритм', value: summary?.streak.current ?? 0 },
     { label: 'Рівень', value: summary?.xp.level ?? 1 },
   ]
   const actionItems = [

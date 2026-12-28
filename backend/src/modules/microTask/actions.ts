@@ -1,5 +1,6 @@
 import { prisma } from '../../db/client.js'
 import { applyRewardInTransaction } from '../gamification/service.js'
+import { MICRO_TASK_AWARD } from '../gamification/reward.engine.js'
 import { onXpGained } from '../gamification/triggers.js'
 import { notificationService } from '../../services/notifications/NotificationService.js'
 import { getJournalDayAnchor } from '../daily-cycle/helpers.js'
@@ -20,8 +21,15 @@ export async function completeMicroTask(taskId: string, userId?: string) {
       data: { status: 'done', isCompleted: true, completedAt, aiContext: withProgressPercent(task.aiContext, 100) },
     })
     if (!transition.count) return { task: await tx.microTask.findUnique({ where: { id: taskId } }), event: null, xp: 0, notify: false }
-    const xp = task.originalDueAt && completedAt <= task.originalDueAt ? task.xpReward : 0
-    const reward = xp ? await applyRewardInTransaction(tx, task.userId, { xp }) : null
+    const onTime = Boolean(task.originalDueAt && completedAt <= task.originalDueAt)
+    const day = getJournalDayAnchor(completedAt).toISOString().slice(0, 10)
+    const reward = onTime
+      ? await applyRewardInTransaction(tx, task.userId, { xp: MICRO_TASK_AWARD.points }, {
+          awardKey: MICRO_TASK_AWARD.key(day, task.id),
+          limit: MICRO_TASK_AWARD.limit(day),
+        })
+      : null
+    const xp = reward ? MICRO_TASK_AWARD.points : 0
     return { task: await tx.microTask.findUnique({ where: { id: taskId } }), event: reward?.event ?? null, xp, notify: true }
   })
   if (!result) return null

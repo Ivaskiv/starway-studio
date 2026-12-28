@@ -105,7 +105,7 @@ export default function MentorProgressContent({
     .slice(0, compact ? 3 : 5)
   const reportsCount = Number(Boolean(trial?.hasDay4Mirror)) + Number(Boolean(trial?.hasDay7Mirror))
   const level = summary?.xp.level ?? 1
-  const totalPoints = summary?.rewards.bitMind ?? 0
+  const totalPoints = summary?.xp.total ?? 0
   const streak = summary?.streak.current ?? 0
   const nextLevelXp = summary?.xp.nextLevelXp ?? 0
   const currentLevelXp = summary?.xp.currentLevelXp ?? 0
@@ -115,8 +115,8 @@ export default function MentorProgressContent({
 
   const statCards = [
     { label: 'Рівень', value: level, icon: Sparkles },
-    { label: 'BITMIND', value: totalPoints, icon: BarChart3 },
-    { label: 'Дні поспіль', value: streak, icon: Flame },
+    { label: 'Бали', value: totalPoints, icon: BarChart3 },
+    { label: 'Ритм', value: streak, icon: Flame },
     { label: 'Сесії', value: totalSessions, icon: CheckCircle2 },
   ]
 

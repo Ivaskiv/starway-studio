@@ -48,13 +48,6 @@ export type WeeklySummaryPayload = {
 }
 
 export const DAILY_LIMIT = 2
-export const STREAK_MILESTONE_REWARDS: Record<number, { neuroGems: number; bitMind?: number }> = {
-  3: { neuroGems: 10 },
-  7: { neuroGems: 30 },
-  14: { neuroGems: 60 },
-  30: { neuroGems: 100, bitMind: 1 },
-  100: { neuroGems: 300, bitMind: 3 },
-}
 
 export const LOCAL_FRONTEND_URL = process.env.FRONTEND_URL ?? 'http://localhost:5173'
 export const TELEGRAM_SAFE_FRONTEND_URL = (() => {

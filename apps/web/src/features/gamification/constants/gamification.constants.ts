@@ -44,13 +44,6 @@ export const BADGES = {
     description: '30 днів регулярності',
     points: 100,
   },
-  AI_MASTER: {
-    key: 'ai_power_user',
-    icon: '🤖',
-    title: 'AI Майстер',
-    description: '50 AI взаємодій',
-    points: 30,
-  },
   WHEEL_GURU: {
     key: 'wheel_guru',
     icon: '🎡',
