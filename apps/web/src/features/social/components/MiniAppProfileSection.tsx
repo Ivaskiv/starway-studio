@@ -1,3 +1,4 @@
+import { getRealEmail } from '@/features/auth/utils/email'
 import GamificationWidget from '@/features/gamification/components/GamificationWidget'
 import { ArrowLeft, ArrowRight, BellRing, CreditCard, GitBranch, Settings, ShieldCheck, UserRound } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
@@ -168,7 +169,8 @@ export default function MiniAppProfileSection({
 
   const initials = displayName.charAt(0).toUpperCase()
   const hasTelegram = Boolean(connections?.connections?.some(connection => connection.provider === 'telegram'))
-  const hasEmail = Boolean(user?.email && !user.email.startsWith('telegram-guest-'))
+  const realEmail = getRealEmail(user?.email)
+  const hasEmail = Boolean(realEmail)
   const hasPaidAccess = Boolean(user?.access?.isPaid || subscription?.isActive || accessControl?.hasSubscription)
   const isTrial = !hasPaidAccess && Boolean(trial?.isActive || user?.access?.isTrial)
   const notificationSettings = user?.settings?.notifications as {
@@ -207,7 +209,7 @@ export default function MiniAppProfileSection({
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-[var(--text-secondary)]">Email</span>
                   <span className={hasEmail ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}>
-                    {hasEmail ? user?.email : 'Не додано'}
+                    {realEmail ?? 'Не додано'}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-3">
@@ -353,7 +355,7 @@ export default function MiniAppProfileSection({
               <p className="text-[11px] uppercase tracking-[0.22em] text-[rgb(var(--accent-soft-rgb))]">Профіль</p>
               <h2 className="mt-2 truncate text-xl font-medium text-[var(--text-primary)]">{displayName}</h2>
               <p className="mt-1 truncate text-sm text-[var(--text-secondary)]">
-                {hasEmail ? user?.email : 'Email можна додати пізніше'}
+                {realEmail ?? 'Email можна додати пізніше'}
               </p>
             </div>
           </div>
