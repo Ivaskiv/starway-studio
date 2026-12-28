@@ -22,6 +22,13 @@ import { updateSession } from '../../../modules/telegram-mentor/session.js'
 import { zoomSection } from '../../../modules/telegram-mentor/handlers/abTest.start.js'
 import { sendTelegramMessage } from '../../../lib/telegram/messageFormatter.js'
 import { buildZoomCalendarUrl } from '@/modules/zoom/urls.js'
+import { findConclusionCandidates } from '../../../modules/zoom/attendance/zoom.practice-conclusion.js'
+
+function formatConclusionCandidate(scheduledAt: Date, topic: string): string {
+  const date = new Intl.DateTimeFormat('uk-UA', { day: 'numeric', month: 'long' }).format(scheduledAt)
+  const label = `${date}, ${topic}`
+  return label.length > 48 ? `${label.slice(0, 45)}...` : label
+}
 
 export async function resolveFocusShortcutCallback(
   ctx: Context,
@@ -62,18 +69,42 @@ export async function resolveFocusShortcutCallback(
     return true
   }
 
-  if (action === 'post_zoom:leave_insight') {
+  if (action === 'post_zoom:leave_insight' || action.startsWith('post_zoom:insight:')) {
     const chatId = String(ctx.chat?.id ?? '').trim()
     await ctx.answerCbQuery().catch(() => null)
     if (!chatId) {
       return true
     }
 
+    let sessionId: string | null = null
+    if (action.startsWith('post_zoom:insight:')) {
+      sessionId = action.slice('post_zoom:insight:'.length) || null
+    } else {
+      const candidates = await findConclusionCandidates(userId)
+      if (candidates.length > 1) {
+        await sendTelegramMessage(
+          ctx,
+          chatId,
+          'До якої практики цей висновок?',
+          {
+            replyMarkup: {
+              inline_keyboard: candidates.map(item => [{
+                text: formatConclusionCandidate(item.scheduledAt, item.topic),
+                callback_data: `post_zoom:insight:${item.sessionId}`,
+              }]),
+            },
+          },
+        )
+        return true
+      }
+      sessionId = candidates[0]?.sessionId ?? null
+    }
+
     await updateSession(
       userId,
       chatId,
       'chat',
-      { postZoomInsightAwaiting: true },
+      { postZoomInsightAwaiting: true, postZoomInsightSessionId: sessionId },
       0,
     )
 
@@ -81,7 +112,7 @@ export async function resolveFocusShortcutCallback(
       ctx,
       chatId,
       [
-        '💭 Напиши одним повідомленням:',
+        'Напиши одним повідомленням:',
         '',
         '1. Який інсайт був найціннішим?',
         '2. Який один крок зробиш до наступної практики?',

@@ -3,7 +3,7 @@ import { FULL_DAY_POINTS, LEVEL_RULES, RHYTHM_MILESTONES } from './gamification.
 import { getProfile } from './service.js'
 import { getRhythm, type RhythmState } from './rhythm.js'
 
-export type PathHistoryKind = 'morning' | 'evening' | 'day' | 'action' | 'microTask' | 'wheel' | 'mentorChat' | 'rhythm' | 'battle' | 'practice' | 'individual' | 'correction' | 'other'
+export type PathHistoryKind = 'morning' | 'evening' | 'day' | 'action' | 'microTask' | 'wheel' | 'mentorChat' | 'rhythm' | 'battle' | 'practice' | 'individual' | 'conclusion' | 'correction' | 'other'
 
 export interface PathHistoryItem {
   kind: PathHistoryKind
@@ -43,6 +43,7 @@ export function classifyAwardKey(awardKey: string): { kind: PathHistoryKind; day
   if (awardKey.startsWith('practice-revoke:') || awardKey.startsWith('individual-revoke:')) return { kind: 'correction' }
   if (awardKey.startsWith('practice:')) return { kind: 'practice' }
   if (awardKey.startsWith('individual:')) return { kind: 'individual' }
+  if (awardKey.startsWith('conclusion:')) return { kind: 'conclusion' }
   const rhythm = /^rhythm:[^:]+:(\d+)$/.exec(awardKey)
   if (rhythm) return { kind: 'rhythm', days: Number(rhythm[1]) }
   return { kind: 'other' }
@@ -62,7 +63,7 @@ export async function getPathView(userId: string): Promise<PathView> {
     getProfile(userId),
     getRhythm(userId),
     prisma.gamificationAward.findMany({
-      where: { userId, OR: [{ xp: { not: 0 } }, { awardKey: { startsWith: 'individual:' } }, { awardKey: { startsWith: 'individual-revoke:' } }] },
+      where: { userId, OR: [{ xp: { not: 0 } }, { awardKey: { startsWith: 'individual:' } }, { awardKey: { startsWith: 'individual-revoke:' } }, { awardKey: { startsWith: 'conclusion:' } }] },
       orderBy: { createdAt: 'desc' },
       take: HISTORY_LIMIT,
       select: { awardKey: true, xp: true, createdAt: true },

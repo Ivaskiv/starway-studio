@@ -84,6 +84,7 @@ export const awardKeys = {
   practice: (day: string, sessionId: string) => `practice:${day}:${sessionId}`,
   practiceDayPrefix: (day: string) => `practice:${day}:`,
   practiceRevoke: (day: string, sessionId: string) => `practice-revoke:${day}:${sessionId}`,
+  conclusion: (day: string, sessionId: string) => `conclusion:${day}:${sessionId}`,
   individual: (day: string, sessionId: string) => `individual:${day}:${sessionId}`,
   individualRevoke: (day: string, sessionId: string) => `individual-revoke:${day}:${sessionId}`,
   session: (day: string, session: 'morning' | 'evening') => `daily:${day}:${session}`,
