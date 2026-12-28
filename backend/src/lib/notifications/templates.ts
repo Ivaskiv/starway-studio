@@ -1,4 +1,5 @@
 import { NotificationEvent } from '../../services/notifications/NotificationEvent.js'
+import { getDailyReminderCopy } from './dailyReminderCopy.js'
 import { absystemContent } from '@/products/absystem/config/content.js'
 export type { AbTestFollowupTimerId } from '@/products/ab-system/content/abTest.followups.js'
 import { resolveAbTestFollowupCopy, type AbTestFollowupTimerId } from '@/products/ab-system/content/abTest.followups.js'
@@ -44,20 +45,14 @@ export function buildNotificationContent(
   const userName = ctx.userName?.trim() || 'Привіт'
 
   switch (type) {
-    case NotificationEvent.DAILY_MORNING_DUE:
-      return {
-        title: '🌅 Твій фокус',
-        body: `${userName}, твій фокус на зараз — один короткий крок, який займе близько 2 хвилин. Продовж у Telegram або повернись у систему.`,
-        ctaText: 'Відкрити систему',
-        ctaUrl: '/dashboard?from=tg&step=cycle',
-      }
-    case NotificationEvent.DAILY_EVENING_DUE:
-      return {
-        title: '🌙 Що було найцінніше сьогодні?',
-        body: `${userName}, коротка вечірня відповідь зараз збере день в систему і підтримає твій ритм без хаосу.`,
-        ctaText: 'Завершити день',
-        ctaUrl: '/dashboard?from=tg&step=cycle',
-      }
+    case NotificationEvent.DAILY_MORNING_DUE: {
+      const { title, body } = getDailyReminderCopy('morning', ctx.userName)
+      return { title, body, ctaText: 'Почати', ctaUrl: '/dashboard?from=tg&step=cycle' }
+    }
+    case NotificationEvent.DAILY_EVENING_DUE: {
+      const { title, body } = getDailyReminderCopy('evening', ctx.userName)
+      return { title, body, ctaText: 'Підбити підсумок', ctaUrl: '/dashboard?from=tg&step=cycle' }
+    }
     case NotificationEvent.STREAK_RISK:
       return {
         title: '⚡ Стрік під загрозою',

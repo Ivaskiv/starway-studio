@@ -1,4 +1,5 @@
 import { NotificationEvent } from './NotificationEvent.js'
+import { getDailyReminderCopy } from '../../lib/notifications/dailyReminderCopy.js'
 import type { DeliveryMessage, DeliveryUser } from './delivery/types.js'
 import { LEVELS } from '../../modules/gamification/level.system.js'
 import { buildTelegramDeepLink, generateDeepLink } from '../../modules/deeplinks/service.js'
@@ -102,6 +103,7 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
         }
       case NotificationEvent.DAILY_MORNING_DUE:
       {
+        const copy = getDailyReminderCopy('morning', firstName)
         const sessionPath = '/dashboard?from=tg&step=cycle'
         let webUrl = `${TELEGRAM_SAFE_FRONTEND_URL}${sessionPath}`
         try {
@@ -123,17 +125,9 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
         }
 
         return {
-          title: 'Твій фокус',
-          body: `${firstName}, твій фокус уже визначений. Один короткий крок зараз збере день у систему.`,
-          telegramHtml: buildTelegramCard({
-            title: 'Твій фокус',
-            intro: `${firstName}, один короткий крок зараз збере день у систему.`,
-            facts: [
-              'Почни там, де тобі зараз зручніше',
-              'Mini App, сайт і Telegram ведуть в одну дію',
-            ],
-            note: 'Telegram тут не для нагадування, а для продовження дії.',
-          }),
+          title: copy.title,
+          body: copy.body,
+          telegramHtml: buildTelegramCard({ title: copy.title, intro: copy.intro }),
           ctaActions: buildMentorTelegramActions({
             miniAppUrl: buildMiniAppStartUrl('ai_morning'),
             webUrl,
@@ -143,6 +137,7 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
       }
       case NotificationEvent.DAILY_EVENING_DUE:
       {
+        const copy = getDailyReminderCopy('evening', firstName)
         const sessionPath = '/dashboard?from=tg&step=cycle'
         let webUrl = `${TELEGRAM_SAFE_FRONTEND_URL}${sessionPath}`
         try {
@@ -164,17 +159,9 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
         }
 
         return {
-          title: 'Що було найцінніше сьогодні?',
-          body: `${firstName}, один короткий підсумок зараз закриє день у систему і підтримає ритм.`,
-          telegramHtml: buildTelegramCard({
-            title: 'Що було найцінніше сьогодні?',
-            intro: `${firstName}, один короткий підсумок зараз закриє день у систему і підтримає ритм.`,
-            facts: [
-              'Підсумок дня закриває цикл',
-              'Завтрашній старт стає чистішим після короткої вечірньої фіксації',
-            ],
-            note: 'Обери Mini App, сайт або Telegram і продовжуй без розриву.',
-          }),
+          title: copy.title,
+          body: copy.body,
+          telegramHtml: buildTelegramCard({ title: copy.title, intro: copy.intro }),
           ctaActions: buildMentorTelegramActions({
             miniAppUrl: buildMiniAppStartUrl('ai_evening'),
             webUrl,

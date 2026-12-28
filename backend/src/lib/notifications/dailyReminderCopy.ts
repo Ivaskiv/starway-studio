@@ -1,0 +1,31 @@
+/**
+ * Single source for the daily morning/evening reminder copy (coach voice, approved wording).
+ * Used by the template catalog, the Telegram card and the scheduler handoff.
+ */
+export type DailyReminderSession = 'morning' | 'evening'
+
+export interface DailyReminderCopy {
+  title: string
+  /** Plain-text body for in-app and push channels. */
+  body: string
+  /** One line for the Telegram card intro. */
+  intro: string
+}
+
+const DAILY_REMINDER_COPY: Record<DailyReminderSession, (name: string) => DailyReminderCopy> = {
+  morning: (name) => ({
+    title: `Доброго ранку, ${name}`,
+    body: 'Одна хвилина — і день має напрямок. Почнемо?',
+    intro: 'Одна хвилина — і день має напрямок. Почнемо?',
+  }),
+  evening: (name) => ({
+    title: 'Як минув день?',
+    body: `${name}, одна хвилина на підсумок. Що було найціннішим сьогодні?`,
+    intro: `${name}, одна хвилина на підсумок. Що було найціннішим сьогодні?`,
+  }),
+}
+
+/** `name` falls back to a neutral greeting word so the title never reads "Доброго ранку, undefined". */
+export function getDailyReminderCopy(session: DailyReminderSession, name?: string | null): DailyReminderCopy {
+  return DAILY_REMINDER_COPY[session](name?.trim() || 'друже')
+}
