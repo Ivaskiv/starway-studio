@@ -1,6 +1,7 @@
 import { Check } from 'lucide-react'
 
 import { BaseModal } from '@/features/modals/BaseModal'
+import { PATH_THEME } from './pathTheme'
 import { ROAD_TEXT } from '../content/pathContent'
 import type { RoadEntryView } from './PathRoad'
 
@@ -17,7 +18,7 @@ export default function PathAwardModal({ entry, onClose }: PathAwardModalProps) 
       onClose={onClose}
       fitVisualViewport
       containerClassName="z-[1000] items-center justify-center p-4"
-      panelClassName="max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[0_24px_80px_rgba(0,0,0,0.45)]"
+      panelClassName={`max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[0_24px_80px_rgba(0,0,0,0.45)] ${PATH_THEME}`}
     >
       {entry ? (
         <div className="space-y-2 text-center" role="dialog" aria-label={entry.title}>

@@ -1,13 +1,13 @@
-import { HelpCircle } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { useGetPathQuery } from '../services/gamification.api'
-import { PATH_HISTORY_LABELS, PATH_HOW_ROWS, PATH_TEXT, type PathPopupId } from '../content/pathContent'
+import { PATH_HISTORY_LABELS, PATH_HOW_ROWS, PATH_POPUPS, PATH_TEXT, type PathPopupId } from '../content/pathContent'
 import type { PathView } from '../types'
 import PathAwardModal from './PathAwardModal'
 import PathPopup from './PathPopup'
 import PathSummary from './PathSummary'
-import { PATH_GLOW, PATH_THEME } from './pathTheme'
+import InfoDot from './InfoDot'
+import { PATH_CARD, PATH_EYEBROW, PATH_GLOW, PATH_THEME } from './pathTheme'
 import PathRoad, { type RoadEntryView } from './PathRoad'
 
 const SEEN_PREFIX = 'starway:path-popup:'
@@ -38,16 +38,6 @@ export function resolveAutoPopup(path: PathView): { id: PathPopupId; seenKey: st
   if (path.level.level > 1 && !readSeen(`level:${path.level.level}`)) return { id: 'newLevel', seenKey: `level:${path.level.level}` }
   return null
 }
-
-function HelpButton({ label, onClick }: { label: string; onClick: () => void }) {
-  return (
-    <button type="button" aria-label={label} onClick={onClick} className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-muted)]">
-      <HelpCircle className="h-4 w-4" />
-    </button>
-  )
-}
-
-const CARD = 'rounded-[20px] border border-[var(--border)] bg-[var(--bg-secondary)] p-4'
 
 export default function PathScreen() {
   const { data: path } = useGetPathQuery()
@@ -81,29 +71,19 @@ export default function PathScreen() {
 
   return (
     <div className={`space-y-3 px-4 pt-5 pb-6 ${PATH_THEME} ${PATH_GLOW}`}>
-      <PathSummary path={path} renderHelp={(id, label) => <HelpButton label={label} onClick={() => setPopup(id)} />} />
+      <PathSummary path={path} />
 
       <PathRoad path={path} onOpen={setAward} />
 
-      <section className={CARD}>
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-medium text-[var(--text-primary)]">{PATH_TEXT.howTitle}</h3>
-          <HelpButton label="За що нараховуються бали" onClick={() => setPopup('points')} />
-        </div>
-        <ul className="mt-3 space-y-2 text-sm">
-          {PATH_HOW_ROWS.map(([label, value]) => (
-            <li key={label} className="flex items-center justify-between gap-3">
-              <span className="text-[var(--text-secondary)]">{label}</span>
-              <span className="text-right text-[var(--text-primary)]">{value}</span>
-            </li>
-          ))}
-        </ul>
+      <section className={`${PATH_CARD} flex items-center justify-between px-4 py-3`}>
+        <h3 className={PATH_EYEBROW}>{PATH_TEXT.howTitle}</h3>
+        <InfoDot title={PATH_POPUPS.points.title} lines={PATH_POPUPS.points.paragraphs} rows={PATH_HOW_ROWS} />
       </section>
 
-      <section className={CARD}>
+      <section className={`${PATH_CARD} p-4`}>
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-medium text-[var(--text-primary)]">{PATH_TEXT.historyTitle}</h3>
-          <HelpButton label="Чому бали не зараховано" onClick={() => setPopup('notCredited')} />
+          <h3 className={PATH_EYEBROW}>{PATH_TEXT.historyTitle}</h3>
+          <InfoDot title={PATH_POPUPS.notCredited.title} lines={PATH_POPUPS.notCredited.paragraphs} />
         </div>
         {path.history.length === 0 ? (
           <p className="mt-3 text-sm text-[var(--text-secondary)]">{PATH_TEXT.historyEmpty}</p>

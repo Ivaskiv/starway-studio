@@ -1,4 +1,5 @@
 import { BaseModal } from '@/features/modals/BaseModal'
+import { PATH_THEME } from './pathTheme'
 import { PATH_POPUPS, type PathPopupId } from '../content/pathContent'
 
 interface PathPopupProps {
@@ -17,7 +18,7 @@ export default function PathPopup({ popup, onClose, levelTitle }: PathPopupProps
       onClose={onClose}
       fitVisualViewport
       containerClassName="z-[1000] items-center justify-center p-4"
-      panelClassName="max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[0_24px_80px_rgba(0,0,0,0.45)]"
+      panelClassName={`max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[0_24px_80px_rgba(0,0,0,0.45)] ${PATH_THEME}`}
     >
       {content ? (
         <div className="space-y-3" role="dialog" aria-label={content.title}>
