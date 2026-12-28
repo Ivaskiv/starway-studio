@@ -170,15 +170,15 @@ function AppFeedbackForm({ onClose, screen }: Omit<AppFeedbackModalProps, 'isOpe
   )
 }
 
-/** Bottom sheet on phones, centered dialog on wide screens. The form is mounted only while open, so it always starts empty. */
+/** Always centered both ways. The form is mounted only while open, so it always starts empty. */
 export default function AppFeedbackModal({ isOpen, onClose, screen }: AppFeedbackModalProps) {
   return (
     <BaseModal
       isOpen={isOpen}
       onClose={onClose}
       fitVisualViewport
-      containerClassName="z-[90] items-end p-0 sm:items-center sm:p-4"
-      panelClassName="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-4 pb-8 sm:rounded-3xl sm:pb-4"
+      containerClassName="z-[1000] items-center justify-center p-4"
+      panelClassName="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[0_24px_80px_rgba(0,0,0,0.45)]"
     >
       <AppFeedbackForm onClose={onClose} screen={screen} />
     </BaseModal>

@@ -1,3 +1,4 @@
+import FeedbackNavBadge from '@/features/feedback/components/FeedbackNavBadge'
 import type { ReactNode } from 'react'
 
 import { cn } from '@/lib/utils'
@@ -194,7 +195,7 @@ export default function BottomNav({
         {navItems.map(({ id, label, Icon }) => {
           const active = activeTab === id
 
-          return (
+          const tab = (
             <button
               key={id}
               type="button"
@@ -224,6 +225,15 @@ export default function BottomNav({
                 aria-hidden="true"
               />
             </button>
+          )
+
+          if (variant === 'coach' || id !== 'profile') return tab
+
+          return (
+            <div key={id} className="relative flex min-w-0 flex-1">
+              {tab}
+              <FeedbackNavBadge screen={activeTab} />
+            </div>
           )
         })}
       </div>
