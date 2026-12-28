@@ -14,7 +14,7 @@ export function PreparationModal({
   onConfirm: () => void;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 px-3 py-4 sm:items-center">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-3 py-4">
       <button
         type="button"
         aria-label="Закрити підготовку до Zoom"

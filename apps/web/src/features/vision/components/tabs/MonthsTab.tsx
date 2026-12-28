@@ -197,7 +197,7 @@ export function MonthsTab({ months, selectedMonth, selectMonth, compact = false,
       </button>
       {plan?.aiAnalysis?.trim() ? <section className="rounded-2xl bg-[var(--bg-secondary)] p-3"><h2 className="text-sm font-semibold">АНАЛІЗ МІСЯЦЯ</h2><p className="mt-2 text-sm leading-5 text-[var(--text-secondary)]">{displayPlan(plan.aiAnalysis)}</p></section> : null}
 
-      <BaseModal isOpen={modalMode !== null} onClose={closeModal} fitVisualViewport containerClassName="z-[100] px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(5.5rem,env(safe-area-inset-bottom))]" panelClassName="max-h-[80vh] max-w-lg overflow-y-auto overscroll-contain rounded-2xl border border-blue-400/25 bg-[#07192d] p-4 shadow-xl">
+      <BaseModal isOpen={modalMode !== null} onClose={closeModal} fitVisualViewport containerClassName="z-[100] px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]" panelClassName="max-h-[80vh] max-w-lg overflow-y-auto overscroll-contain rounded-2xl border border-blue-400/25 bg-[#07192d] p-4 shadow-xl">
         <section ref={modalRef} role="dialog" aria-modal="true" aria-labelledby="month-plan-title" onKeyDown={trapFocus} className="min-w-0 text-white">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0"><h2 id="month-plan-title" className="text-lg font-semibold">ПЛАН МІСЯЦЯ</h2><p className="mt-1 text-sm capitalize text-slate-300">{monthLabel(month, year)}</p></div>
