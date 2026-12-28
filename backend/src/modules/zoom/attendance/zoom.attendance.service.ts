@@ -3,6 +3,7 @@ import { prisma } from '../../../db/client.js'
 import { activateAbsystemTrialAfterFirstZoom } from '../../access/service.js'
 import type { ZoomAttendeeWithUser, ZoomSession, ZoomSessionAttendee } from '../types.js'
 import { isGroupPracticeRequest } from '../shared/zoom.session-selection.js'
+import { assertAttendanceManager, rewardVerifiedAttendance, type AttendanceActor } from './zoom.attendance.rewards.js'
 
 export type ZoomCompletionSource = 'manual' | 'zoom'
 
@@ -100,18 +101,33 @@ async function persistActualAttendance(args: {
   return attended.count
 }
 
+async function rewardAttendees(sessionId: string, userIds: string[]): Promise<void> {
+  for (const userId of userIds) {
+    try {
+      await rewardVerifiedAttendance(sessionId, userId)
+    } catch (error) {
+      // The attendance itself is already saved; a failed reward is retried by the next confirmation.
+      console.error('[zoom] attendance reward failed', error)
+    }
+  }
+}
+
 export async function markAttended(
   attendeeId: string,
-  attendedAt = new Date()
+  attendedAt = new Date(),
+  actor?: AttendanceActor,
 ): Promise<ZoomSessionAttendee> {
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const current = await tx.zoomSessionAttendee.findUnique({
       where: { id: attendeeId },
+      include: { session: { select: { expertId: true } } },
     })
 
     if (!current) {
       throw new Error('ATTENDEE_NOT_FOUND')
     }
+
+    if (actor) assertAttendanceManager(actor, current.session)
 
     if (current.attended) {
       return current
@@ -130,6 +146,8 @@ export async function markAttended(
 
     return attendee
   })
+  await rewardAttendees(result.sessionId, [result.userId])
+  return result
 }
 
 /**
@@ -168,7 +186,7 @@ export async function saveSelfReportedAttendance(input: {
 }
 
 export async function completeZoomSession(input: CompleteZoomSessionInput): Promise<ZoomSession> {
-  return prisma.$transaction(async (tx) => {
+  const completed = await prisma.$transaction(async (tx) => {
     // Serialize concurrent confirmations before checking completion state.
     await tx.$queryRaw`SELECT id FROM "ZoomSession" WHERE id = ${input.sessionId} FOR UPDATE`
     const session = await tx.zoomSession.findUnique({
@@ -238,6 +256,8 @@ export async function completeZoomSession(input: CompleteZoomSessionInput): Prom
       },
     })
   })
+  await rewardAttendees(input.sessionId, normalizeUserIds(input.actualParticipantUserIds))
+  return completed
 }
 
 export async function savePostSessionReport(

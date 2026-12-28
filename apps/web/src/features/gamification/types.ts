@@ -45,7 +45,7 @@ export type GamificationEventType =
   | 'AI_MESSAGE_SENT'
   | 'TASK_COMPLETED'
 
-export type PathHistoryKind = 'morning' | 'evening' | 'day' | 'action' | 'microTask' | 'wheel' | 'mentorChat' | 'rhythm' | 'battle' | 'other'
+export type PathHistoryKind = 'morning' | 'evening' | 'day' | 'action' | 'microTask' | 'wheel' | 'mentorChat' | 'rhythm' | 'battle' | 'practice' | 'individual' | 'correction' | 'other'
 
 export type PathBadgeKey = 'morning' | 'evening' | 'fullDay' | 'wheel' | 'coach'
 

@@ -153,10 +153,10 @@ export default function PathScreen() {
             {path.history.map(item => (
               <li key={`${item.kind}-${item.at}`} className="flex items-center justify-between gap-3">
                 <span className="text-[var(--text-secondary)]">
-                  {formatDate(item.at)}, {(PATH_HISTORY_LABELS[item.kind] ?? PATH_HISTORY_LABELS.other).toLowerCase()}
+                  {formatDate(item.at)}, {(PATH_HISTORY_LABELS[item.kind] ?? PATH_HISTORY_LABELS.other)}
                   {item.days ? ` ${item.days} дн.` : ''}
                 </span>
-                <span className="text-[var(--text-primary)]">+{item.points}</span>
+                <span className="text-[var(--text-primary)]">{item.points > 0 ? `+${item.points}` : item.points < 0 ? item.points : 'відзнака'}</span>
               </li>
             ))}
           </ul>

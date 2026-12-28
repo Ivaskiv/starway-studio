@@ -71,7 +71,21 @@ export const RETIRED_NOTIFICATION_EVENTS = ['STREAK_RISK', 'STREAK_BROKEN', 'NEA
 export const isGamificationNotificationsEnabled = (env: NodeJS.ProcessEnv = process.env): boolean =>
   env.GAMIFICATION_NOTIFICATIONS_ENABLED?.trim().toLowerCase() !== 'false'
 
+/** Working rules for group practices and individual sessions (not yet confirmed by the coach). */
+export const PRACTICE_RULES = {
+  practicePoints: 20,
+  /** 40 points a local day for practices. */
+  practicesPerDay: 2,
+  /** Individual session: only a badge in the history. */
+  individualPoints: 0,
+} as const
+
 export const awardKeys = {
+  practice: (day: string, sessionId: string) => `practice:${day}:${sessionId}`,
+  practiceDayPrefix: (day: string) => `practice:${day}:`,
+  practiceRevoke: (day: string, sessionId: string) => `practice-revoke:${day}:${sessionId}`,
+  individual: (day: string, sessionId: string) => `individual:${day}:${sessionId}`,
+  individualRevoke: (day: string, sessionId: string) => `individual-revoke:${day}:${sessionId}`,
   session: (day: string, session: 'morning' | 'evening') => `daily:${day}:${session}`,
   day: (day: string) => `daily:${day}:day`,
   action: (day: string, actionId: string) => `action:${day}:${actionId}`,

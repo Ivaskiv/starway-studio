@@ -12,6 +12,7 @@ import {
   saveBookingPreparation,
   saveBookingQuestion,
   markAttendedHandler,
+  correctAttendanceHandler,
   saveSelfReportedAttendanceHandler,
   postSessionReport,
   getAttendees,
@@ -74,6 +75,7 @@ router.post('/register',                       authRequired, register);
 router.post('/booking-question',               authRequired, saveBookingQuestion);
 router.post('/booking-preparation',            authRequired, saveBookingPreparation);
 router.patch('/attendee/attended',             authRequired, markAttendedHandler);
+router.patch('/attendee/attendance-correction', authRequired, correctAttendanceHandler);
 router.put('/sessions/:sessionId/attendance-checkpoint', authRequired, saveSelfReportedAttendanceHandler);
 router.patch('/session/:sessionId/report',     authRequired, postSessionReport);
 router.get('/session/:sessionId/attendees',    authRequired, getAttendees);
