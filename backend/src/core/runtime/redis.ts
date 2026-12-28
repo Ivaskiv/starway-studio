@@ -47,14 +47,31 @@ export async function runtimeRedisSet(key: string, value: string, ttlSeconds: nu
   return true
 }
 
+/** Process-local NX locks used only while Redis is unavailable (local dev, Redis outage): key -> expiry (ms). */
+const localNxLocks = new Map<string, number>()
+
+function claimLocalNx(key: string, ttlSeconds: number, now = Date.now()): boolean {
+  for (const [lockKey, expiresAt] of localNxLocks) {
+    if (expiresAt <= now) localNxLocks.delete(lockKey)
+  }
+  if (localNxLocks.has(key)) return false
+  localNxLocks.set(key, now + Math.max(1, ttlSeconds) * 1000)
+  return true
+}
+
+/**
+ * SET NX with TTL. Without Redis the lock falls back to this process only: returning false there
+ * would read as "someone else holds the lock" and silently disable every guarded task.
+ */
 export async function runtimeRedisSetNx(key: string, value: string, ttlSeconds: number): Promise<boolean> {
   const client = await getRuntimeRedisClient()
-  if (!client) return false
+  if (!client) return claimLocalNx(key, ttlSeconds)
   const response = await client.set(key, value, { NX: true, EX: Math.max(1, ttlSeconds) }).catch(() => null)
   return response === 'OK'
 }
 
 export async function runtimeRedisDel(key: string): Promise<void> {
+  localNxLocks.delete(key)
   const client = await getRuntimeRedisClient()
   if (!client) return
   await client.del(key).catch(() => undefined)
