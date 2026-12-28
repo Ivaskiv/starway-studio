@@ -59,13 +59,23 @@ export const PATH_POPUPS: Readonly<Record<PathPopupId, PathPopupContent>> = {
   },
 }
 
+/** Ukrainian plural of «повний день»: 1 повний день, 2-4 повних дні, 5-20 повних днів, 21 повний день. */
+export function fullDaysWord(count: number): string {
+  const n = Math.abs(Math.trunc(count))
+  const last = n % 10
+  const lastTwo = n % 100
+  if (last === 1 && lastTwo !== 11) return 'повний день'
+  if (last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14)) return 'повних дні'
+  return 'повних днів'
+}
+
 export const PATH_TEXT = {
   screenTitle: 'Мій шлях',
   subtitle: 'Стан стає передбачуваним у ранку й вечорі',
   levelLabel: 'Рівень',
   pointsUnit: 'балів',
   leftToNext: (points: number, title: string) => `До рівня ${title} залишилось ${points} балів.`,
-  approxDays: (days: number) => (days === 1 ? 'Це приблизно один повний день.' : `Це приблизно ${days} повних дні.`),
+  approxDays: (days: number) => `Це приблизно ${days} ${fullDaysWord(days)}.`,
   lastLevel: 'Ти на останньому рівні шляху.',
   rhythmTitle: 'Ритм тижня',
   rhythmLabel: 'Ритм',
