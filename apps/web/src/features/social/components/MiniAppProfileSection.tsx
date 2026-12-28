@@ -1,10 +1,10 @@
+import GamificationWidget from '@/features/gamification/components/GamificationWidget'
 import { ArrowLeft, ArrowRight, BellRing, CreditCard, GitBranch, Settings, ShieldCheck, UserRound } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 
 import { useAppSelector } from '@/app/hooks'
 import { useSystemState } from '@/features/auth/hooks/useSystemState'
 import { selectCurrentUser } from '@/features/auth/services/auth.slice'
-import { useGetPathQuery } from '@/features/gamification/services/gamification.api'
 import { useGetConnectionsQuery } from '@/features/social/services/social.api'
 import PathScreen from '@/features/gamification/components/PathScreen'
 import MiniAppSubscriptionPanel from '@/features/social/components/MiniAppSubscriptionPanel'
@@ -83,7 +83,6 @@ export default function MiniAppProfileSection({
     }
   }
   const { accessControl, subscription } = useSystemState()
-  const { data: pathView } = useGetPathQuery(undefined, { skip: !userId })
   const { data: trial } = useGetTrialStatusQuery(undefined, { skip: !userId })
   const { data: connections } = useGetConnectionsQuery(undefined, { skip: !userId })
   const journey = useGetUserJourneyQuery(undefined, { skip: !userId || panel !== 'journey' })
@@ -123,11 +122,10 @@ export default function MiniAppProfileSection({
         </button>
         <header>
           <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-[rgb(var(--accent-soft-rgb))]">STARWAY</p>
-          <h1 className="mt-2 text-2xl font-semibold text-[var(--text-primary)]">Мій шлях у STARWAY</h1>
+          <h1 className="mt-2 text-2xl font-semibold text-[var(--text-primary)]">Мій стан у STARWAY</h1>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">Твій поточний стан, історія та наступний крок.</p>
         </header>
-        {journey.isLoading ? <p className="text-sm text-[var(--text-secondary)]">Завантажуємо твій шлях…</p> : null}
-        {journey.isError ? <p className="rounded-[18px] border border-red-400/25 bg-red-400/10 px-4 py-3 text-sm text-red-100">Не вдалося завантажити дані шляху. Спробуй ще раз.</p> : null}
+        {journey.isLoading ? <p className="text-sm text-[var(--text-secondary)]">Завантажуємо…</p> : null}
         {data ? <>
           <section className="dashboard-liquid-card space-y-4 p-4">
             <h2 className="text-lg font-semibold text-[var(--text-primary)]">Поточний стан</h2>
@@ -173,8 +171,6 @@ export default function MiniAppProfileSection({
   const hasEmail = Boolean(user?.email && !user.email.startsWith('telegram-guest-'))
   const hasPaidAccess = Boolean(user?.access?.isPaid || subscription?.isActive || accessControl?.hasSubscription)
   const isTrial = !hasPaidAccess && Boolean(trial?.isActive || user?.access?.isTrial)
-  const streak = pathView?.rhythm.current ?? 0
-  const pathLevelTitle = pathView?.level.title ?? ''
   const notificationSettings = user?.settings?.notifications as {
     enabled?: boolean
     morningTime?: string
@@ -224,12 +220,8 @@ export default function MiniAppProfileSection({
             </div>
 
             <div className="rounded-[20px] border border-[var(--border)] bg-[rgba(255,255,255,0.02)] px-4 py-4">
-              <p className="text-[11px] uppercase tracking-[0.18em] text-[var(--text-muted)]">Ритм і доступ</p>
+              <p className="text-[11px] uppercase tracking-[0.18em] text-[var(--text-muted)]">Доступ</p>
               <div className="mt-3 space-y-2 text-sm">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-[var(--text-secondary)]">Поточний ритм</span>
-                  <span className="text-[var(--text-primary)]">{streak} дн.</span>
-                </div>
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-[var(--text-secondary)]">ABsystem</span>
                   <span className={hasPaidAccess || isTrial ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}>
@@ -323,7 +315,7 @@ export default function MiniAppProfileSection({
 
   const quickActions = [
     {
-      label: 'Мій шлях',
+      label: 'Мій стан',
       sub: 'Поточний стан, історія та доступи',
       icon: GitBranch,
       onClick: () => navigate('/miniapp/profile?panel=journey'),
@@ -367,19 +359,9 @@ export default function MiniAppProfileSection({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => navigate('/miniapp/profile?panel=path')}
-          className="flex w-full items-center justify-between gap-3 bg-[rgba(255,255,255,0.02)] px-4 py-3 text-left"
-        >
-          <span>
-            <span className="block text-[10px] uppercase tracking-[0.2em] text-[var(--text-muted)]">Мій шлях</span>
-            <span className="mt-1 block text-lg font-medium text-[var(--text-primary)]">{pathLevelTitle}</span>
-          </span>
-          <span className="text-sm text-[var(--text-secondary)]">{streak > 0 ? `Ритм: ${streak} дн.` : 'Відкрити'}</span>
-        </button>
-
         <div className="space-y-3 px-5 py-4">
+          <GamificationWidget />
+
           <div className="rounded-[20px] border border-[var(--border)] bg-[rgba(255,255,255,0.02)] px-4 py-4">
             <div className="mb-3 flex items-center gap-2">
               <ShieldCheck className="h-4 w-4 text-[rgb(var(--accent-soft-rgb))]" />

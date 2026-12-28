@@ -15,7 +15,6 @@ import MentorWorkspace from '../components/mentorWorkspace/MentorWorkspace'
 import TelegramEnhancementBanner from '../components/TelegramEnhancementBanner'
 
 import AIMentorChat from '../components/AIMentorChat'
-import GamificationWidget from '@/features/gamification/components/GamificationWidget'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useGetTelegramStatusQuery } from '@/features/auth/services/auth.api'
@@ -272,8 +271,6 @@ export default function AIMentorPage() {
           </button>
         ))}
       </div>
-
-      <GamificationWidget />
 
       {awaitingFreshTasks && (
         <div className="rounded-2xl border border-[rgba(var(--accent-rgb),0.3)] bg-[rgba(var(--accent-rgb),0.08)] p-4">
