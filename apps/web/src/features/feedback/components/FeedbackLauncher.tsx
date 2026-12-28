@@ -16,9 +16,9 @@ export default function FeedbackLauncher({ screen }: { screen: string }) {
           aria-haspopup="dialog"
           aria-label={FEEDBACK_COPY.launcher}
           title={FEEDBACK_COPY.launcher}
-          className="pointer-events-auto flex h-[48px] w-[48px] items-center justify-center rounded-[18px] border border-[rgba(59,130,246,0.28)] bg-[rgba(17,24,39,0.82)] text-[rgb(96,165,250)] shadow-[0_16px_34px_rgba(15,34,70,0.28)] transition-colors hover:bg-[rgba(59,130,246,0.2)]"
+          className="pointer-events-auto flex h-[48px] w-[48px] items-center justify-center rounded-[18px] border border-[rgba(96,165,250,0.6)] bg-[rgba(30,58,110,0.92)] text-[rgb(96,165,250)] shadow-[0_16px_34px_rgba(15,34,70,0.28)] transition-colors hover:bg-[rgba(59,130,246,0.2)]"
         >
-          <MessageSquare className="h-5 w-5" aria-hidden="true" />
+          <MessageSquare className="h-5 w-5 text-[rgb(96,165,250)]" aria-hidden="true" />
         </button>
       </div>
       <AppFeedbackModal isOpen={open} onClose={() => setOpen(false)} screen={screen} />

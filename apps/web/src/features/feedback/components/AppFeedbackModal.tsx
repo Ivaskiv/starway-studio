@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { Check, Star, X } from 'lucide-react'
-import { Button, Textarea } from '@/ui'
+import { Textarea } from '@/ui'
 import { cn } from '@/lib/utils'
 import { BaseModal } from '@/features/modals/BaseModal'
 import { isTelegramMiniApp } from '@/features/social/utils/telegramWebApp'
@@ -20,7 +20,8 @@ import {
 const RATINGS = [1, 2, 3, 4, 5] as const
 const SECTION = 'rounded-2xl border border-[var(--border)] bg-[rgba(255,255,255,0.03)] p-3'
 const LABEL = 'mb-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-muted)]'
-const SUBMIT_GRADIENT = 'bg-[linear-gradient(180deg,rgb(var(--accent-soft-rgb)),rgb(var(--accent-rgb)))]'
+const SUBMIT_BUTTON =
+  'flex h-12 w-full items-center justify-center rounded-2xl border border-[rgba(255,255,255,0.28)] bg-[rgb(var(--accent-soft-rgb))] text-base font-semibold text-white shadow-[0_10px_24px_rgba(var(--accent-rgb),0.35)] transition-opacity disabled:cursor-not-allowed disabled:opacity-45'
 
 function httpStatusOf(error: unknown): number {
   const status = (error as { status?: unknown } | null)?.status
@@ -77,21 +78,21 @@ function AppFeedbackForm({ onClose, screen }: Omit<AppFeedbackModalProps, 'isOpe
 
   if (finished && outcome) {
     return (
-      <div className="space-y-5">
+      <div className="space-y-5" role="dialog" aria-modal="true" aria-label={FEEDBACK_COPY.title}>
         {header}
         <div className="flex flex-col items-center gap-3 py-4 text-center">
           <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[rgba(var(--accent-rgb),0.18)] text-[rgb(var(--accent-soft-rgb))]" aria-hidden="true">
-            <Check className="h-6 w-6" />
+            <Check className="h-6 w-6 text-[rgb(var(--accent-soft-rgb))]" />
           </span>
           <p role="status" className="text-base text-[var(--text-primary)]">{FEEDBACK_OUTCOME_TEXT[outcome]}</p>
         </div>
-        <Button fullWidth onClick={onClose} className={SUBMIT_GRADIENT}>{FEEDBACK_COPY.close}</Button>
+        <button type="button" onClick={onClose} className={SUBMIT_BUTTON}>{FEEDBACK_COPY.close}</button>
       </div>
     )
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" role="dialog" aria-modal="true" aria-label={FEEDBACK_COPY.title}>
       {header}
 
       <div className={SECTION}>
@@ -111,7 +112,7 @@ function AppFeedbackForm({ onClose, screen }: Omit<AppFeedbackModalProps, 'isOpe
                   : 'border-[var(--border)] bg-[var(--bg-secondary)] text-[var(--text-muted)]',
               )}
             >
-              <Star className={cn('h-6 w-6', value <= rating && 'fill-current')} aria-hidden="true" />
+              <Star className={cn('h-6 w-6', value <= rating ? 'fill-current text-amber-400' : 'text-[var(--text-muted)]')} aria-hidden="true" />
             </button>
           ))}
         </div>
@@ -132,7 +133,7 @@ function AppFeedbackForm({ onClose, screen }: Omit<AppFeedbackModalProps, 'isOpe
               className={cn(
                 'min-h-[40px] rounded-full border px-4 text-sm transition-colors',
                 category === item.code
-                  ? 'border-transparent bg-[rgb(var(--accent-rgb))] font-semibold text-white'
+                  ? 'border-[rgba(255,255,255,0.28)] bg-[rgb(var(--accent-soft-rgb))] font-semibold text-white'
                   : 'border-[var(--border)] bg-[var(--bg-secondary)] text-[var(--text-secondary)]',
               )}
             >
@@ -157,9 +158,9 @@ function AppFeedbackForm({ onClose, screen }: Omit<AppFeedbackModalProps, 'isOpe
 
       <p className="text-xs text-[var(--text-muted)]">{FEEDBACK_COPY.notice}</p>
 
-      <Button fullWidth disabled={!valid} loading={isLoading} onClick={handleSubmit} className={SUBMIT_GRADIENT}>
+      <button type="button" disabled={!valid || isLoading} aria-busy={isLoading} onClick={handleSubmit} className={SUBMIT_BUTTON}>
         {FEEDBACK_COPY.send}
-      </Button>
+      </button>
       {outcome === 'error' ? (
         <p role="alert" className="rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-3 text-sm text-[var(--text-primary)]">
           {FEEDBACK_OUTCOME_TEXT.error}
