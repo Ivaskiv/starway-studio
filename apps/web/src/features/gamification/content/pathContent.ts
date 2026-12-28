@@ -61,12 +61,14 @@ export const PATH_POPUPS: Readonly<Record<PathPopupId, PathPopupContent>> = {
 
 export const PATH_TEXT = {
   screenTitle: 'Мій шлях',
+  subtitle: 'Стан стає передбачуваним у ранку й вечорі',
   levelLabel: 'Рівень',
   pointsUnit: 'балів',
   leftToNext: (points: number, title: string) => `До рівня ${title} залишилось ${points} балів.`,
   approxDays: (days: number) => (days === 1 ? 'Це приблизно один повний день.' : `Це приблизно ${days} повних дні.`),
   lastLevel: 'Ти на останньому рівні шляху.',
   rhythmTitle: 'Ритм тижня',
+  rhythmLabel: 'Ритм',
   rhythmCurrent: (days: number) => `У ритмі: ${days} дн.`,
   rhythmRecord: (days: number) => `Рекорд: ${days} дн.`,
   rhythmEmpty: 'Ритм почнеться з першого завершеного ранку або вечора.',
