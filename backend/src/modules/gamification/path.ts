@@ -3,7 +3,7 @@ import { FULL_DAY_POINTS, LEVEL_RULES, RHYTHM_MILESTONES } from './gamification.
 import { getProfile } from './service.js'
 import { getRhythm, type RhythmState } from './rhythm.js'
 
-export type PathHistoryKind = 'morning' | 'evening' | 'day' | 'action' | 'microTask' | 'wheel' | 'mentorChat' | 'rhythm' | 'battle' | 'other'
+export type PathHistoryKind = 'morning' | 'evening' | 'day' | 'action' | 'microTask' | 'wheel' | 'mentorChat' | 'rhythm' | 'battle' | 'practice' | 'individual' | 'correction' | 'other'
 
 export interface PathHistoryItem {
   kind: PathHistoryKind
@@ -40,9 +40,21 @@ export function classifyAwardKey(awardKey: string): { kind: PathHistoryKind; day
   if (awardKey.startsWith('wheel:')) return { kind: 'wheel' }
   if (awardKey.startsWith('mentor:')) return { kind: 'mentorChat' }
   if (awardKey.startsWith('battle')) return { kind: 'battle' }
+  if (awardKey.startsWith('practice-revoke:') || awardKey.startsWith('individual-revoke:')) return { kind: 'correction' }
+  if (awardKey.startsWith('practice:')) return { kind: 'practice' }
+  if (awardKey.startsWith('individual:')) return { kind: 'individual' }
   const rhythm = /^rhythm:[^:]+:(\d+)$/.exec(awardKey)
   if (rhythm) return { kind: 'rhythm', days: Number(rhythm[1]) }
   return { kind: 'other' }
+}
+
+/** A corrected individual session loses its badge; the reversing row itself is not shown. */
+export function buildHistory(awards: Array<{ awardKey: string; xp: number; createdAt: Date }>): PathHistoryItem[] {
+  const revoked = new Set(awards.filter(item => item.awardKey.startsWith('individual-revoke:')).map(item => item.awardKey.slice('individual-revoke:'.length)))
+  return awards
+    .filter(item => !item.awardKey.startsWith('individual-revoke:'))
+    .filter(item => !(item.awardKey.startsWith('individual:') && revoked.has(item.awardKey.slice('individual:'.length))))
+    .map(item => ({ ...classifyAwardKey(item.awardKey), points: item.xp, at: item.createdAt.toISOString() }))
 }
 
 export async function getPathView(userId: string): Promise<PathView> {
@@ -50,7 +62,7 @@ export async function getPathView(userId: string): Promise<PathView> {
     getProfile(userId),
     getRhythm(userId),
     prisma.gamificationAward.findMany({
-      where: { userId, xp: { gt: 0 } },
+      where: { userId, OR: [{ xp: { not: 0 } }, { awardKey: { startsWith: 'individual:' } }, { awardKey: { startsWith: 'individual-revoke:' } }] },
       orderBy: { createdAt: 'desc' },
       take: HISTORY_LIMIT,
       select: { awardKey: true, xp: true, createdAt: true },
@@ -90,7 +102,7 @@ export async function getPathView(userId: string): Promise<PathView> {
       : null,
     rhythm: { current: rhythm.current, record: rhythm.record, activeToday: rhythm.activeToday, week: rhythm.week },
     milestones: RHYTHM_MILESTONES.map(item => ({ ...item, reached: rhythm.record >= item.days })),
-    history: awards.map(item => ({ ...classifyAwardKey(item.awardKey), points: item.xp, at: item.createdAt.toISOString() })),
+    history: buildHistory(awards),
     stages: [...new Set(LEVEL_RULES.map(rule => rule.stage))].map(stage => {
       const levels = LEVEL_RULES.filter(rule => rule.stage === stage)
       return { stage, reached: points >= levels[0].xpThreshold, current: stage === current.stage }

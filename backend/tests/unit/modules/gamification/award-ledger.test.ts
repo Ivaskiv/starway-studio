@@ -87,4 +87,13 @@ describe('reward award ledger', () => {
     expect(new Set(keys).size).toBeGreaterThanOrEqual(3)
     expect(keys).toEqual(expect.arrayContaining(['daily:2026-12-27:morning', 'daily:2026-12-27:evening', 'daily:2026-12-28:morning']))
   })
+
+  it('stops at the per-day limit of an event', async () => {
+    const { applyRewardInTransaction } = await import('../../../../src/modules/gamification/service.ts')
+    mocks.awardCount.mockResolvedValue(2)
+    const tx = { gamificationAward: { createMany: mocks.createMany, count: mocks.awardCount }, gamificationProfile: { upsert: mocks.profileUpsert, update: mocks.profileUpdate } }
+    const result = await applyRewardInTransaction(tx as never, 'u1', { xp: 20 }, { awardKey: 'practice:2026-12-28:s3', limit: { prefix: 'practice:2026-12-28:', max: 2 } })
+    expect(result).toBeNull()
+    expect(mocks.createMany).not.toHaveBeenCalled()
+  })
 })

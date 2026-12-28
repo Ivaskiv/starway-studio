@@ -28,6 +28,7 @@ import {
   savePostSessionReport,
 } from '../index.js';
 import { ZoomSessionWithAttendance } from '../types.js';
+import { correctAttendance } from '../attendance/zoom.attendance.rewards.js';
 import { EXCHANGE_PRICE, getZoomExchangeAccessPolicy } from '../../subscriptions/payments/focus-access.js';
 import { formatKyivTimeLabel } from '../shared/zoom.time.utils.js';
 import type { Prisma } from '@starway/db/prisma-client';
@@ -479,12 +480,40 @@ export async function exchangeRequest(req: AuthenticatedRequest, res: Response, 
   }
 }
 
+export async function correctAttendanceHandler(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  try {
+    const { sessionId, userId, attended, note } = req.body ?? {};
+    if (!req.user?.id) return res.status(401).json({ error: 'unauthorized' });
+    if (typeof sessionId !== 'string' || typeof userId !== 'string' || typeof attended !== 'boolean') {
+      return res.status(400).json({ error: 'sessionId, userId and attended required' });
+    }
+    const result = await correctAttendance({
+      sessionId,
+      userId,
+      attended,
+      note: typeof note === 'string' ? note : '',
+      actor: { userId: req.user.id, role: req.user.role, expertId: req.user.expertId ?? null },
+    });
+    return res.json({ success: true, changed: result.changed });
+  } catch (err) {
+    const code = err instanceof Error ? err.message : '';
+    if (code === 'FORBIDDEN') return res.status(403).json({ error: 'forbidden' });
+    if (code === 'NOTE_REQUIRED') return res.status(400).json({ error: 'note_required' });
+    if (code === 'SESSION_NOT_FOUND' || code === 'ATTENDEE_NOT_FOUND') return res.status(404).json({ error: code.toLowerCase() });
+    next(err);
+  }
+}
+
 export async function markAttendedHandler(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   try {
     const { attendeeId } = req.body;
     if (!attendeeId) return res.status(400).json({ error: 'attendeeId required' });
 
-    const attendee = await markAttended(attendeeId);
+    const attendee = await markAttended(attendeeId, new Date(), {
+      userId: req.user?.id ?? '',
+      role: req.user?.role,
+      expertId: req.user?.expertId ?? null,
+    });
     const state = await resolveUserState(attendee.userId).catch(() => null);
     await trackEvent({
       userId: attendee.userId,
