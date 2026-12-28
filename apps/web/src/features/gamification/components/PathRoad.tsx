@@ -1,0 +1,210 @@
+import {
+  ArrowDown, CalendarCheck, Compass, Crown, Eye, Flag, Flame, MapPin, Map as MapIcon, MessageSquare, Moon,
+  Scale, Star, Sun, Target, TrendingUp, Zap, type LucideIcon,
+} from 'lucide-react'
+import { useId, useMemo, useRef, useState } from 'react'
+
+import {
+  RHYTHM_TITLES, ROAD_BADGES, ROAD_ORDER, ROAD_TEXT, type RoadIconId,
+} from '../content/pathContent'
+import type { PathView } from '../types'
+import { layoutRoad, ROAD_WIDTH, wrapLabel } from './pathLayout'
+
+const ICONS: Record<RoadIconId, LucideIcon> = {
+  eye: Eye, sun: Sun, moon: Moon, steps: TrendingUp, calendar: CalendarCheck, flame: Flame, target: Target,
+  wheel: Compass, map: MapIcon, scale: Scale, chat: MessageSquare, pin: MapPin, flag: Flag, bolt: Zap, star: Star, crown: Crown,
+}
+
+export interface RoadEntryView {
+  id: string
+  title: string
+  sub: string
+  text: string
+  reached: boolean
+  big: boolean
+  gold: boolean
+  icon: RoadIconId
+  stage?: string
+  now: boolean
+}
+
+export function buildRoadEntries(path: PathView): RoadEntryView[] {
+  const firstOpen = path.levels.find(level => !level.reached)?.level ?? null
+  return ROAD_ORDER.map((entry): RoadEntryView => {
+    if (entry.kind === 'level') {
+      const level = path.levels[entry.level - 1]
+      const previous = path.levels[entry.level - 2]
+      const tail = level.reached ? ROAD_TEXT.levelDone : `${ROAD_TEXT.levelOpen(level.startsAt)} ${ROAD_TEXT.pointsLeft(Math.max(0, level.startsAt - path.points))}`
+      return {
+        id: `level-${level.level}`, title: level.title, sub: level.meaning, text: `${level.meaning}. ${tail}`,
+        reached: level.reached, big: true, gold: false, icon: entry.icon,
+        stage: previous && previous.stage === level.stage ? undefined : level.stage,
+        now: firstOpen === level.level,
+      }
+    }
+    if (entry.kind === 'badge') {
+      const badge = ROAD_BADGES[entry.key]
+      return { id: `badge-${entry.key}`, title: badge.title, sub: badge.sub, text: badge.text, reached: path.badges[entry.key], big: false, gold: false, icon: entry.icon, now: false }
+    }
+    const milestone = path.milestones.find(item => item.days === entry.days)
+    return {
+      id: `rhythm-${entry.days}`, title: RHYTHM_TITLES[entry.days] ?? `${entry.days} дн.`, sub: ROAD_TEXT.rhythmSub(milestone?.points ?? 0),
+      text: `${milestone?.text ?? ''} Нагорода: ${milestone?.points ?? 0} балів.`, reached: milestone?.reached ?? false, big: false, gold: true, icon: entry.icon, now: false,
+    }
+  })
+}
+
+interface PathRoadProps {
+  path: PathView
+  onOpen: (entry: RoadEntryView) => void
+}
+
+export default function PathRoad({ path, onOpen }: PathRoadProps) {
+  const gradientId = useId()
+  const nowRef = useRef<SVGGElement | null>(null)
+  const [hovered, setHovered] = useState<string | null>(null)
+  const entries = useMemo(() => buildRoadEntries(path), [path])
+  const layout = useMemo(() => layoutRoad(entries.map(entry => ({ id: entry.id, big: entry.big, stage: entry.stage, now: entry.now }))), [entries])
+  const byId = new Map(entries.map(entry => [entry.id, entry]))
+
+  const lastReachedY = Math.max(0, ...layout.nodes.filter(node => byId.get(node.id)?.reached).map(node => node.y))
+  const currentY = layout.nodes.find(node => node.now)?.y ?? lastReachedY
+  const offset = (value: number) => Math.max(0, Math.min(1, value / layout.height))
+
+  const stageProgress = new Map<string, { done: number; total: number }>()
+  let stageName = ''
+  for (const entry of entries) {
+    if (entry.stage) stageName = entry.stage
+    if (!entry.id.startsWith('level-')) continue
+    const current = stageProgress.get(stageName) ?? { done: 0, total: 0 }
+    stageProgress.set(stageName, { done: current.done + (entry.reached ? 1 : 0), total: current.total + 1 })
+  }
+
+  const segments = layout.nodes.slice(1).map((node, index) => {
+    const from = layout.nodes[index]
+    const mid = (from.y + node.y) / 2
+    return `M${from.x} ${from.y} C${from.x} ${mid},${node.x} ${mid},${node.x} ${node.y}`
+  })
+
+  const hoveredNode = hovered ? layout.nodes.find(node => node.id === hovered) : undefined
+  const hoveredEntry = hovered ? byId.get(hovered) : undefined
+  const tipLines = hoveredEntry ? wrapLabel(hoveredEntry.text, 30) : []
+  const tipHeight = 24 + tipLines.length * 14
+  const tipX = hoveredNode ? Math.max(4, Math.min(ROAD_WIDTH - 204, hoveredNode.x - 100)) : 0
+  const tipY = hoveredNode ? Math.max(4, hoveredNode.y - hoveredNode.radius - 10 - tipHeight) : 0
+
+  return (
+    <div className="relative">
+      <svg viewBox={`0 0 ${ROAD_WIDTH} ${layout.height}`} className="block h-auto w-full overflow-visible" role="list" aria-label="Дорога шляху">
+        <defs>
+          <linearGradient id={gradientId} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2={layout.height}>
+            <stop offset="0" className="[stop-color:var(--semantic-success)]" />
+            <stop offset={offset(currentY - 120)} className="[stop-color:var(--semantic-success)]" />
+            <stop offset={offset(currentY)} className="[stop-color:rgb(var(--accent-soft-rgb))]" />
+            <stop offset={offset(currentY + 160)} className="[stop-color:var(--text-muted)]" />
+            <stop offset="1" className="[stop-color:var(--text-muted)]" />
+          </linearGradient>
+        </defs>
+
+        {segments.map(d => (
+          <path key={d} d={d} fill="none" stroke={`url(#${gradientId})`} strokeWidth="3.2" strokeDasharray="1 9" strokeLinecap="round" opacity="0.85" />
+        ))}
+
+        {layout.headers.map(header => {
+          const progress = stageProgress.get(header.stage)
+          const isCurrent = stageOfNow(entries) === header.stage
+          return (
+            <g key={header.stage}>
+              <rect x="16" y={header.y} width="358" height="40" rx="16" className={`fill-[var(--bg-secondary)] ${isCurrent ? 'stroke-[rgb(var(--accent-soft-rgb))]' : 'stroke-[var(--border)]'}`} strokeWidth="1" />
+              <text x="32" y={header.y + 24} className={`text-[11px] font-semibold tracking-[0.24em] ${isCurrent ? 'fill-[rgb(var(--accent-soft-rgb))]' : 'fill-[var(--text-secondary)]'}`}>{header.stage}</text>
+              <text x="358" y={header.y + 24} textAnchor="end" className="fill-[var(--text-muted)] text-[11px]">{progress ? `${progress.done} з ${progress.total}` : ''}</text>
+            </g>
+          )
+        })}
+
+        {layout.nodes.map(node => {
+          const entry = byId.get(node.id)
+          if (!entry) return null
+          const Icon = ICONS[entry.icon]
+          const tone = entry.reached ? (entry.gold ? 'warning' : 'success') : entry.now ? 'accent' : 'muted'
+          const strokeClass = { warning: 'stroke-[var(--semantic-warning)]', success: 'stroke-[var(--semantic-success)]', accent: 'stroke-[rgb(var(--accent-soft-rgb))]', muted: 'stroke-[var(--border)]' }[tone]
+          const textClass = { warning: 'text-[var(--semantic-warning)]', success: 'text-[var(--semantic-success)]', accent: 'text-[var(--text-primary)]', muted: 'text-[var(--text-muted)]' }[tone]
+          const subLines = wrapLabel(entry.sub, 19)
+          const total = 1 + subLines.length
+          const top = node.y - ((total - 1) * 13) / 2
+          const size = node.radius * 0.9
+          return (
+            <g
+              key={node.id}
+              ref={entry.now ? nowRef : undefined}
+              role="listitem"
+              tabIndex={0}
+              aria-label={`${entry.title}: ${entry.reached ? ROAD_TEXT.received : ROAD_TEXT.notReceived}`}
+              className="cursor-pointer outline-none"
+              onClick={() => onOpen(entry)}
+              onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onOpen(entry) } }}
+              onMouseEnter={() => setHovered(node.id)}
+              onMouseLeave={() => setHovered(null)}
+              onFocus={() => setHovered(node.id)}
+              onBlur={() => setHovered(null)}
+            >
+              {entry.now ? <circle cx={node.x} cy={node.y} r={node.radius + 6} className="fill-none stroke-[rgb(var(--accent-soft-rgb))]" strokeOpacity="0.25" strokeWidth="5" /> : null}
+              <circle cx={node.x} cy={node.y} r={node.radius} className={`fill-[var(--surface)] ${strokeClass}`} strokeWidth="1.6" />
+              <g className={textClass}>
+                <Icon x={node.x - size / 2} y={node.y - size / 2} width={size} height={size} strokeWidth={1.8} />
+              </g>
+              {entry.reached ? (
+                <g transform={`translate(${node.x + node.radius * 0.72} ${node.y - node.radius * 0.72})`}>
+                  <circle r="8.5" className="fill-[var(--surface)] stroke-[var(--semantic-success)]" strokeWidth="1.6" />
+                  <path d="M-3.6 0.4 L-1.2 2.8 L4.2 -3.2" fill="none" className="stroke-[var(--semantic-success)]" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+                </g>
+              ) : null}
+              {entry.now ? (
+                <g>
+                  <rect x={node.x - 28} y={node.y - node.radius - 28} width="56" height="19" rx="9" className="fill-[var(--text-primary)]" />
+                  <text x={node.x} y={node.y - node.radius - 15} textAnchor="middle" className="fill-[var(--bg)] text-[10px] font-bold tracking-[0.1em]">{ROAD_TEXT.here}</text>
+                </g>
+              ) : null}
+              <text x={node.labelX} y={top} textAnchor={node.labelAnchor} className={`text-[11.5px] font-semibold ${entry.reached || entry.now ? 'fill-[var(--text-primary)]' : 'fill-[var(--text-muted)]'}`} dominantBaseline="middle">
+                {entry.title}
+                {subLines.map(line => (
+                  <tspan key={line} x={node.labelX} dy="13" className="fill-[var(--text-muted)] text-[10.5px] font-normal">{line}</tspan>
+                ))}
+              </text>
+            </g>
+          )
+        })}
+
+        {hoveredNode && hoveredEntry ? (
+          <g className="pointer-events-none">
+            <rect x={tipX} y={tipY} width="200" height={tipHeight} rx="12" className="fill-[var(--surface)] stroke-[var(--border)]" />
+            <text x={tipX + 10} y={tipY + 16} className={`text-[11.5px] font-semibold ${hoveredEntry.reached ? 'fill-[var(--semantic-success)]' : 'fill-[var(--text-primary)]'}`}>
+              {hoveredEntry.reached ? ROAD_TEXT.received : ROAD_TEXT.notReceived}
+            </text>
+            {tipLines.map((line, index) => (
+              <text key={line} x={tipX + 10} y={tipY + 31 + index * 14} className="fill-[var(--text-secondary)] text-[11px]">{line}</text>
+            ))}
+          </g>
+        ) : null}
+      </svg>
+
+      <button
+        type="button"
+        aria-label={ROAD_TEXT.toCurrent}
+        onClick={() => nowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+        className="sticky bottom-24 float-right -mt-12 flex h-11 w-11 items-center justify-center rounded-full border border-[rgb(var(--accent-soft-rgb))] bg-[var(--surface)] text-[rgb(var(--accent-soft-rgb))]"
+      >
+        <ArrowDown className="h-5 w-5" />
+      </button>
+    </div>
+  )
+}
+
+function stageOfNow(entries: RoadEntryView[]): string {
+  let stage = ''
+  for (const entry of entries) {
+    if (entry.stage) stage = entry.stage
+    if (entry.now) return stage
+  }
+  return ''
+}

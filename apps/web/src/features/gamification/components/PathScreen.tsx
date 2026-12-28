@@ -4,7 +4,9 @@ import { useEffect, useState } from 'react'
 import { useGetPathQuery } from '../services/gamification.api'
 import { PATH_HISTORY_LABELS, PATH_HOW_ROWS, PATH_TEXT, type PathPopupId } from '../content/pathContent'
 import type { PathView } from '../types'
+import PathAwardModal from './PathAwardModal'
 import PathPopup from './PathPopup'
+import PathRoad, { type RoadEntryView } from './PathRoad'
 
 const SEEN_PREFIX = 'starway:path-popup:'
 
@@ -54,6 +56,7 @@ export default function PathScreen() {
   const { data: path } = useGetPathQuery()
   const [popup, setPopup] = useState<PathPopupId | null>(null)
   const [seenKey, setSeenKey] = useState<string | null>(null)
+  const [award, setAward] = useState<RoadEntryView | null>(null)
 
   useEffect(() => {
     if (!path) return
@@ -94,22 +97,6 @@ export default function PathScreen() {
           {path.next ? <p className="text-xs text-[var(--text-muted)]">{PATH_TEXT.approxDays(path.next.approxFullDays)}</p> : null}
           <p className="text-xs text-[var(--text-muted)]">{path.points} {PATH_TEXT.pointsUnit}</p>
         </div>
-        <ol className="mt-4 flex items-center justify-between gap-1" aria-label={PATH_TEXT.stagesTitle}>
-          {path.stages.map(stage => (
-            <li
-              key={stage.stage}
-              className={`rounded-full border px-2 py-1 text-[10px] uppercase tracking-wide ${
-                stage.current
-                  ? 'border-[rgb(var(--accent-soft-rgb))] text-[var(--text-primary)]'
-                  : stage.reached
-                    ? 'border-[var(--border)] text-[var(--text-secondary)]'
-                    : 'border-[var(--border)] text-[var(--text-muted)]'
-              }`}
-            >
-              {stage.stage}
-            </li>
-          ))}
-        </ol>
       </section>
 
       <section className={CARD}>
@@ -135,14 +122,9 @@ export default function PathScreen() {
             ? `${PATH_TEXT.rhythmCurrent(path.rhythm.current)} · ${PATH_TEXT.rhythmRecord(path.rhythm.record)}`
             : PATH_TEXT.rhythmEmpty}
         </p>
-        <ul className="mt-3 space-y-1.5">
-          {path.milestones.map(item => (
-            <li key={item.days} className={`text-xs ${item.reached ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}`}>
-              {item.days} дн. · +{item.points} {PATH_TEXT.pointsUnit}
-            </li>
-          ))}
-        </ul>
       </section>
+
+      <PathRoad path={path} onOpen={setAward} />
 
       <section className={CARD}>
         <div className="flex items-center justify-between">
@@ -181,6 +163,7 @@ export default function PathScreen() {
         )}
       </section>
 
+      <PathAwardModal entry={award} onClose={() => setAward(null)} />
       <PathPopup popup={popup} onClose={closePopup} levelTitle={path.level.title} />
     </div>
   )

@@ -101,3 +101,66 @@ export const PATH_HISTORY_LABELS: Readonly<Record<string, string>> = {
   battle: 'Батл',
   other: 'Нарахування',
 }
+
+/** Road of the path: order of levels, real-condition badges and rhythm milestones. */
+export type RoadIconId =
+  | 'eye' | 'sun' | 'moon' | 'steps' | 'calendar' | 'flame' | 'target' | 'wheel' | 'map' | 'scale'
+  | 'chat' | 'pin' | 'flag' | 'bolt' | 'star' | 'crown'
+
+export type RoadEntry =
+  | { kind: 'level'; level: number; icon: RoadIconId }
+  | { kind: 'badge'; key: 'morning' | 'evening' | 'fullDay' | 'wheel' | 'coach'; icon: RoadIconId }
+  | { kind: 'rhythm'; days: number; icon: RoadIconId }
+
+export const ROAD_ORDER: readonly RoadEntry[] = [
+  { kind: 'level', level: 1, icon: 'eye' },
+  { kind: 'badge', key: 'morning', icon: 'sun' },
+  { kind: 'badge', key: 'evening', icon: 'moon' },
+  { kind: 'level', level: 2, icon: 'steps' },
+  { kind: 'badge', key: 'fullDay', icon: 'calendar' },
+  { kind: 'rhythm', days: 7, icon: 'flame' },
+  { kind: 'level', level: 3, icon: 'target' },
+  { kind: 'badge', key: 'wheel', icon: 'wheel' },
+  { kind: 'level', level: 4, icon: 'map' },
+  { kind: 'rhythm', days: 14, icon: 'flame' },
+  { kind: 'level', level: 5, icon: 'scale' },
+  { kind: 'badge', key: 'coach', icon: 'chat' },
+  { kind: 'level', level: 6, icon: 'pin' },
+  { kind: 'rhythm', days: 30, icon: 'flame' },
+  { kind: 'level', level: 7, icon: 'flag' },
+  { kind: 'level', level: 8, icon: 'steps' },
+  { kind: 'level', level: 9, icon: 'bolt' },
+  { kind: 'level', level: 10, icon: 'star' },
+  { kind: 'rhythm', days: 100, icon: 'crown' },
+]
+
+export const ROAD_BADGES = {
+  morning: { title: 'Перший ранок', sub: 'Ранкова сесія', text: 'Відкривається, коли ти вперше завершуєш ранкову сесію.' },
+  evening: { title: 'Перший вечір', sub: 'Вечірня сесія', text: 'Відкривається, коли ти вперше завершуєш вечірню сесію.' },
+  fullDay: { title: 'Повний день', sub: 'Ранок, вечір, підсумок', text: 'Відкривається, коли в один день завершено ранок, вечір і підсумок дня.' },
+  wheel: { title: 'Колесо балансу', sub: '+50 балів', text: 'Відкривається після першого заповнення Колеса балансу.' },
+  coach: { title: 'Розмова з коучем', sub: 'Перша розмова', text: 'Відкривається після першої розмови з коучем.' },
+} as const
+
+export const ROAD_TEXT = {
+  received: 'Отримано',
+  notReceived: 'Ще не отримано',
+  here: 'ТИ ТУТ',
+  toCurrent: 'До поточного',
+  levelDone: 'Рівень відкрито.',
+  levelOpen: (points: number) => (points > 0 ? `Потрібно ${points} балів.` : 'Рівень відкрито з першого дня.'),
+  pointsLeft: (points: number) => `Ще ${points} балів.`,
+  rhythmSub: (points: number) => `+${points} балів`,
+  finishedTitle: 'Шлях пройдено',
+  finishedText: 'Рівні завершено, бали й ритм продовжують рахуватись.',
+  summaryTitle: 'Підсумок шляху',
+  summaryText: 'Після останнього рівня відкриється підсумок усього шляху.',
+  ok: 'Зрозуміло',
+} as const
+
+export const RHYTHM_TITLES: Readonly<Record<number, string>> = {
+  7: 'Тиждень у ритмі',
+  14: 'Два тижні',
+  30: 'Місяць у ритмі',
+  100: 'Сто днів',
+}
