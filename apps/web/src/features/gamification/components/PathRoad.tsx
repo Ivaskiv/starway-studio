@@ -1,8 +1,8 @@
 import {
-  ArrowDown, CalendarCheck, Compass, Crown, Eye, Flag, Flame, MapPin, Map as MapIcon, MessageSquare, Moon,
+  ArrowDown, ArrowUp, CalendarCheck, Compass, Crown, Eye, Flag, Flame, MapPin, Map as MapIcon, MessageSquare, Moon,
   Scale, Star, Sun, Target, TrendingUp, Zap, type LucideIcon,
 } from 'lucide-react'
-import { useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 
 import {
   RHYTHM_TITLES, ROAD_BADGES, ROAD_ORDER, ROAD_TEXT, type RoadIconId,
@@ -59,10 +59,59 @@ interface PathRoadProps {
   onOpen: (entry: RoadEntryView) => void
 }
 
+const FAB_STEP = 56
+const FAB_SHIFT = ['translate-x-0', '-translate-x-14', '-translate-x-28', '-translate-x-[168px]', '-translate-x-[224px]'] as const
+
 export default function PathRoad({ path, onOpen }: PathRoadProps) {
   const gradientId = useId()
   const nowRef = useRef<SVGGElement | null>(null)
+  const fabRef = useRef<HTMLButtonElement | null>(null)
+  const fabShiftRef = useRef(0)
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const [fab, setFab] = useState<{ shift: number; direction: 'up' | 'down' | 'none' }>({ shift: 0, direction: 'none' })
   const [hovered, setHovered] = useState<string | null>(null)
+  useEffect(() => {
+    const update = () => {
+      const button = fabRef.current
+      const now = nowRef.current
+      if (!button) return
+      const viewport = window.innerHeight
+      const nav = document.querySelector('.miniapp-bottomnav')?.getBoundingClientRect().top ?? viewport
+      let direction: 'up' | 'down' | 'none' = 'none'
+      if (now) {
+        const rect = now.getBoundingClientRect()
+        if (rect.top > nav - 8) direction = 'down'
+        else if (rect.bottom < 8) direction = 'up'
+      }
+      // Slide left in 56px steps until the button no longer covers a node or a label.
+      const box = button.getBoundingClientRect()
+      const baseLeft = box.left + fabShiftRef.current * FAB_STEP
+      const items = Array.from(rootRef.current?.querySelectorAll('[role="listitem"]') ?? []).map(item => item.getBoundingClientRect())
+      let shift = 0
+      for (; shift < FAB_SHIFT.length - 1; shift += 1) {
+        const left = baseLeft - shift * FAB_STEP
+        const right = left + box.width
+        const hit = items.some(item => item.right > left - 6 && item.left < right + 6 && item.bottom > box.top - 6 && item.top < box.bottom + 6)
+        if (!hit) break
+      }
+      fabShiftRef.current = shift
+      setFab(prev => (prev.shift === shift && prev.direction === direction ? prev : { shift, direction }))
+    }
+    let frame = 0
+    const schedule = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(update)
+    }
+    schedule()
+    window.addEventListener('scroll', schedule, true)
+    window.addEventListener('resize', schedule)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('scroll', schedule, true)
+      window.removeEventListener('resize', schedule)
+    }
+  }, [path])
+
   const entries = useMemo(() => buildRoadEntries(path), [path])
   const layout = useMemo(() => layoutRoad(entries.map(entry => ({ id: entry.id, big: entry.big, stage: entry.stage, now: entry.now }))), [entries])
   const byId = new Map(entries.map(entry => [entry.id, entry]))
@@ -94,7 +143,7 @@ export default function PathRoad({ path, onOpen }: PathRoadProps) {
   const tipY = hoveredNode ? Math.max(4, hoveredNode.y - hoveredNode.radius - 10 - tipHeight) : 0
 
   return (
-    <div className="relative">
+    <div ref={rootRef} className="relative">
       <svg viewBox={`0 0 ${ROAD_WIDTH} ${layout.height}`} className="block h-auto w-full overflow-visible" role="list" aria-label="Дорога шляху">
         <defs>
           <linearGradient id={gradientId} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2={layout.height}>
@@ -196,14 +245,17 @@ export default function PathRoad({ path, onOpen }: PathRoadProps) {
         ) : null}
       </svg>
 
-      <button
-        type="button"
-        aria-label={ROAD_TEXT.toCurrent}
-        onClick={() => nowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
-        className="sticky bottom-24 float-right -mt-12 flex h-11 w-11 items-center justify-center rounded-full border border-[rgb(var(--accent-soft-rgb))] bg-[var(--surface)] text-[rgb(var(--accent-soft-rgb))]"
-      >
-        <ArrowDown className="h-5 w-5" />
-      </button>
+      <div className="pointer-events-none sticky bottom-[calc(env(safe-area-inset-bottom)+124px)] z-10 flex h-0 justify-end">
+        <button
+          ref={fabRef}
+          type="button"
+          aria-label={ROAD_TEXT.toCurrent}
+          onClick={() => nowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+          className={`pointer-events-auto flex h-11 w-11 -translate-y-full items-center justify-center rounded-full border border-[rgb(var(--accent-soft-rgb))] bg-[var(--surface)] text-[rgb(var(--accent-soft-rgb))] shadow-[0_8px_22px_rgba(79,140,255,0.28)] transition-transform ${FAB_SHIFT[fab.shift]} ${fab.direction === 'none' ? 'invisible' : ''}`}
+        >
+          {fab.direction === 'up' ? <ArrowUp className="h-5 w-5" /> : <ArrowDown className="h-5 w-5" />}
+        </button>
+      </div>
     </div>
   )
 }
