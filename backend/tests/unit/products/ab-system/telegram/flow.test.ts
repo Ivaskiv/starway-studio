@@ -193,6 +193,10 @@ vi.mock('@/lib/telegram.js', () => ({
  sendOpsTelegramMessage: sendOpsTelegramMessageMock,
 }))
 
+vi.mock('../../../../../src/modules/zoom/attendance/zoom.practice-conclusion.js', () => ({
+  findConclusionCandidates: vi.fn(async () => []),
+  savePracticeConclusion: vi.fn(async () => ({ linked: false, badgeCreated: false })),
+}))
 vi.mock('@/modules/events/service.js', () => ({
  trackEvent: vi.fn(),
 }))

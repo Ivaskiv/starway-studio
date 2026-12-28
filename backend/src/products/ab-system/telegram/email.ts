@@ -29,6 +29,7 @@ import {
   getSession,
 } from '../../../modules/telegram-mentor/session.js'
 import { zoomSection } from '../../../modules/telegram-mentor/handlers/abTest.start.js'
+import { savePracticeConclusion } from '../../../modules/zoom/attendance/zoom.practice-conclusion.js'
 
 export async function handleAbTestEmailCaptureText(
   ctx: Context,
@@ -40,6 +41,12 @@ export async function handleAbTestEmailCaptureText(
     const session = await getSession(currentChatId)
     if (session?.userId === userId && session.data?.postZoomInsightAwaiting === true) {
       await clearSession(userId, currentChatId)
+      const rawSessionId = session.data?.postZoomInsightSessionId
+      await savePracticeConclusion({
+        userId,
+        sessionId: typeof rawSessionId === 'string' ? rawSessionId : null,
+        text,
+      }).catch(error => console.error('[zoom] conclusion save failed', error))
 
       await sendTelegramMessage(
         ctx,

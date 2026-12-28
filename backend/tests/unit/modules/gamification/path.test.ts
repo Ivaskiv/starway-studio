@@ -13,6 +13,7 @@ describe('path history classification', () => {
     ['micro:2026-12-27:t1', 'microTask'],
     ['wheel:2026-12-27', 'wheel'],
     ['mentor:2026-12-27', 'mentorChat'],
+    ['conclusion:2026-12-27:s1', 'conclusion'],
     ['unknown', 'other'],
   ])('%s -> %s', (key, kind) => expect(classifyAwardKey(key).kind).toBe(kind))
 
