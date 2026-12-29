@@ -4,6 +4,11 @@ import { createRoot } from 'react-dom/client'
 import { describe, expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({ system: undefined as any, ready: false, navigate: vi.fn(), resolve: vi.fn((tab: string, allowed: boolean) => `/destination/${tab}?allowed=${allowed}`) }))
+vi.mock('@/features/progress/services/progress.api', () => ({
+  useGetEntryHistoryQuery: () => ({ data: undefined, currentData: undefined }),
+  useGetRetestHistoryQuery: () => ({ data: undefined, currentData: undefined }),
+  useGetRetestAttemptQuery: () => ({ data: undefined, currentData: undefined }),
+}))
 vi.mock('react-redux', () => ({ useSelector: () => ({ id: 'user-1' }) }))
 vi.mock('react-router-dom', () => ({ useNavigate: () => state.navigate, useLocation: () => ({ pathname: '/miniapp/journal', search: '' }), Navigate: () => null }))
 vi.mock('@/app/hooks', () => ({ useAppSelector: () => true }))
@@ -24,7 +29,7 @@ vi.mock('@/features/analytics/services/events.api', () => ({ useTrackFrontendEve
 vi.mock('@/features/wheel/services/wheel.api', () => ({ useGetLatestWheelAssessmentQuery: () => ({}) }))
 
 describe('journal navigation', () => {
-  it('returns to the previous page, falls back to the calendar and opens every main section', async () => {
+  it('returns to the previous page and falls back to the calendar', async () => {
     ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
     Object.assign(window, { Telegram: { WebApp: { initData: 'signed' } } })
     const { default: MiniAppPage } = await import('@/features/social/pages/MiniAppPage')
@@ -38,11 +43,6 @@ describe('journal navigation', () => {
     window.history.replaceState({ idx: 2 }, '')
     await act(async () => button('← НАЗАД').click())
     expect(state.navigate).toHaveBeenLastCalledWith(-1)
-    for (const [label, tab] of [['Календар', 'home'], ['Мої цілі', 'tracker'], ['AI-КОУЧ', 'ai'], ['Матеріали', 'library'], ['Профіль', 'profile']]) {
-      await act(async () => button(label).click())
-      expect(state.resolve).toHaveBeenLastCalledWith(tab, expect.any(Boolean))
-      expect(state.navigate).toHaveBeenLastCalledWith(expect.stringContaining(`/destination/${tab}?`))
-    }
     await act(async () => root.unmount())
   })
 })

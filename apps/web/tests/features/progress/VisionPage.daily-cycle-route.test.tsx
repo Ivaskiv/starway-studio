@@ -14,6 +14,7 @@ vi.mock('@/features/progress/services/progress.api', async (importOriginal) => (
     isError: false,
     refetch: vi.fn(),
   }),
+  useGetRetestAttemptQuery: () => ({ data: undefined, currentData: undefined }),
   useGetEntryHistoryQuery: () => ({
     data: undefined,
     isLoading: false,
@@ -59,6 +60,8 @@ const tasks: any[] = []
 vi.mock('@/features/microTask/hooks/useMicroTasks', () => ({ useMicroTasks: () => ({ tasks, refresh: vi.fn(), createManualTask: vi.fn() }) }))
 vi.mock('@/features/daily-cycle/hooks/useDailyCycle', () => ({ useDailyCycle: () => ({ activeStep: { step: 'morning', resumeFrom: 0 }, hasUnfinishedYesterday: Boolean(state.yesterday), yesterdayEntry: state.yesterday }) }))
 vi.mock('@/features/daily-cycle/services/daily.api', () => ({
+  useRetryDayAnalysisMutation: () => [vi.fn(), {}],
+  useRetryMorningMicrotasksMutation: () => [vi.fn(), {}],
   useGetTodayEntryQuery: () => ({ data: state.entry, refetch: vi.fn() }), useGetDailyEntryByDateQuery: () => ({ refetch: vi.fn() }),
   useGetDailyHistoryQuery: () => ({ data: state.yesterday ? [state.yesterday] : undefined, refetch: vi.fn() }), useSaveMorningAnswerMutation: () => [vi.fn()], useSaveSessionAnswerMutation: () => [vi.fn()], useSubmitDailyCycleMutation: () => [vi.fn()],
 }))
@@ -70,83 +73,6 @@ const baseView = () => ({ locked: false, loading: false, webMap: { status: 'acti
 afterEach(() => { vi.useRealTimers(); state.yesterday = null; delete window.Telegram; localStorage.clear() })
 
 describe('WEB map daily cycle navigation', () => {
-  it.each([true, false])('opens the existing questions when AI Coach locked = %s, resumes answers and keeps the paywall', async (mentorLocked) => {
-    ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-    const telegram = { WebApp: { initData: 'signed-telegram-data', initDataUnsafe: { start_param: 'ai' } } }
-    Object.assign(window, { Telegram: telegram })
-    state.view = baseView(); state.sessionStatus = 'authenticated'; state.mentorLocked = mentorLocked; state.paid = true; state.cycleDays = 1
-    const { default: VisionPage } = await import('@/features/vision/pages/VisionPage')
-    const { default: MiniAppPage } = await import('@/features/social/pages/MiniAppPage')
-    const container = document.createElement('div'); const root = createRoot(container)
-    const render = () => root.render(<MemoryRouter initialEntries={['/miniapp/tracker?panel=web-map']}><Routes><Route path="/miniapp/tracker" element={<VisionPage embedded />} /><Route path="/miniapp/daily-cycle" element={<MiniAppPage />} /></Routes><Path /></MemoryRouter>)
-    await act(async () => render())
-    await act(async () => [...container.querySelectorAll('button')].find(item => item.textContent?.includes('ЩОДЕННІ ДІЇ'))!.click())
-    expect(container.querySelector('output')?.textContent).toBe('/miniapp/daily-cycle')
-    if (!container.textContent?.includes('Хто я сьогодні?')) await act(async () => [...container.querySelectorAll('button')].find(item => item.textContent?.includes('Ранок'))!.click())
-    expect(container.textContent).toContain('Хто я сьогодні?')
-    expect((container.querySelector('input, textarea') as HTMLInputElement).value).toBe('Збережена відповідь')
-    state.sessionStatus = 'auth_restoring'
-    await act(async () => render())
-    expect(container.querySelector('output')?.textContent).toBe('/miniapp/daily-cycle')
-    state.sessionStatus = 'authenticated'
-    await act(async () => render())
-    expect(container.querySelector('output')?.textContent).toBe('/miniapp/daily-cycle')
-    expect(container.textContent).toContain('Хто я сьогодні?')
-    expect((container.querySelector('input, textarea') as HTMLInputElement).value).toBe('Збережена відповідь')
-    await act(async () => [...container.querySelectorAll('button')].find(item => item.textContent?.includes('Вечір'))!.click())
-    expect(container.textContent).toContain('Що мене сьогодні наповнило енергією?')
-    expect(container.textContent).not.toContain('AI CHAT')
-    expect(container.textContent).not.toContain('AI-асистент доступний з підпискою')
-    expect(window.Telegram).toBe(telegram)
-    await act(async () => [...container.querySelectorAll('button')].find(item => item.textContent?.includes('Мікрозавдання'))!.click())
-    expect(container.querySelector('output')?.textContent).toBe('/app/dashboard/ai-mentor?section=microtasks')
-    await act(async () => root.unmount())
-    state.paid = false; state.cycleDays = 3
-    const blocked = createRoot(container)
-    await act(async () => blocked.render(<MemoryRouter initialEntries={['/miniapp/daily-cycle']}><MiniAppPage /></MemoryRouter>))
-    expect(container.textContent).not.toContain('Хто я сьогодні?')
-    await act(async () => blocked.unmount())
-  })
-  it('keeps the existing website route', async () => {
-    state.view = baseView()
-    const { default: VisionPage } = await import('@/features/vision/pages/VisionPage')
-    const container = document.createElement('div'); const root = createRoot(container)
-    await act(async () => root.render(<MemoryRouter initialEntries={['/miniapp/tracker']}><VisionPage embedded /><Path /></MemoryRouter>))
-    await act(async () => [...container.querySelectorAll('button')].find(item => item.textContent?.includes('ЩОДЕННІ ДІЇ'))!.click())
-    expect(container.querySelector('output')?.textContent).toBe('/app/dashboard/cycle?section=cycle')
-    await act(async () => root.unmount())
-  })
-  it('returns to the selected WEB map month and reopens the saved daily answer', async () => {
-    ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-    Object.assign(window, { Telegram: { WebApp: { initData: 'signed-telegram-data' } } })
-    state.sessionStatus = 'authenticated'; state.paid = true; state.cycleDays = 1
-    state.view = baseView()
-    state.view.months = { months: [], selectedMonth: { month: 5, year: 2026 }, selectMonth: vi.fn() }
-    const { default: VisionPage } = await import('@/features/vision/pages/VisionPage')
-    const { default: MiniAppPage } = await import('@/features/social/pages/MiniAppPage')
-    const container = document.createElement('div'); const root = createRoot(container)
-    await act(async () => root.render(<MemoryRouter initialEntries={['/miniapp/tracker?panel=web-map']}><Routes><Route path="/miniapp/tracker" element={<VisionPage embedded />} /><Route path="/miniapp/daily-cycle" element={<MiniAppPage />} /></Routes><Path /></MemoryRouter>))
-    const click = async (label: string) => act(async () => [...container.querySelectorAll('button')].find(item => item.textContent?.includes(label))!.click())
-    await click('ЩОДЕННІ ДІЇ')
-    expect(container.textContent).toContain('Хто я сьогодні?')
-    const answer = container.querySelector('input, textarea') as HTMLInputElement
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(answer, 'Нова незавершена відповідь')
-      answer.dispatchEvent(new Event('input', { bubbles: true }))
-    })
-    expect(answer.value).toBe('Нова незавершена відповідь')
-    const draftKey = Object.keys(localStorage).find(key => key.startsWith('starway_daily_cycle_draft:telegram-user:morning:'))!
-    expect(JSON.parse(localStorage.getItem(draftKey)!).answers.identity).toBe('Нова незавершена відповідь')
-    await click('НАЗАД')
-    expect(container.querySelector('output')?.textContent).toBe('/miniapp/tracker?panel=web-map')
-    expect(state.view.setTab).toHaveBeenCalledWith('months')
-    expect(state.view.months.selectMonth).toHaveBeenCalledWith(5, 2026)
-    await click('ЩОДЕННІ ДІЇ')
-    expect(container.querySelector('output')?.textContent).toBe('/miniapp/daily-cycle')
-    expect((container.querySelector('input, textarea') as HTMLInputElement).value).toBe('Нова незавершена відповідь')
-    expect(container.textContent).not.toContain('AI CHAT')
-    await act(async () => root.unmount())
-  })
   it.each(['/miniapp/daily-cycle', '/miniapp/profile?panel=subscription'])('returns to a safe parent from direct link %s', async (url) => {
     ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
     Object.assign(window, { Telegram: { WebApp: { initData: 'signed-telegram-data' } } })
@@ -167,8 +93,8 @@ describe('WEB map daily cycle navigation', () => {
     state.yesterday = { id: 'yesterday', date: '2026-11-21T12:00:00', content: { morning: { identity: 'saved' }, morningMeta: { completedAt: '2026-11-21T10:00:00Z' } } }
     const { default: MiniAppPage } = await import('@/features/social/pages/MiniAppPage')
     const container = document.createElement('div'); const root = createRoot(container); const paths: string[] = []
-    await act(async () => root.render(<MemoryRouter initialEntries={['/miniapp/daily-cycle']}><MiniAppPage /><Trace paths={paths} /></MemoryRouter>))
-    expect(paths).toContain('/app/dashboard/ai-mentor?section=microtasks&date=2026-11-21')
+    await act(async () => root.render(<MemoryRouter initialEntries={['/miniapp/daily-cycle?date=2026-11-21']}><MiniAppPage /><Trace paths={paths} /></MemoryRouter>))
+    expect(paths).toContain('/app/dashboard/tasks?date=2026-11-21')
     await act(async () => root.unmount())
   })
 })

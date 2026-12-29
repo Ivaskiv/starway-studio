@@ -451,7 +451,8 @@ describe('SessionCard', () => {
     expect(source).toContain("import { BaseModal } from '@/features/modals/BaseModal'")
     expect(source).toContain('fitVisualViewport')
     expect(source).toContain('items-center justify-center')
-    expect(source).toContain('pb-[calc(5.5rem+env(safe-area-inset-bottom))]')
+    expect(source).toContain('pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]')
+    expect(source).not.toContain('5.5rem')
     expect(source).toContain('min-h-0 flex-1 overflow-y-auto overscroll-contain')
     expect(source).toContain('shrink-0 border-t border-white/10')
     expect(source).toContain("import { formatUkrDate, getSessionMeta, getUserZoomCommercePresentation } from '../../zoom.utils'")
@@ -658,7 +659,7 @@ describe('SessionCard', () => {
         type: 'group_practice',
         status: 'COMPLETED',
         topic: 'ФОКУС · Zoom-практика',
-        scheduledAt: '2026-10-05T18:00:00',
+        scheduledAt: '2026-10-05T16:00:00.000Z',
         durationMinutes: 60,
         attendeesCount: 0,
         remainingSlots: 50,
@@ -676,7 +677,7 @@ describe('SessionCard', () => {
         type: 'group_practice',
         status: 'CANCELLED',
         topic: 'ФОКУС · Zoom-практика',
-        scheduledAt: '2026-10-05T18:00:00',
+        scheduledAt: '2026-10-05T16:00:00.000Z',
         attendeesCount: 0,
         remainingSlots: 50,
         zoomLink: '',
@@ -717,7 +718,7 @@ describe('SessionCard', () => {
       type: 'group_practice' as const,
       status: 'COMPLETED' as const,
       topic: 'ФОКУС · Zoom-практика',
-      scheduledAt: '2026-10-05T18:00:00',
+      scheduledAt: '2026-10-05T16:00:00.000Z',
       durationMinutes: 60,
       attendeesCount: 0,
       remainingSlots: 50,

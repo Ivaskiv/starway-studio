@@ -7,7 +7,7 @@ import { useGetMySessionsQuery } from './services/zoom.api';
 import { isUserOperationalCalendarSession } from './zoom.utils';
 import type { LeaderboardEntry, ZoomCalendarSession } from './zoom.types';
 import { normalizeZoomHubSession } from './utils/zoomCalendar.utils';
-import { validateIndividualRequestContext, toLocalDateKey, parseLocalDate, getMySessionsFilterPresentation, filterUserCalendarSessions, mergeUserSessionHistoryEntries, routeUserBookingCta } from './utils/userPanelPresentation';
+import { validateIndividualRequestContext, toLocalDateKey, parseLocalDate, getMySessionsFilterPresentation, filterUserCalendarSessions, mergeUserSessionHistoryEntries } from './utils/userPanelPresentation';
 import type { MySessionsFilter, UserCalendarFilter, UserSessionsTab } from './utils/userPanelPresentation';
 import { UserZoomPanelView } from './components/user/UserZoomPanelView';
 
@@ -72,7 +72,6 @@ function useUserZoomPanelModel({ userId, targetSessionId }: UserZoomPanelProps) 
   const {
     data: calendarSessions,
     refetch: refetchCalendar,
-    isError: isCalendarSessionsError,
   } = useGetCalendarSessionsQuery(
     calendarQueryArgs,
     {
@@ -81,7 +80,7 @@ function useUserZoomPanelModel({ userId, targetSessionId }: UserZoomPanelProps) 
       refetchOnMountOrArgChange: true,
     },
   );
-  const { data: mySessionsResponse, refetch: refetchMySessions, isError: isMySessionsError } = useGetMySessionsQuery(undefined);
+  const { data: mySessionsResponse, refetch: refetchMySessions } = useGetMySessionsQuery(undefined);
   const sessions = calendarSessions ?? [];
   const { data: leaderboard = [] } = useGetLeaderboardQuery();
   const [logProgress] = useLogBattleProgressMutation();
@@ -112,7 +111,6 @@ function useUserZoomPanelModel({ userId, targetSessionId }: UserZoomPanelProps) 
 
   // Subscription-only actions lead to the plans page instead of starting a payment directly.
   const openPlans = () => navigate('/miniapp/profile?panel=subscription');
-  const openPayment = async () => openPlans();
   const {
     data: individualAvailability = [],
     isFetching: isFetchingIndividualAvailability,
@@ -226,7 +224,6 @@ function useUserZoomPanelModel({ userId, targetSessionId }: UserZoomPanelProps) 
     mySessionsFilter,
     now,
   );
-  const sessionHistoryLoadFailed = Boolean(isCalendarSessionsError && isMySessionsError);
   const myCalendarSessions = mySessionsPresentation.sessions;
   const displayActiveBattle: ZoomCalendarSession | null = activeBattle;
   const displayLeaderboard: LeaderboardEntry[] = leaderboard;
@@ -276,14 +273,6 @@ function useUserZoomPanelModel({ userId, targetSessionId }: UserZoomPanelProps) 
   };
   const handleDeclineBattle = (sessionId: string) => {
     declineBattle(sessionId).catch(console.error);
-  };
-  const handleBookingCta = () => {
-    routeUserBookingCta({
-      hasFocusAccess: zoomAccess?.hasFocus,
-      openPayment: openPlans,
-      openBookingFlow: () => setCreateAction('menu'),
-      showAllSessions: () => setActiveSessionsTab('all'),
-    });
   };
   const profileName = user?.firstName?.trim() || user?.email || userId;
   const profileInitials = profileName.slice(0, 2).toUpperCase();
@@ -386,7 +375,7 @@ function useUserZoomPanelModel({ userId, targetSessionId }: UserZoomPanelProps) 
   };
 
   return {
-    userId, user, getModuleAccess, isAccessLoading, isAccessError, accessState, zoomAccess, searchParams, setSearchParams, panel, activeTab, activeProgressTab, setActiveProgressTab, activeSessionsTab, setActiveSessionsTab, mySessionsFilter, setMySessionsFilter, accessMessage, setAccessMessage, now, monthStart, calendarMonthEnd, nextMondayWindowEnd, monthEnd, sessions, refetchCalendar, mySessionsResponse, refetchMySessions, sessionHistoryLoadFailed, leaderboard, logProgress, acceptBattle, declineBattle, pendingSwaps, acceptSwap, declineSwap, instructionsOpen, setInstructionsOpen, createAction, setCreateAction, requestedUserSession, setRequestedUserSession, individualDate, setIndividualDate, individualTime, setIndividualTime, individualQuestion, setIndividualQuestion, individualRequestError, setIndividualRequestError, individualCalendarMonth, setIndividualCalendarMonth, individualCalendarFirstDate, individualCalendarStart, individualCalendarEnd, createIndividualRequest, isCreatingIndividualRequest, openPayment, individualAvailability, isFetchingIndividualAvailability, isIndividualAvailabilityError, refetchIndividualAvailability, individualAvailabilitySummary, selectedIndividualSlot, hasOnlyBusyIndividualSlots, todayKey, calendarMonthLabel, calendarMonthDays, calendarOffset, individualFreeSlotCount, selectedIndividualDaySummary, individualQuestionValidationError, canSubmitIndividualRequest, activeBattle, bookedSessionIds, availableSessions, displayMySessions, displayAvailableSessions, individualCalendarGroupSessions, visibleCalendarSessions, mySessionsPresentation, myCalendarSessions, displayActiveBattle, displayLeaderboard, myStats, weekStart, dayFromMonday, weekEnd, completedThisWeek, weeklyZoomPractices, weeklyIndividualSessions, weeklyCompletedBattles, materialSessions, handleLogProgress, handleAcceptBattle, handleDeclineBattle, handleBookingCta, profileName, profileInitials, hasAiMentorAccess, ownedProducts, subscribedProducts, setActiveTab, selectIndividualDate, moveIndividualCalendarMonth, closeCreateModal, handleIndividualRequest
+    userId, user, getModuleAccess, isAccessLoading, isAccessError, accessState, zoomAccess, searchParams, setSearchParams, panel, activeTab, activeProgressTab, setActiveProgressTab, activeSessionsTab, setActiveSessionsTab, mySessionsFilter, setMySessionsFilter, accessMessage, setAccessMessage, now, monthStart, calendarMonthEnd, nextMondayWindowEnd, monthEnd, sessions, refetchCalendar, mySessionsResponse, refetchMySessions, leaderboard, logProgress, acceptBattle, declineBattle, pendingSwaps, acceptSwap, declineSwap, instructionsOpen, setInstructionsOpen, createAction, setCreateAction, requestedUserSession, setRequestedUserSession, individualDate, setIndividualDate, individualTime, setIndividualTime, individualQuestion, setIndividualQuestion, individualRequestError, setIndividualRequestError, individualCalendarMonth, setIndividualCalendarMonth, individualCalendarFirstDate, individualCalendarStart, individualCalendarEnd, createIndividualRequest, isCreatingIndividualRequest, individualAvailability, isFetchingIndividualAvailability, isIndividualAvailabilityError, refetchIndividualAvailability, individualAvailabilitySummary, selectedIndividualSlot, hasOnlyBusyIndividualSlots, todayKey, calendarMonthLabel, calendarMonthDays, calendarOffset, individualFreeSlotCount, selectedIndividualDaySummary, individualQuestionValidationError, canSubmitIndividualRequest, activeBattle, bookedSessionIds, availableSessions, displayMySessions, displayAvailableSessions, individualCalendarGroupSessions, visibleCalendarSessions, mySessionsPresentation, myCalendarSessions, displayActiveBattle, displayLeaderboard, myStats, weekStart, dayFromMonday, weekEnd, completedThisWeek, weeklyZoomPractices, weeklyIndividualSessions, weeklyCompletedBattles, materialSessions, handleLogProgress, handleAcceptBattle, handleDeclineBattle, profileName, profileInitials, hasAiMentorAccess, ownedProducts, subscribedProducts, setActiveTab, selectIndividualDate, moveIndividualCalendarMonth, closeCreateModal, handleIndividualRequest
   };
 }
 
@@ -396,4 +385,4 @@ export function UserZoomPanel({ userId, targetSessionId }: UserZoomPanelProps) {
   return <UserZoomPanelView model={useUserZoomPanelModel({ userId, targetSessionId })} />;
 }
 
-export { getMySessionsFilterPresentation, filterUserCalendarSessions, routeUserBookingCta } from './utils/userPanelPresentation';
+export { getMySessionsFilterPresentation, filterUserCalendarSessions } from './utils/userPanelPresentation';

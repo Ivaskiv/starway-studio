@@ -1,3 +1,16 @@
+vi.mock('@/features/daily-cycle/services/daily.api', () => ({
+  useGetDailyHistoryQuery: () => ({ data: undefined }),
+}))
+
+vi.mock('@/features/gamification/services/gamification.api', () => ({
+  useGetPathQuery: () => ({ data: undefined }),
+}))
+
+vi.mock('@/features/auth/services/accessApi', () => ({
+  useGetFocusSimulationQuery: () => ({ data: undefined }),
+  useActivateFocusSimulationMutation: () => [vi.fn(), { isLoading: false, isError: false }],
+}))
+
 vi.mock('@/features/microTask/hooks/useMicroTasks', () => ({ useMicroTasks: () => ({ tasks: [] }) }))
 import { readFileSync } from 'node:fs'
 import { createElement, type ReactElement } from 'react'
@@ -38,17 +51,15 @@ let zoomAccessResult: {
   state?: 'NO_ACCESS' | 'FOCUS_ACTIVE' | 'FREE_WEEK1' | 'PREMIUM'
 } = { hasFocus: false }
 let userPanelSearchParams = new URLSearchParams()
-const mockOpenPayment = vi.fn()
+const mockNavigate = vi.fn()
 const mockMarkNotificationRead = vi.fn()
 
 function createSessionsViewModel({
   activeSessionsTab,
   sessions = [],
-  sessionHistoryLoadFailed = false,
 }: {
   activeSessionsTab: 'all' | 'group' | 'individual' | 'mine'
   sessions?: ZoomCalendarSession[]
-  sessionHistoryLoadFailed?: boolean
 }) {
   const setActiveSessionsTab = vi.fn()
   const setMySessionsFilter = vi.fn()
@@ -66,16 +77,12 @@ function createSessionsViewModel({
     monthEnd: '2026-10-31T23:59:59.000Z',
     requestedUserSession: null,
     setRequestedUserSession,
-    openPayment: vi.fn(),
     visibleCalendarSessions: sessions,
     mySessionsPresentation: {
       sessions,
       counts: { upcoming: sessions.length, past: 0, cancelled: 0 },
-      emptyMessage: 'Немає майбутніх сесій.',
     },
     myCalendarSessions: sessions,
-    sessionHistoryLoadFailed,
-    handleBookingCta: vi.fn(),
     createAction: null,
     setCreateAction,
   }
@@ -138,21 +145,16 @@ vi.mock('@/features/auth/hooks/useSystemState', () => ({
   }),
 }))
 
-vi.mock('@/features/zoom/hooks/useAccessActions', () => ({
-  useAccessActions: () => ({
-    openPayment: mockOpenPayment,
-  }),
-}))
-
 vi.mock('react-router-dom', () => ({
   Link: ({ children, to }: { children: unknown; to: string }) => createElement('a', { href: to }, children),
   useSearchParams: () => [userPanelSearchParams, vi.fn()],
+  useNavigate: () => mockNavigate,
 }))
 
 vi.mock('@/features/zoom/components/calendar/Calendar', () => ({
-  default: (props: { mode: string; sessionSource?: { sessions: ZoomCalendarSession[] } }) => {
+  default: (props: { mode: string; sessionSource?: { sessions: ZoomCalendarSession[] }; headerSlot?: unknown }) => {
     mockZoomCalendarProps(props)
-    return createElement('div', undefined, `CALENDAR:${props.mode}`)
+    return createElement('div', undefined, `CALENDAR:${props.mode}`, props.headerSlot as never)
   },
 }))
 
@@ -223,7 +225,7 @@ describe('UserZoomPanel', () => {
   beforeEach(() => {
     zoomAccessResult = { hasFocus: false }
     userPanelSearchParams = new URLSearchParams()
-    mockOpenPayment.mockReset()
+    mockNavigate.mockReset()
     mockUseGetCalendarSessionsQuery.mockClear()
     mockUseGetIndividualAvailabilityQuery.mockClear()
     mockUseGetIndividualAvailabilitySummaryQuery.mockClear()
@@ -304,7 +306,7 @@ describe('UserZoomPanel', () => {
     ])
   })
 
-  it('keeps My sessions filters above one deduplicated calendar presentation', async () => {
+  it('keeps the session filters as icons in the calendar header over one deduplicated presentation', async () => {
     const { UserSessionsView } = await import('@/features/zoom/components/user/UserSessionsView')
     const personalSession = {
       id: 'my-requested-session',
@@ -326,33 +328,15 @@ describe('UserZoomPanel', () => {
 
     expect(calendarMarkup).toContain('CALENDAR:user')
     expect(calendarMarkup).not.toContain('data-user-my-session-row="compact"')
-    expect(calendarMarkup).toContain('Мої сесії')
-    expect(calendarMarkup).toContain('Майбутні')
-    expect(calendarMarkup).toContain('Минулі')
-    expect(calendarMarkup).toContain('Скасовані')
+    expect(calendarMarkup).not.toContain('Мої сесії')
+    expect(calendarMarkup).toContain('aria-label="Майбутні: ')
+    expect(calendarMarkup).toContain('aria-label="Минулі: ')
+    expect(calendarMarkup).toContain('aria-label="Скасовані: ')
     expect(calendarMarkup).not.toContain('УСІ СЕСІЇ')
     expect(calendarMarkup).not.toContain('ГРУПОВІ')
     expect(calendarMarkup).not.toContain('ІНДИВІДУАЛЬНІ')
-    expect(calendarMarkup.indexOf('Мої сесії')).toBeLessThan(calendarMarkup.indexOf('CALENDAR:user'))
     expect(calendarProps.sessionSource.sessions.map(({ id }) => id)).toEqual(['my-requested-session'])
     expect(calendarProps.includeUserHistory).toBe(false)
-  })
-
-  it('uses the existing primary booking CTA in the My sessions header', async () => {
-    const { UserSessionsView } = await import('@/features/zoom/components/user/UserSessionsView')
-    const calendar = createSessionsViewModel({ activeSessionsTab: 'all' })
-    const calendarMarkup = renderToStaticMarkup(createElement(UserSessionsView, { model: calendar.model as never }))
-    const tree = UserSessionsView({ model: calendar.model as never }) as ReactElement<{ children: ReactElement[] }>
-    const historyCard = tree.props.children[0] as ReactElement<{ children: ReactElement[] }>
-    const header = historyCard.props.children[0] as ReactElement<{ children: ReactElement[] }>
-    const bookingButton = header.props.children[1] as ReactElement<Record<string, unknown>>
-
-    expect(calendarMarkup).toContain('data-user-booking-cta="primary"')
-    expect(calendarMarkup).toContain('ЗАПИСАТИСЯ НА СЕСІЮ')
-    expect(calendarMarkup).not.toContain('data-user-booking-cta="plus"')
-
-    ;(bookingButton.props.onClick as () => void)()
-    expect(calendar.model.handleBookingCta).toHaveBeenCalledTimes(1)
   })
 
   it('keeps a long USER session title readable without widening its compact card', async () => {
@@ -396,7 +380,6 @@ describe('UserZoomPanel', () => {
 
     expect(calendar.setActiveSessionsTab).toHaveBeenCalledWith('all')
     expect(calendar.setCreateAction).toHaveBeenCalledWith('individual')
-    expect(calendar.model.handleBookingCta).not.toHaveBeenCalled()
   })
 
   it('derives My sessions counts and a tab-specific empty state from the selected filter', async () => {
@@ -419,9 +402,6 @@ describe('UserZoomPanel', () => {
     expect(upcoming.sessions.map(({ id }) => id)).toEqual(['upcoming'])
     expect(past.sessions.map(({ id }) => id)).toEqual(['past', 'expired-slot-cancelled-later'])
     expect(cancelled.sessions.map(({ id }) => id)).toEqual(['cancelled'])
-    expect(upcoming.emptyMessage).toBe('Немає майбутніх сесій.')
-    expect(past.emptyMessage).toBe('Немає минулих сесій.')
-    expect(cancelled.emptyMessage).toBe('Немає скасованих сесій.')
   })
 
   it('keeps an enrolled future rescheduled Group Practice in the one USER calendar source', async () => {
@@ -577,9 +557,9 @@ describe('UserZoomPanel', () => {
     }
 
     expect(calendarProps.sessionSource.sessions.map(({ topic }) => topic)).toContain('Зареєстрована практика')
-    expect(markup).toMatch(/Майбутні<\/span><span[^>]*>1<\/span>/)
-    expect(markup).toMatch(/Минулі<\/span><span[^>]*>1<\/span>/)
-    expect(markup).toMatch(/Скасовані<\/span><span[^>]*>2<\/span>/)
+    expect(markup).toContain('aria-label="Майбутні: 1"')
+    expect(markup).toContain('aria-label="Минулі: 1"')
+    expect(markup).toContain('aria-label="Скасовані: 2"')
   })
 
   it('merges attendee-owned history fields with calendar-owned commerce for the same session id', async () => {
@@ -614,16 +594,6 @@ describe('UserZoomPanel', () => {
     expect(merged.isMyBooking).toBe(true)
     expect(merged.myQuestion).toEqual({ text: 'Моє запитання', position: 1 })
     expect(merged.commerceStatus).toBe('EXPIRED')
-  })
-
-  it('does not represent a dual history-read failure as an empty calendar', async () => {
-    const { UserSessionsView } = await import('@/features/zoom/components/user/UserSessionsView')
-    const { model } = createSessionsViewModel({ activeSessionsTab: 'all', sessionHistoryLoadFailed: true })
-
-    const markup = renderToStaticMarkup(createElement(UserSessionsView, { model: model as never }))
-
-    expect(markup).toContain('Не вдалося завантажити історію сесій. Спробуйте ще раз.')
-    expect(markup).not.toContain('Немає майбутніх сесій.')
   })
 
   it('queries through the next Monday window so the Group Practice picker is not limited by month end', async () => {
@@ -721,19 +691,15 @@ describe('UserZoomPanel', () => {
 
     expect(markup).toContain('CALENDAR:user')
     expect(markup).not.toContain('+ ДОДАТИ СЛОТ')
-    expect(markup).toContain('Мої сесії')
+    expect(markup).not.toContain('Мої сесії')
     expect(markup).not.toContain('Мій прогрес')
     expect(markup).not.toContain('Матеріали')
     expect(markup).not.toContain('УСІ СЕСІЇ')
     expect(markup).not.toContain('ГРУПОВІ')
     expect(markup).not.toContain('ІНДИВІДУАЛЬНІ')
     expect(markup).not.toContain('МОЇ СЕСІЇ')
-    expect(markup).toContain('Майбутні')
-    expect(markup).toContain('Немає майбутніх сесій.')
-    expect(markup).toContain('АКТИВУВАТИ ДОСТУП І ЗАПИСАТИСЯ')
-    const historyIndex = markup.indexOf('Мої сесії')
-    const calendarIndex = markup.indexOf('CALENDAR:user')
-    expect(calendarIndex).toBeGreaterThan(historyIndex)
+    expect(markup).toContain('aria-label="Майбутні: 0"')
+    expect(markup).not.toContain('АКТИВУВАТИ ДОСТУП І ЗАПИСАТИСЯ')
     expect(mockZoomCalendarProps).toHaveBeenLastCalledWith(expect.objectContaining({
       sessionSource: expect.objectContaining({ sessions: [] }),
       hasFocusAccess: false,
@@ -742,18 +708,6 @@ describe('UserZoomPanel', () => {
     expect(markup).not.toContain('7-денний формат 1v1')
     expect(markup).not.toContain('Чому ти відкладаєш важливе?')
     expect(markup).not.toContain('демо')
-  })
-
-  it('renders a prominent USER booking CTA for active access without Coach create-session copy', async () => {
-    zoomAccessResult = { hasFocus: true }
-    calendarSessionsResult = { data: [] }
-    const { UserZoomPanel } = await import('@/features/zoom/UserZoomPanel')
-    const markup = renderToStaticMarkup(createElement(UserZoomPanel, { userId: 'user-1' }))
-
-    expect(markup).toContain('ЗАПИСАТИСЯ НА СЕСІЮ')
-    expect(markup).not.toContain('АКТИВУВАТИ ДОСТУП І ЗАПИСАТИСЯ')
-    expect(markup).not.toContain('НОВА СЕСІЯ')
-    expect(markup).not.toContain('ДОДАТИ СЕСІЮ')
   })
 
   it('keeps the server-filtered trial practice bookable without presenting PREMIUM as full FOCUS', async () => {
@@ -784,35 +738,6 @@ describe('UserZoomPanel', () => {
     }))
   })
 
-  it('routes the USER booking CTA to existing booking selection for active access and payment for NO_ACCESS', async () => {
-    const { routeUserBookingCta } = await import('@/features/zoom/UserZoomPanel')
-    const openPayment = vi.fn()
-    const openBookingFlow = vi.fn()
-    const showAllSessions = vi.fn()
-
-    routeUserBookingCta({
-      hasFocusAccess: true,
-      openPayment,
-      openBookingFlow,
-      showAllSessions,
-    })
-
-    expect(openBookingFlow).toHaveBeenCalledTimes(1)
-    expect(showAllSessions).toHaveBeenCalledTimes(1)
-    expect(openPayment).not.toHaveBeenCalled()
-
-    routeUserBookingCta({
-      hasFocusAccess: false,
-      openPayment,
-      openBookingFlow,
-      showAllSessions,
-    })
-
-    expect(openPayment).toHaveBeenCalledTimes(1)
-    expect(openBookingFlow).toHaveBeenCalledTimes(1)
-    expect(showAllSessions).toHaveBeenCalledTimes(1)
-  })
-
   it('renders the Preview 19 calendar for NO_ACCESS and routes a free individual slot to the existing access gate', async () => {
     const future = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString()
     const group: ZoomCalendarSession = {
@@ -837,8 +762,7 @@ describe('UserZoomPanel', () => {
     expect(markup).not.toContain('ГРУПОВІ')
     expect(markup).not.toContain('ІНДИВІДУАЛЬНІ')
     expect(markup).toContain('CALENDAR:user')
-    expect(markup).toContain('АКТИВУВАТИ ДОСТУП І ЗАПИСАТИСЯ')
-    expect(markup).toContain('Після оплати ти зможеш бронювати сесії та отримувати нагадування.')
+    expect(markup).not.toContain('АКТИВУВАТИ ДОСТУП І ЗАПИСАТИСЯ')
     expect(markup).not.toContain('ДОСТУП НЕ АКТИВОВАНО')
     expect(mockZoomCalendarProps).toHaveBeenLastCalledWith(expect.objectContaining({
       hasFocusAccess: false,
@@ -850,7 +774,7 @@ describe('UserZoomPanel', () => {
       onFindAvailableSlots: () => void
     }
     calendarProps.onFindAvailableSlots()
-    expect(mockOpenPayment).toHaveBeenCalledTimes(1)
+    expect(mockNavigate).toHaveBeenCalledWith('/miniapp/profile?panel=subscription')
   })
 
   it('keeps free inventory exclusively in the existing date/time booking flow', () => {

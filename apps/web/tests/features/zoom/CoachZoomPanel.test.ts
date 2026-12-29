@@ -92,6 +92,15 @@ let rescheduleMutation = vi.fn(() => ({ unwrap: () => Promise.resolve() }))
 let loadCompletionDraft = vi.fn(() => ({ unwrap: () => Promise.resolve({ available: true, topic: 'Фактична тема', summary: null, keyPoints: [], recordingUrl: null }) }))
 let completeSession = vi.fn(() => ({ unwrap: () => Promise.resolve() }))
 
+vi.mock('@/features/gamification/services/gamification.api', () => ({
+  useGetPathQuery: () => ({ data: undefined }),
+}))
+
+vi.mock('@/features/auth/services/accessApi', () => ({
+  useGetFocusSimulationQuery: () => ({ data: undefined }),
+  useActivateFocusSimulationMutation: () => [vi.fn(), { isLoading: false, isError: false }],
+}))
+
 vi.mock('../../../src/features/zoom/zoom.api', () => ({
   useGetCalendarSessionsQuery: (args: CalendarQueryArgs, options: CalendarQueryOptions) => {
     calendarQueryCalls.push({ args, options })

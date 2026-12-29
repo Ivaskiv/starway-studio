@@ -151,7 +151,7 @@ describe('USER calendar RTK lifecycle', () => {
     )
 
     expect(markup).not.toContain('Діагностика історії')
-    expect(markup).toMatch(/Скасовані<\/span><span[^>]*>3<\/span>/)
+    expect(markup).toContain('aria-label="Скасовані: 3"')
 
     firstSubscription.unsubscribe()
     rerenderSubscription.unsubscribe()

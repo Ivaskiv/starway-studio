@@ -31,7 +31,7 @@ export function UserSessionsView({ model }: { model: UserZoomPanelModel }) {
   const navigate = useNavigate()
   // Actions that need a subscription lead to the plans page; they never start a payment on their own.
   const openPlans = () => navigate('/miniapp/profile?panel=subscription')
-  const canAccessDaily = accessState?.accessControl.hasSubscription === true
+  const canAccessDaily = accessState?.accessControl?.hasSubscription === true
   const { data: dailyHistory } = useGetDailyHistoryQuery(undefined, { skip: !canAccessDaily })
   // The backend exposes only the one trial-eligible Monday group practice for
   // PREMIUM. It is bookable server-side, but PREMIUM must not be treated as

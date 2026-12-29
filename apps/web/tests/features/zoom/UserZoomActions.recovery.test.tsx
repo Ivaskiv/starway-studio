@@ -5,6 +5,19 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { ZoomCalendarSession } from '@/features/zoom/zoom.types'
 
+vi.mock('@/features/daily-cycle/services/daily.api', () => ({
+  useGetDailyHistoryQuery: () => ({ data: undefined }),
+}))
+
+vi.mock('@/features/gamification/services/gamification.api', () => ({
+  useGetPathQuery: () => ({ data: undefined }),
+}))
+
+vi.mock('@/features/auth/services/accessApi', () => ({
+  useGetFocusSimulationQuery: () => ({ data: undefined }),
+  useActivateFocusSimulationMutation: () => [vi.fn(), { isLoading: false, isError: false }],
+}))
+
 vi.mock('@/features/zoom/zoom.api', () => ({
   useBookPrivateSlotMutation: () => [vi.fn(), { isLoading: false }],
   useCancelZoomCommerceRequestMutation: () => [vi.fn(), { isLoading: false }],

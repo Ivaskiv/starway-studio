@@ -89,7 +89,6 @@ export function getMySessionsFilterPresentation(
 ): {
   sessions: ZoomCalendarSession[]
   counts: Record<MySessionsFilter, number>
-  emptyMessage: string
 } {
   const mySessions = sessions.filter(
     hasUserZoomCommitment,
@@ -102,11 +101,6 @@ export function getMySessionsFilterPresentation(
   for (const session of mySessions) {
     byFilter[getMySessionHistoryCategory(session, now)].push(session)
   }
-  const emptyMessages: Record<MySessionsFilter, string> = {
-    upcoming: 'Немає майбутніх сесій.',
-    past: 'Немає минулих сесій.',
-    cancelled: 'Немає скасованих сесій.',
-  }
 
   return {
     sessions: byFilter[filter],
@@ -115,7 +109,6 @@ export function getMySessionsFilterPresentation(
       past: byFilter.past.length,
       cancelled: byFilter.cancelled.length,
     },
-    emptyMessage: emptyMessages[filter],
   }
 }
 
@@ -183,24 +176,4 @@ export function filterUserCalendarSessions(
       ? type === 'group' || type === 'group_practice'
       : type === 'individual' || type === 'private'
   })
-}
-
-export function routeUserBookingCta({
-  hasFocusAccess,
-  openPayment,
-  openBookingFlow,
-  showAllSessions,
-}: {
-  hasFocusAccess?: boolean
-  openPayment: () => void
-  openBookingFlow: () => void
-  showAllSessions: () => void
-}): void {
-  if (hasFocusAccess === false) {
-    openPayment()
-    return
-  }
-
-  showAllSessions()
-  openBookingFlow()
 }
