@@ -119,6 +119,14 @@ describe('Zoom Calendar coach presentation', () => {
     expect(markup).not.toContain('На вибраний день сесій немає.')
     expect(markup).not.toContain('0 сесій')
   })
+  it('never shows a system error when daily access cannot be resolved', async () => {
+    const { default: Calendar } = await import('@/features/zoom/components/calendar/Calendar')
+    state.view = 'week'
+    state.sessions = []
+    const markup = renderToStaticMarkup(createElement(Calendar, { mode: 'user', userId: 'u', dailyCycleState: 'error' }))
+    expect(markup).not.toContain('Не вдалося перевірити доступ')
+    expect(markup).not.toContain('Перевірка доступу')
+  })
   it('renders selected-day daily sessions before and after the first answer', async () => {
     const { default: Calendar } = await import('@/features/zoom/components/calendar/Calendar')
     const previousDate = state.currentDate
@@ -421,7 +429,7 @@ describe('Zoom Calendar coach presentation', () => {
     const { default: Calendar } = await import('@/features/zoom/components/calendar/Calendar')
     const markup = renderToStaticMarkup(createElement(Calendar, { mode: 'user', userId: 'user-1' }))
 
-    expect(markup).toContain('ЧАС ОПЛАТИ ВИЧЕРПАНО')
+    expect(markup).toContain('ЗАПИТ ЗАКРИТО')
     expect(markup).toContain('disabled=""')
     expect(markup).toContain('cursor-not-allowed')
     expect(markup).toContain('opacity-55')

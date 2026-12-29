@@ -5,6 +5,7 @@ import {
   getCommerceCheckoutUrl,
   getExistingIndividualCheckoutUrl,
   expireDueIndividualPaymentWindows,
+  expireStaleIndividualRequests,
   resolveIndividualPaymentReminderSchedule,
   resolveIndividualPaymentDeadline,
   resolveZoomIndividualPaymentTerms,
@@ -80,6 +81,17 @@ describe('Zoom Individual payment terms', () => {
     expect(tx.checkoutSession.update).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ status: 'EXPIRED', invalidatedAt: now }),
     }))
+  })
+
+  it('closes only unanswered INDIVIDUAL requests whose slot has started, atomically', async () => {
+    const now = new Date('2026-12-29T16:00:00.000Z')
+    const db = { zoomCommerceRequest: { updateMany: vi.fn(async () => ({ count: 2 })) } }
+
+    await expect(expireStaleIndividualRequests(now, db as never)).resolves.toBe(2)
+    expect(db.zoomCommerceRequest.updateMany).toHaveBeenCalledWith({
+      where: { kind: 'INDIVIDUAL', status: 'REQUESTED', scheduledAt: { lte: now } },
+      data: { status: 'EXPIRED' },
+    })
   })
 
   it('schedules one payment reminder exactly ten minutes before the persisted UTC deadline', () => {

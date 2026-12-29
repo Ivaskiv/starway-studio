@@ -434,8 +434,8 @@ export default function Calendar(
   )
   const selectedUserDayKey = formatCalendarDateValue(currentDate)
   const renderDailySessions = (key: string) => {
-    if (key === selectedUserDayKey && props.dailyCycleState) {
-      return <p role="status" className="pl-[4.25rem] text-xs text-white/60">{props.dailyCycleState === 'loading' ? 'Перевіряємо доступ до щоденних сесій…' : 'Не вдалося перевірити доступ до щоденних сесій.'}</p>
+    if (key === selectedUserDayKey && props.dailyCycleState === 'loading') {
+      return <p role="status" className="pl-[4.25rem] text-xs text-white/60">Перевіряємо доступ до щоденних сесій…</p>
     }
     if (!props.dailyCycle || key !== selectedUserDayKey) return null
     const entry = props.dailyCycle.history.find(item => item.date.slice(0, 10) === key)
@@ -913,7 +913,7 @@ export default function Calendar(
             <section className="space-y-2" aria-label="Список сесій" data-user-calendar-list="true">
               {userWeekDays.map(({ day, index, key, tasks, sessions: daySessions }) => (
                 <div key={key} className="space-y-2">
-                  {(tasks.length > 0 || daySessions.length > 0 || ((props.dailyCycle || props.dailyCycleState) && key === selectedUserDayKey)) && <p className="pl-[4.25rem] text-[10px] font-semibold uppercase tracking-[0.08em] text-sky-100/60">{UK_DAY_SHORT[index]} · {day.getDate()}.{String(day.getMonth() + 1).padStart(2, '0')}</p>}
+                  {(tasks.length > 0 || daySessions.length > 0 || ((props.dailyCycle || props.dailyCycleState === 'loading') && key === selectedUserDayKey)) && <p className="pl-[4.25rem] text-[10px] font-semibold uppercase tracking-[0.08em] text-sky-100/60">{UK_DAY_SHORT[index]} · {day.getDate()}.{String(day.getMonth() + 1).padStart(2, '0')}</p>}
                   {tasks.map(renderUserTask)}
                   {renderDailySessions(key)}
                   {[...daySessions].sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime()).map(renderUserSessionCard)}
@@ -938,7 +938,7 @@ export default function Calendar(
               const today = isToday(day)
               const isSelected = key === selectedUserDayKey
               const count = daySessions.length + tasks.length + (isSelected && props.dailyCycle ? 2 : 0)
-              const checkingDaily = isSelected && Boolean(props.dailyCycleState)
+              const checkingDaily = isSelected && props.dailyCycleState === 'loading'
               const isExpanded = expandedUserDayKeys.includes(key)
               return (
                 <section key={key} ref={(node) => { userDaySections.current[key] = node }} tabIndex={-1} data-zoom-week-day={UK_DAY_SHORT[index]} data-user-week-date={key} className="scroll-mt-3 focus:outline-none">

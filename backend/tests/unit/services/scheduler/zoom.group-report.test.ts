@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({ findMany: vi.fn(), findUnique: vi.fn(), userFi
 vi.mock('../../../../src/db/client.ts', () => ({ prisma: { zoomSession: { findMany: mocks.findMany, findUnique: mocks.findUnique }, user: { findMany: mocks.userFindMany, findFirst: mocks.userFindFirst } } }))
 vi.mock('../../../../src/modules/ai-operator/operator.service.ts', () => ({ sendCoachZoomSummary: mocks.send }))
 vi.mock('../../../../src/services/notifications/services/NotificationJobService.ts', () => ({ notificationJobService: { isQueueAvailable: vi.fn(async () => true), enqueueOnce: mocks.enqueue } }))
-vi.mock('../../../../src/modules/zoom/commerce/zoom.commerce-request.service.ts', () => ({ expireDueIndividualPaymentWindows: vi.fn(), isLegacyIndividualSession: vi.fn(() => false) }))
+vi.mock('../../../../src/modules/zoom/commerce/zoom.commerce-request.service.ts', () => ({ expireDueIndividualPaymentWindows: vi.fn(), expireStaleIndividualRequests: vi.fn(), isLegacyIndividualSession: vi.fn(() => false) }))
 vi.mock('../../../../src/modules/zoom/commerce/zoom.commerce-telegram.ts', () => ({ processZoomPaymentLifecycleNotifications: vi.fn() }))
 vi.mock('../../../../src/lib/telegram.ts', () => ({ bot: {}, sendOpsTelegramMessage: mocks.ops }))
 vi.mock('../../../../src/lib/telegram/messageFormatter.ts', () => ({ sendTelegramMessage: vi.fn() }))

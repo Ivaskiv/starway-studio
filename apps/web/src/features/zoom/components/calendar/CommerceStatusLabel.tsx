@@ -6,7 +6,7 @@ const COMMERCE_ICONS: Record<string, { Icon: LucideIcon; tone: string }> = {
   'ОЧІКУЄ ДІЇ КОУЧА': { Icon: Clock3, tone: 'text-amber-300' },
   'ОЧІКУЄ ОПЛАТИ': { Icon: Clock3, tone: 'text-amber-300' },
   'ОПЛАЧЕНО': { Icon: CheckCircle2, tone: 'text-emerald-300' },
-  'ЧАС ОПЛАТИ ВИЧЕРПАНО': { Icon: AlertCircle, tone: 'text-rose-300' },
+  'ЗАПИТ ЗАКРИТО': { Icon: AlertCircle, tone: 'text-slate-300' },
   'СКАСОВАНО': { Icon: XCircle, tone: 'text-rose-300' },
   'ВІДХИЛЕНО': { Icon: XCircle, tone: 'text-rose-300' },
 }

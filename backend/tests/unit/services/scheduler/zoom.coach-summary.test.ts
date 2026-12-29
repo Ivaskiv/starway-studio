@@ -82,6 +82,7 @@ vi.mock('../../../../src/modules/ai-operator/operator.service.ts', () => ({
 
 vi.mock('../../../../src/modules/zoom/commerce/zoom.commerce-request.service.ts', () => ({
   expireDueIndividualPaymentWindows: vi.fn(),
+  expireStaleIndividualRequests: vi.fn(),
   isLegacyIndividualSession: vi.fn(() => false),
 }))
 
