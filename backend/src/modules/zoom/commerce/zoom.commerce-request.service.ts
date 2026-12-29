@@ -481,6 +481,23 @@ export async function expireDueIndividualPaymentWindows(
   return expired
 }
 
+/**
+ * An INDIVIDUAL request the coach never answered cannot stay REQUESTED after
+ * its slot has started: approve is already blocked (COMMERCE_SLOT_PAST), so
+ * the request is closed as EXPIRED and the requester can pick a new time.
+ * The status filter makes the transition atomic and idempotent.
+ */
+export async function expireStaleIndividualRequests(
+  now = new Date(),
+  db: Db = prisma,
+) {
+  const { count } = await db.zoomCommerceRequest.updateMany({
+    where: { kind: 'INDIVIDUAL', status: 'REQUESTED', scheduledAt: { lte: now } },
+    data: { status: 'EXPIRED' },
+  })
+  return count
+}
+
 async function assertSlot(tx: Tx, request: ZoomCommerceRequest) {
   if (request.zoomSessionId) {
     await tx.$queryRaw`SELECT id FROM "ZoomSession" WHERE id = ${request.zoomSessionId} FOR UPDATE`

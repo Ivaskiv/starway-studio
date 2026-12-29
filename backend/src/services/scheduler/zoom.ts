@@ -1,5 +1,6 @@
 import {
   expireDueIndividualPaymentWindows,
+  expireStaleIndividualRequests,
   isLegacyIndividualSession,
 } from '../../modules/zoom/commerce/zoom.commerce-request.service.js'
 import {
@@ -519,6 +520,7 @@ export async function scanZoomSessionReminders(_telegramBot: Telegraf): Promise<
   const now = new Date()
 
   await expireDueIndividualPaymentWindows(now)
+  await expireStaleIndividualRequests(now)
 
   await processZoomPaymentLifecycleNotifications(now)
     .catch((error) => {

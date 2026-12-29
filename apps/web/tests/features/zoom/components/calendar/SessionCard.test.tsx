@@ -203,7 +203,7 @@ describe('SessionCard', () => {
     ['REQUESTED', 'ОЧІКУЄ ДІЇ КОУЧА', null, false],
     ['PAID', 'ОПЛАЧЕНО', null, false],
     ['REJECTED', 'ВІДХИЛЕНО', null, false],
-    ['EXPIRED', 'ЧАС ОПЛАТИ ВИЧЕРПАНО', null, false],
+    ['EXPIRED', 'ЗАПИТ ЗАКРИТО', null, false],
     ['CANCELLED', 'СКАСОВАНО', null, false],
   ] as const)('renders Individual %s with checkout %s', async (commerceStatus, commerceLabel, checkoutUrl, showPayment) => {
     const { SessionCard } = await import('@/features/zoom/components/calendar/SessionCard')
@@ -246,7 +246,7 @@ describe('SessionCard', () => {
       session: {
         id: 'expired-individual', type: 'individual', status: 'SCHEDULED', topic: 'Індивідуальна сесія',
         scheduledAt, canEdit: false, attendeesCount: 0, remainingSlots, slotStatus,
-        commerceRequestId: 'expired-request', commerceStatus: 'EXPIRED', commerceLabel: 'ЧАС ОПЛАТИ ВИЧЕРПАНО',
+        commerceRequestId: 'expired-request', commerceStatus: 'EXPIRED', commerceLabel: 'ЗАПИТ ЗАКРИТО',
         zoomLink: '',
       },
       mode: 'user', userId: 'user-1', onClose: vi.fn(), onRequestBooking: vi.fn(), onFindAvailableSlots: vi.fn(), onAddToCalendar: vi.fn(),

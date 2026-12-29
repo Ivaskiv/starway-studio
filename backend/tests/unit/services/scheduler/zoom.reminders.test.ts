@@ -40,6 +40,7 @@ vi.mock('../../../../src/services/notifications/NotificationService.ts', () => (
 
 vi.mock('../../../../src/modules/zoom/commerce/zoom.commerce-request.service.ts', () => ({
   expireDueIndividualPaymentWindows: (...args: unknown[]) => mockExpireDueIndividualPaymentWindows(...args),
+  expireStaleIndividualRequests: vi.fn(),
   processZoomPaymentLifecycleNotifications: (...args: unknown[]) => mockProcessZoomPaymentLifecycleNotifications(...args),
   getCommerceCheckoutUrl: vi.fn(),
   hasPaidIndividualParticipation: vi.fn(),

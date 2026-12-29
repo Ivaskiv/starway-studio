@@ -165,7 +165,7 @@ const USER_ZOOM_COMMERCE_PRESENTATION: Record<
   },
   APPROVED_PENDING_PAYMENT: { label: 'ОЧІКУЄ ОПЛАТИ', paymentVisible: true, badgeClass: 'border border-amber-300/25 bg-amber-500/15 text-amber-100' },
   PAID: { label: 'ОПЛАЧЕНО', paymentVisible: false, badgeClass: 'border border-emerald-300/25 bg-emerald-500/15 text-emerald-100' },
-  EXPIRED: { label: 'ЧАС ОПЛАТИ ВИЧЕРПАНО', paymentVisible: false, badgeClass: 'border border-white/10 bg-white/[0.05] text-white/55' },
+  EXPIRED: { label: 'ЗАПИТ ЗАКРИТО', paymentVisible: false, badgeClass: 'border border-white/10 bg-white/[0.05] text-white/55' },
   CANCELLED: { label: 'СКАСОВАНО', paymentVisible: false, badgeClass: 'border border-red-300/20 bg-red-500/10 text-red-200' },
   REJECTED: { label: 'ВІДХИЛЕНО', paymentVisible: false, badgeClass: 'border border-red-300/20 bg-red-500/10 text-red-200' },
 }
