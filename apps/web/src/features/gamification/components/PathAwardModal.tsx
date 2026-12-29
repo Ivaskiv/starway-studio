@@ -1,4 +1,5 @@
 import { Check } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 
 import { BaseModal } from '@/features/modals/BaseModal'
 import { PATH_THEME } from './pathTheme'
@@ -12,6 +13,7 @@ interface PathAwardModalProps {
 
 /** Always centered both ways; one action. */
 export default function PathAwardModal({ entry, onClose }: PathAwardModalProps) {
+  const navigate = useNavigate()
   return (
     <BaseModal
       isOpen={Boolean(entry)}
@@ -34,7 +36,22 @@ export default function PathAwardModal({ entry, onClose }: PathAwardModalProps) 
             {entry.reached ? ROAD_TEXT.received : ROAD_TEXT.notReceived}
           </p>
           <p className="text-sm leading-relaxed text-[var(--text-secondary)]">{entry.text}</p>
-          <button type="button" onClick={onClose} className="hero-cta-primary mt-3 w-full rounded-2xl py-3 text-sm font-semibold">
+          {entry.href ? (
+            <button
+              type="button"
+              onClick={() => { const href = entry.href; onClose(); if (href) navigate(href) }}
+              className="hero-cta-primary mt-3 w-full rounded-2xl py-3 text-sm font-semibold"
+            >
+              {ROAD_TEXT.go}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={onClose}
+            className={entry.href
+              ? 'min-h-11 w-full rounded-2xl text-sm font-medium text-[var(--text-secondary)]'
+              : 'hero-cta-primary mt-3 w-full rounded-2xl py-3 text-sm font-semibold'}
+          >
             {ROAD_TEXT.ok}
           </button>
         </div>

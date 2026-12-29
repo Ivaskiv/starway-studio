@@ -191,12 +191,27 @@ export async function notifyPrivateSessionRequest(input: {
     }),
   ])
 
-  await sendCommerceTicket(input.commerceRequestId)
+  // A failed coach ticket must be loud in the logs and must not swallow the user's own
+  // confirmation. The error is rethrown after the user message so callers still see it.
+  let ticketError: unknown = null
+  try {
+    await sendCommerceTicket(input.commerceRequestId)
+  } catch (error) {
+    ticketError = error
+    console.error('[COACH_TICKET_DELIVERY_FAILED]', {
+      commerceRequestId: input.commerceRequestId,
+      sessionId: input.sessionId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
 
   const userChatId =
     user?.telegramChatId ?? user?.telegramLinks[0]?.chatId ?? null
 
-  if (!userChatId || !session) return
+  if (!userChatId || !session) {
+    if (ticketError) throw ticketError
+    return
+  }
 
   const zoomCalendarUrl = buildZoomCalendarUrl()
   const userZoomCalendarUrl =
@@ -223,6 +238,7 @@ export async function notifyPrivateSessionRequest(input: {
       },
     },
   )
+  if (ticketError) throw ticketError
 }
 
 export async function notifyPrivateSessionPayment(input: {

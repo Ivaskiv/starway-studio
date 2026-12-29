@@ -162,7 +162,25 @@ export const ROAD_BADGES = {
   coach: { title: 'Розмова з коучем', sub: 'Перша розмова', text: 'Відкривається після першої розмови з коучем.' },
 } as const
 
+/** Where a not-yet-received road item can be done right away. TODO(Nadya): confirm the targets for levels. */
+export const ROAD_TARGETS = {
+  morning: '/miniapp/daily-cycle?session=morning',
+  evening: '/miniapp/daily-cycle?session=evening',
+  fullDay: '/miniapp/daily-cycle',
+  wheel: '/miniapp/tracker?panel=wheel',
+  coach: '/miniapp/zoom-calendar',
+  rhythm: '/miniapp/daily-cycle',
+  levelByStage: {
+    'СТАН': '/miniapp/daily-cycle',
+    'ЦІЛЬ': '/miniapp/tracker?panel=web-map',
+    'ВИБІР': '/miniapp/tracker?panel=web-map',
+    'РІШЕННЯ': '/miniapp/mentor?section=tasks',
+    'ДІЯ': '/miniapp/mentor?section=tasks',
+  } as Readonly<Record<string, string>>,
+} as const
+
 export const ROAD_TEXT = {
+  go: 'Перейти',
   received: 'Отримано',
   notReceived: 'Ще не отримано',
   here: 'ТИ ТУТ',
