@@ -1,7 +1,7 @@
 import { getRealEmail } from '@/features/auth/utils/email'
 import MiniAppAddEmail from './MiniAppAddEmail'
 import GamificationWidget from '@/features/gamification/components/GamificationWidget'
-import { ArrowRight, BellRing, CreditCard, Settings, ShieldCheck, UserRound } from 'lucide-react'
+import { ArrowRight, CreditCard, Settings, UserRound } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 
 import { useAppSelector } from '@/app/hooks'
@@ -292,44 +292,13 @@ export default function MiniAppProfileSection({
         <div className="space-y-3 px-5 py-4">
           <GamificationWidget />
 
-          <div className="rounded-[20px] border border-[var(--border)] bg-[rgba(255,255,255,0.02)] px-4 py-4">
-            <div className="mb-3 flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-[rgb(var(--accent-soft-rgb))]" />
-              <p className="text-sm font-medium text-[var(--text-primary)]">Доступ зараз</p>
-            </div>
-            <div className="space-y-2 text-sm">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-[var(--text-secondary)]">Telegram</span>
-                <span className={hasTelegram ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}>
-                  {hasTelegram ? 'Підключено' : 'Не видно звʼязку'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-[var(--text-secondary)]">Email</span>
-                <span className={hasEmail ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}>
-                  {hasEmail ? 'Є в профілі' : 'Можна додати пізніше'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-[var(--text-secondary)]">ABsystem</span>
-                <span className={hasPaidAccess || isTrial ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}>
-                  {hasPaidAccess ? 'Платний доступ' : isTrial ? `Тріал · день ${trialDay || 1}/${TRIAL_TOTAL_DAYS}` : 'Потрібно оновити'}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="rounded-[20px] border border-[var(--border)] bg-[rgba(255,255,255,0.02)] px-4 py-4">
-            <div className="mb-3 flex items-center gap-2">
-              <BellRing className="h-4 w-4 text-[rgb(var(--accent-soft-rgb))]" />
-              <p className="text-sm font-medium text-[var(--text-primary)]">Швидкі дії</p>
-            </div>
+          <div>
             <div className="space-y-2">
               <button
                 type="button"
                 disabled={!userId || isOpeningWeb}
                 onClick={handleOpenWebAccount}
-                className="btn-liquid-dashboard--ice min-h-11 w-full rounded-[18px] px-4 py-3 text-sm font-semibold disabled:opacity-50"
+                className="btn-liquid-dashboard--ice min-h-11 w-full rounded-[18px] px-4 py-2.5 text-sm font-semibold disabled:opacity-50"
               >
                 {isOpeningWeb ? 'ВІДКРИВАЄМО…' : 'ВІДКРИТИ ВЕБКАБІНЕТ'}
               </button>
@@ -338,9 +307,9 @@ export default function MiniAppProfileSection({
                   key={action.label}
                   type="button"
                   onClick={action.onClick}
-                  className="flex w-full items-center gap-3 rounded-[18px] border border-[var(--border)] bg-[rgba(255,255,255,0.03)] px-4 py-3 text-left transition-all hover:border-[rgba(var(--accent-rgb),0.18)]"
+                  className="flex w-full items-center gap-3 rounded-[18px] border border-[var(--border)] bg-[rgba(255,255,255,0.03)] px-3 py-2 text-left transition-all hover:border-[rgba(var(--accent-rgb),0.18)]"
                 >
-                  <span className="btn-icon h-10 w-10 text-[rgb(var(--accent-soft-rgb))]" aria-hidden="true">
+                  <span className="btn-icon h-9 w-9 text-[rgb(var(--accent-soft-rgb))]" aria-hidden="true">
                     <action.icon className="h-4 w-4" />
                   </span>
                   <span className="min-w-0 flex-1">

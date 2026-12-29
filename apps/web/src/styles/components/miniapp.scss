@@ -18,6 +18,12 @@ body:has(.miniapp-page-shell) {
   }
 }
 
+// iOS zooms the whole page when a field with font-size < 16px gets focus; the zoom is what
+// pushes the Mini App sideways while typing.
+.miniapp-page-shell :is(input, textarea, select) {
+  font-size: 16px;
+}
+
 // Focus ring stays inside the field box: a 3px spread is clipped by overflow containers
 // and reads as a heavy border.
 .miniapp-page-shell :is(input, textarea, select):focus {

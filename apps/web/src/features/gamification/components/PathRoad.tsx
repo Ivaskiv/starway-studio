@@ -5,7 +5,7 @@ import {
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 
 import {
-  RHYTHM_TITLES, ROAD_BADGES, ROAD_ORDER, ROAD_TEXT, type RoadIconId,
+  RHYTHM_TITLES, ROAD_BADGES, ROAD_TARGETS, ROAD_ORDER, ROAD_TEXT, type RoadIconId,
 } from '../content/pathContent'
 import type { PathView } from '../types'
 import { layoutRoad, ROAD_WIDTH, wrapLabel } from './pathLayout'
@@ -26,6 +26,8 @@ export interface RoadEntryView {
   icon: RoadIconId
   stage?: string
   now: boolean
+  /** Where the item can be completed right away; absent once received. */
+  href?: string
 }
 
 export function buildRoadEntries(path: PathView): RoadEntryView[] {
@@ -40,16 +42,18 @@ export function buildRoadEntries(path: PathView): RoadEntryView[] {
         reached: level.reached, big: true, gold: false, icon: entry.icon,
         stage: previous && previous.stage === level.stage ? undefined : level.stage,
         now: firstOpen === level.level,
+        href: level.reached ? undefined : ROAD_TARGETS.levelByStage[level.stage],
       }
     }
     if (entry.kind === 'badge') {
       const badge = ROAD_BADGES[entry.key]
-      return { id: `badge-${entry.key}`, title: badge.title, sub: badge.sub, text: badge.text, reached: path.badges[entry.key], big: false, gold: false, icon: entry.icon, now: false }
+      return { id: `badge-${entry.key}`, title: badge.title, sub: badge.sub, text: badge.text, reached: path.badges[entry.key], big: false, gold: false, icon: entry.icon, now: false, href: path.badges[entry.key] ? undefined : ROAD_TARGETS[entry.key] }
     }
     const milestone = path.milestones.find(item => item.days === entry.days)
     return {
       id: `rhythm-${entry.days}`, title: RHYTHM_TITLES[entry.days] ?? `${entry.days} дн.`, sub: ROAD_TEXT.rhythmSub(milestone?.points ?? 0),
       text: `${milestone?.text ?? ''} Нагорода: ${milestone?.points ?? 0} балів.`, reached: milestone?.reached ?? false, big: false, gold: true, icon: entry.icon, now: false,
+      href: milestone?.reached ? undefined : ROAD_TARGETS.rhythm,
     }
   })
 }
