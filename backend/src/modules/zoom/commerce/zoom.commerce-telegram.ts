@@ -360,14 +360,17 @@ export async function sendCommerceTicket(requestId: string) {
       "Очікує рішення",
     ].join("\n");
 
+    const baseCalendarUrl = buildZoomCalendarUrl()
+    const coachCalendarUrl = `${baseCalendarUrl}${baseCalendarUrl.includes('?') ? '&' : '?'}zoomRole=coach`
     const delivered = await sendDedupedTelegramMessage(
       testCoachChatId,
       mergedMessageText,
       { reply_markup: { inline_keyboard: [
         [{ text: "ПІДТВЕРДИТИ", callback_data: `czi:a:${token}` }],
         [{ text: "ВІДХИЛИТИ", callback_data: `czi:r:${token}` }],
-        [{ text: "ВІДКРИТИ КАЛЕНДАР", callback_data: `czi:cal:${token}` }],
-      ] } }
+        [{ text: "ВІДКРИТИ КАЛЕНДАР", web_app: { url: coachCalendarUrl } }],
+      ] } },
+      coachBot,
     );
     if (!delivered) throw new Error(`COACH_TICKET_DELIVERY_REJECTED requestId=${request.id} sessionId=${request.zoomSessionId ?? "none"}`);
     await prisma.event.update({ where: { id: ticketEventId }, data: { state: "DELIVERED" } });
