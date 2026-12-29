@@ -5,6 +5,7 @@ import { PATH_HISTORY_LABELS, PATH_HOW_ROWS, PATH_POPUPS, PATH_TEXT, type PathPo
 import type { PathView } from '../types'
 import PathAwardModal from './PathAwardModal'
 import PathPopup from './PathPopup'
+import PathStateCard from './PathStateCard'
 import PathSummary from './PathSummary'
 import InfoDot from './InfoDot'
 import { PATH_CARD, PATH_EYEBROW, PATH_GLOW, PATH_THEME } from './pathTheme'
@@ -72,6 +73,8 @@ export default function PathScreen() {
   return (
     <div className={`space-y-3 px-4 pt-5 pb-6 ${PATH_THEME} ${PATH_GLOW}`}>
       <PathSummary path={path} />
+
+      <PathStateCard />
 
       <PathRoad path={path} onOpen={setAward} />
 

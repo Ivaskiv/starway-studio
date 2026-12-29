@@ -38,7 +38,7 @@ describe('persistent Zoom Calendar bot menu', () => {
   it('rewrites a stale default menu to the current host before accepting its readback', async () => {
     const expectedMenu = {
       type: 'web_app' as const,
-      text: 'КАЛЕНДАР' as const,
+      text: 'STARWAY' as const,
       web_app: { url: 'https://current.trycloudflare.com/miniapp/zoom-calendar?zoomRole=user' },
     }
     const getChatMenuButton = vi.fn()
@@ -67,7 +67,7 @@ describe('persistent Zoom Calendar bot menu', () => {
     })
     const getChatMenuButton = vi.fn(async () => ({
       type: 'web_app',
-      text: 'КАЛЕНДАР',
+      text: 'STARWAY',
       web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=user' },
     }))
     const logger = { log: vi.fn(), warn: vi.fn(), error: vi.fn() }
@@ -98,14 +98,14 @@ describe('persistent Zoom Calendar bot menu', () => {
       chatId: 123456,
       menuButton: {
         type: 'web_app',
-        text: 'КАЛЕНДАР',
+        text: 'STARWAY',
         web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=user' },
       },
     })
     expect(getChatMenuButton).toHaveBeenCalledWith({ chatId: 123456 })
     expect(logger.log).toHaveBeenCalledWith('[ZOOM_MENU_VERIFY]', {
       type: 'web_app',
-      text: 'КАЛЕНДАР',
+      text: 'STARWAY',
       urlHost: 'miniapp.example',
       matchesExpectedMenu: true,
     })
@@ -116,7 +116,7 @@ describe('persistent Zoom Calendar bot menu', () => {
     const setChatMenuButton = vi.fn(async () => undefined)
     const getChatMenuButton = vi.fn(async () => ({
       type: 'web_app',
-      text: 'КАЛЕНДАР',
+      text: 'STARWAY',
       web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=user' },
     }))
     const bot = { use, telegram: { setChatMenuButton, getChatMenuButton } } as never
@@ -136,7 +136,7 @@ describe('persistent Zoom Calendar bot menu', () => {
       chatId: 123456,
       menuButton: {
         type: 'web_app',
-        text: 'КАЛЕНДАР',
+        text: 'STARWAY',
         web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=user' },
       },
     })
@@ -147,7 +147,7 @@ describe('persistent Zoom Calendar bot menu', () => {
     const use = vi.fn()
     const expectedMenu = {
       type: 'web_app',
-      text: 'КАЛЕНДАР',
+      text: 'STARWAY',
       web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=user' },
     }
     const setChatMenuButton = vi.fn(async () => undefined)
@@ -176,7 +176,7 @@ describe('persistent Zoom Calendar bot menu', () => {
     buildZoomCalendarUrl.mockReturnValueOnce('https://current.trycloudflare.com/miniapp/zoom-calendar')
     const expectedMenu = {
       type: 'web_app',
-      text: role === 'user' ? 'КАЛЕНДАР' : 'ZOOM КАЛЕНДАР',
+      text: role === 'user' ? 'STARWAY' : 'ZOOM КАЛЕНДАР',
       web_app: { url: `https://current.trycloudflare.com/miniapp/zoom-calendar?zoomRole=${expectedRole}` },
     }
     const staleMenu = {
@@ -206,7 +206,7 @@ describe('persistent Zoom Calendar bot menu', () => {
     expect(getChatMenuButton).toHaveBeenCalledTimes(2)
     expect(logger.log).toHaveBeenCalledWith('[ZOOM_MENU_VERIFY]', {
       type: 'web_app',
-      text: role === 'user' ? 'КАЛЕНДАР' : 'ZOOM КАЛЕНДАР',
+      text: role === 'user' ? 'STARWAY' : 'ZOOM КАЛЕНДАР',
       urlHost: 'current.trycloudflare.com',
       matchesExpectedMenu: true,
     })
@@ -219,7 +219,7 @@ describe('persistent Zoom Calendar bot menu', () => {
     const coachSetChatMenuButton = vi.fn(async () => undefined)
     const mainGetChatMenuButton = vi.fn(async () => ({
       type: 'web_app',
-      text: 'КАЛЕНДАР',
+      text: 'STARWAY',
       web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=user' },
     }))
     const coachGetChatMenuButton = vi.fn(async () => ({
@@ -281,7 +281,7 @@ describe('persistent Zoom Calendar bot menu', () => {
       expect(mainSetChatMenuButton).toHaveBeenCalledWith({
         menuButton: {
           type: 'web_app',
-          text: 'КАЛЕНДАР',
+          text: 'STARWAY',
           web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=user' },
         },
       })
@@ -298,7 +298,7 @@ describe('persistent Zoom Calendar bot menu', () => {
           chatId: 123456,
           menuButton: {
             type: 'web_app',
-            text: 'КАЛЕНДАР',
+            text: 'STARWAY',
             web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=user' },
           },
         }],
@@ -389,7 +389,7 @@ describe('persistent Zoom Calendar bot menu', () => {
             setChatMenuButton: vi.fn(async () => undefined),
             getChatMenuButton: vi.fn(async () => ({
               type: 'web_app',
-              text: 'КАЛЕНДАР',
+              text: 'STARWAY',
               web_app: { url: 'https://miniapp.example/miniapp/zoom-calendar?zoomRole=user' },
             })),
             setMyCommands: vi.fn(async () => undefined),

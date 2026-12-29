@@ -42,27 +42,26 @@ export async function attachEmailToUser(
     throw new Error('INVALID_EMAIL')
   }
 
-  return prisma.$transaction(async tx => {
-    const current = await getMergeCandidate(tx, userId)
-    const existing = await findUserByEmailTx(tx, email)
-
-    if (!existing || existing.id === userId) {
-      await tx.user.update({
-        where: { id: userId },
-        data: { email },
-      })
+  // An email is never a proof of ownership here: an address that belongs to another account is
+  // rejected instead of merging accounts. Safe merging needs a verified-ownership flow.
+  try {
+    return await prisma.$transaction(async tx => {
+      const existing = await findUserByEmailTx(tx, email)
+      if (existing && existing.id !== userId) {
+        throw new Error('IDENTITY_MERGE_CONFLICT')
+      }
+      if (!existing) {
+        await tx.user.update({ where: { id: userId }, data: { email } })
+      }
       return { userId, merged: false }
-    }
-
-    // FIX 2025-05-25 D1: preserve established email account id when merging with telegram guest.
-    const preserveExistingIdentity = isGuestEmail(current.email) && !isGuestEmail(existing.email)
-    return mergeUsersTx(tx, {
-      sourceUserId: preserveExistingIdentity ? current.id : existing.id,
-      targetUserId: preserveExistingIdentity ? existing.id : current.id,
-      normalizedEmail: email,
-      reason: 'email_attach',
     })
-  })
+  } catch (error) {
+    // Concurrent request took the address first (unique email constraint).
+    if (typeof error === 'object' && error !== null && (error as { code?: string }).code === 'P2002') {
+      throw new Error('IDENTITY_MERGE_CONFLICT')
+    }
+    throw error
+  }
 }
 
 export async function resolveOrCreateTelegramGuestUser(params: {

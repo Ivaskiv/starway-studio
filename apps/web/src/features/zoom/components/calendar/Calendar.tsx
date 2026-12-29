@@ -2,7 +2,7 @@ import type { MicroTask } from '@/features/microTask/types/types'
 import type { DailyCycleEntry } from '@/features/daily-cycle/types/daily.types'
 import { Link } from 'react-router-dom'
 import type { CalendarView, ZoomCalendarSession } from '../../zoom.types'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   CalendarDays,
   ChevronDown,
@@ -295,6 +295,8 @@ export default function Calendar(
     hasFocusAccess?: boolean
     onRestrictedGroupAction?: () => void
     onFindAvailableSlots?: () => void
+    /** Compact controls rendered on the left of the «час за Києвом» row. */
+    headerSlot?: ReactNode
     onAvailableIndividualSlot?: (session: ZoomCalendarSession) => void
     includeUserHistory?: boolean
     activities?: MicroTask[]
@@ -577,7 +579,10 @@ export default function Calendar(
 
   return (
     <div className={mode === 'user' ? 'flex flex-col gap-2.5' : 'flex flex-col gap-4'}>
-      <p className="text-right text-[10px] font-medium text-white/40">{KYIV_TIME_LABEL}</p>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">{props.headerSlot}</div>
+        <p className="shrink-0 text-right text-[10px] font-medium text-white/40">{KYIV_TIME_LABEL}</p>
+      </div>
 
       {/* Today banner */}
       {mode === 'coach' && todaySession && (

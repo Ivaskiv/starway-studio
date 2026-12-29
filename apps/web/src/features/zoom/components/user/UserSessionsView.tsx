@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { CalendarClock, CalendarX, History, X, type LucideIcon } from 'lucide-react';
 import type { MicroTask } from '@/features/microTask/types/types';
 import { useMicroTasks } from '@/features/microTask/hooks/useMicroTasks';
 import { MicroTaskCard } from '@/features/microTask/components/MicroTaskCard';
@@ -19,19 +20,17 @@ export function UserSessionsView({ model }: { model: UserZoomPanelModel }) {
     activeTab,
     setActiveSessionsTab,
     mySessionsFilter,
-    setMySessionsFilter,
     monthStart,
     monthEnd,
     requestedUserSession,
     setRequestedUserSession,
-    openPayment,
     visibleCalendarSessions,
-    mySessionsPresentation,
     myCalendarSessions,
-    sessionHistoryLoadFailed,
-    handleBookingCta,
     setCreateAction,
   } = model;
+  const navigate = useNavigate()
+  // Actions that need a subscription lead to the plans page; they never start a payment on their own.
+  const openPlans = () => navigate('/miniapp/profile?panel=subscription')
   const canAccessDaily = accessState?.accessControl.hasSubscription === true
   const { data: dailyHistory } = useGetDailyHistoryQuery(undefined, { skip: !canAccessDaily })
   // The backend exposes only the one trial-eligible Monday group practice for
@@ -51,7 +50,7 @@ export function UserSessionsView({ model }: { model: UserZoomPanelModel }) {
 
   const openIndividualSlotSelection = () => {
     if (zoomAccess?.hasFocus === false) {
-      void openPayment()
+      openPlans()
       return
     }
     setActiveSessionsTab('all')
@@ -60,59 +59,6 @@ export function UserSessionsView({ model }: { model: UserZoomPanelModel }) {
 
   return (
     <section className="min-w-0">
-      <section className="mb-3 rounded-2xl border border-white/[0.08] bg-black/15 p-3">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-base font-semibold text-white">Мої сесії</h2>
-          {zoomAccess?.hasFocus !== false && (
-            <button
-              type="button"
-              data-user-booking-cta="primary"
-              onClick={handleBookingCta}
-              className="btn-liquid-primary shrink-0 rounded-xl px-3 py-2 text-[11px] font-semibold"
-            >
-              ЗАПИСАТИСЯ НА СЕСІЮ
-            </button>
-          )}
-        </div>
-        <div className="mt-3 grid grid-cols-3 gap-1 rounded-xl border border-white/[0.08] bg-black/[0.24] p-1" aria-label="Фільтр моїх сесій">
-          {([
-            { id: 'upcoming', label: 'Майбутні' },
-            { id: 'past', label: 'Минулі' },
-            { id: 'cancelled', label: 'Скасовані' },
-          ] as const).map((filter) => (
-            <button
-              key={filter.id}
-              type="button"
-              onClick={() => setMySessionsFilter(filter.id)}
-              className={mySessionsFilter === filter.id
-                ? 'min-h-9 rounded-lg bg-white/[0.1] px-1.5 py-2 text-[10px] font-semibold text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)]'
-                : 'min-h-9 rounded-lg px-1.5 py-2 text-[10px] font-semibold text-[var(--text-muted)] hover:bg-white/[0.04] hover:text-[var(--text-primary)]'}
-            >
-              <span>{filter.label}</span>
-              <span className="ml-1 text-sky-100/70">{mySessionsPresentation.counts[filter.id]}</span>
-            </button>
-          ))}
-        </div>
-        {myCalendarSessions.length === 0 && (
-          <div className="mt-3 rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-3 py-3 text-center">
-            <p className="text-sm text-white/50">
-              {sessionHistoryLoadFailed
-                ? 'Не вдалося завантажити історію сесій. Спробуйте ще раз.'
-                : mySessionsPresentation.emptyMessage}
-            </p>
-            {!sessionHistoryLoadFailed && mySessionsFilter === 'upcoming' && zoomAccess?.hasFocus !== false && (
-              <button
-                type="button"
-                onClick={handleBookingCta}
-                className="mt-2 text-xs font-semibold text-sky-100 underline underline-offset-2"
-              >
-                ЗАПИСАТИСЯ НА СЕСІЮ
-              </button>
-            )}
-          </div>
-        )}
-      </section>
-
       <UserCreateModal model={model} />
 
       <div className="rounded-[22px] border border-white/[0.08] bg-black/[0.12] p-2.5">
@@ -128,26 +74,49 @@ export function UserSessionsView({ model }: { model: UserZoomPanelModel }) {
           hasFocusAccess={canBookVisibleGroupPractice}
           dailyCycleState={accessState ? undefined : isAccessError ? 'error' : 'loading'}
           dailyCycle={canAccessDaily ? { history: dailyHistory ?? [], morningTime: user?.settings?.notifications?.morningTime ?? '09:00', eveningTime: user?.settings?.notifications?.eveningTime ?? '21:00', timezone: user?.settings?.notifications?.timezone ?? 'Europe/Kyiv' } : undefined}
-          onRestrictedGroupAction={() => void openPayment()}
+          onRestrictedGroupAction={openPlans}
           onFindAvailableSlots={openIndividualSlotSelection}
+          headerSlot={<SessionFilterIcons model={model} />}
         />} />
       </div>
-      {!canBookVisibleGroupPractice && (
-        <section className="mt-3 rounded-2xl border border-sky-300/20 bg-sky-500/[0.08] p-3 text-center">
-          <button
-            type="button"
-            onClick={() => void openPayment()}
-            className="btn-liquid-primary w-full rounded-xl px-3 py-3 text-[11px] font-semibold"
-          >
-            АКТИВУВАТИ ДОСТУП І ЗАПИСАТИСЯ
-          </button>
-          <p className="mt-2 text-xs text-[var(--text-muted)]">
-            Після оплати ти зможеш бронювати сесії та отримувати нагадування.
-          </p>
-        </section>
-      )}
     </section>
   );
+}
+
+const FILTER_ICONS: ReadonlyArray<{ id: 'upcoming' | 'past' | 'cancelled'; label: string; Icon: LucideIcon }> = [
+  { id: 'upcoming', label: 'Майбутні', Icon: CalendarClock },
+  { id: 'past', label: 'Минулі', Icon: History },
+  { id: 'cancelled', label: 'Скасовані', Icon: CalendarX },
+]
+
+function SessionFilterIcons({ model }: { model: UserZoomPanelModel }) {
+  const { mySessionsFilter, setMySessionsFilter, mySessionsPresentation } = model
+  return (
+    <div role="group" aria-label="Фільтр моїх сесій" className="flex items-center gap-1.5">
+      {FILTER_ICONS.map(({ id, label, Icon }) => {
+        const active = mySessionsFilter === id
+        const count = mySessionsPresentation.counts[id]
+        return (
+          <button
+            key={id}
+            type="button"
+            title={`${label}: ${count}`}
+            aria-label={`${label}: ${count}`}
+            aria-pressed={active}
+            onClick={() => setMySessionsFilter(id)}
+            className={`relative flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${active
+              ? 'border-[rgba(var(--accent-soft-rgb),0.7)] text-[var(--text-primary)]'
+              : 'border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}
+          >
+            <Icon aria-hidden="true" className="h-4 w-4" />
+            {count > 0 && (
+              <span className="absolute -right-1 -top-1 min-w-4 rounded-full border border-[var(--border)] bg-[var(--surface)] px-1 text-[9px] leading-4 text-[var(--text-secondary)]">{count}</span>
+            )}
+          </button>
+        )
+      })}
+    </div>
+  )
 }
 
 function UserCalendarTasks({ render }: { render: (tasks: MicroTask[], open: (id: string) => void) => ReactNode }) {
