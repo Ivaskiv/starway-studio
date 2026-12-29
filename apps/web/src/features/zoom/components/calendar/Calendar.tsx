@@ -11,6 +11,11 @@ import {
   Swords,
   UserRound,
   UsersRound,
+  CheckCircle2,
+  AlertCircle,
+  CircleDot,
+  Clock3,
+  MinusCircle,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import {
@@ -68,6 +73,29 @@ export function taskCalendarDate(task: MicroTask): string | null {
   if (!task.dueAt) return null
   const due = new Date(task.dueAt)
   return Number.isNaN(due.getTime()) ? null : formatCalendarDateValue(due)
+}
+
+// Status is shown as a coloured icon; the text stays for screen readers and the tooltip.
+const STATUS_ICONS: Record<string, { Icon: LucideIcon; tone: string }> = {
+  'Виконано': { Icon: CheckCircle2, tone: 'text-emerald-300' },
+  'Заплановано': { Icon: Clock3, tone: 'text-amber-300' },
+  'У процесі': { Icon: CircleDot, tone: 'text-sky-300' },
+  'Активне': { Icon: CircleDot, tone: 'text-sky-300' },
+  'Пропущено': { Icon: MinusCircle, tone: 'text-slate-400' },
+  'Прострочено': { Icon: AlertCircle, tone: 'text-rose-300' },
+}
+
+function StatusIcon({ label }: { label: string | undefined }) {
+  const entry = label ? STATUS_ICONS[label] : undefined
+  if (!label) return null
+  if (!entry) return <span className="text-[10px] text-white/60">{label}</span>
+  const { Icon, tone } = entry
+  return (
+    <span title={label} className={`inline-flex items-center ${tone}`}>
+      <Icon aria-hidden="true" className="h-4 w-4" />
+      <span className="sr-only">{label}</span>
+    </span>
+  )
 }
 
 const taskStatusLabel: Record<string, string> = {
@@ -370,7 +398,8 @@ export default function Calendar(
     : sessions
   const [nearestSlotsMessage, setNearestSlotsMessage] = useState<string | null>(null)
   const [userPresentationMode, setUserPresentationMode] = useState<UserCalendarPresentationMode>('week')
-  const [collapsedUserDayKeys, setCollapsedUserDayKeys] = useState<string[]>([])
+  // Only today is open by default; every other day starts collapsed.
+  const [expandedUserDayKeys, setExpandedUserDayKeys] = useState<string[]>(() => [formatCalendarDateValue(new Date())])
   const userDaySections = useRef<Record<string, HTMLElement | null>>({})
   const requestedUserDayFocus = useRef<string | null>(null)
   const editingSessionData = editingSession
@@ -399,7 +428,7 @@ export default function Calendar(
         ? 'rounded-xl border border-slate-400/25 bg-slate-500/10 px-3 py-2 text-left text-slate-200'
         : 'rounded-xl border border-violet-400/30 bg-violet-500/10 px-3 py-2 text-left text-white'}>
         <span className="block text-xs font-semibold">{index + 1}. {task.title}</span>
-        <span className="text-[10px] text-white/60">{taskStatusLabel[task.status ?? 'PENDING']}</span>
+        <StatusIcon label={taskStatusLabel[task.status ?? 'PENDING']} />
       </button>
     </article>
   )
@@ -419,7 +448,7 @@ export default function Calendar(
       return <article key={session} className="grid grid-cols-[3.75rem_minmax(0,1fr)] gap-2" data-daily-session={session}>
         <span className="pt-2 text-right text-[10px] text-white/50">{time}</span>
         <Link to={`/miniapp/daily-cycle?session=${session}&date=${key}`} className="rounded-xl border border-sky-400/30 bg-sky-500/10 px-3 py-2 text-left text-white">
-          <span className="block text-xs font-semibold">{session === 'morning' ? 'Ранкова сесія' : 'Вечірня сесія'}</span><span className="text-[10px] text-white/60">{state} · {props.dailyCycle!.timezone}</span>
+          <span className="block text-xs font-semibold">{session === 'morning' ? 'Ранкова сесія' : 'Вечірня сесія'}</span><span className="flex items-center gap-1.5 text-[10px] text-white/60"><StatusIcon label={state} /><span>{props.dailyCycle!.timezone}</span></span>
         </Link>
       </article>
     })}{entry ? <Link to={`/miniapp/journal?date=${key}`} className="ml-[4.25rem] inline-flex min-h-11 items-center text-xs font-semibold text-[var(--text-primary)]">ПЕРЕГЛЯНУТИ ПІДСУМОК ДНЯ</Link> : null}</>
@@ -440,12 +469,12 @@ export default function Calendar(
   const selectUserDay = (day: Date) => {
     const dayKey = formatCalendarDateValue(day)
     setCurrentDate(day)
-    setCollapsedUserDayKeys((current) => current.filter((key) => key !== dayKey))
+    setExpandedUserDayKeys((current) => (current.includes(dayKey) ? current : [...current, dayKey]))
     requestedUserDayFocus.current = dayKey
   }
 
   const toggleUserDay = (dayKey: string) => {
-    setCollapsedUserDayKeys((current) => current.includes(dayKey)
+    setExpandedUserDayKeys((current) => current.includes(dayKey)
       ? current.filter((key) => key !== dayKey)
       : [...current, dayKey])
   }
@@ -910,7 +939,7 @@ export default function Calendar(
               const isSelected = key === selectedUserDayKey
               const count = daySessions.length + tasks.length + (isSelected && props.dailyCycle ? 2 : 0)
               const checkingDaily = isSelected && Boolean(props.dailyCycleState)
-              const isExpanded = !collapsedUserDayKeys.includes(key)
+              const isExpanded = expandedUserDayKeys.includes(key)
               return (
                 <section key={key} ref={(node) => { userDaySections.current[key] = node }} tabIndex={-1} data-zoom-week-day={UK_DAY_SHORT[index]} data-user-week-date={key} className="scroll-mt-3 focus:outline-none">
                   <div className={['flex min-h-12 items-center rounded-xl border px-3 py-2 transition', isSelected ? 'border-sky-400/70 bg-sky-500/15 shadow-[inset_0_1px_12px_rgba(56,189,248,0.08)]' : 'border-sky-400/10 bg-slate-900/55'].join(' ')} data-user-day-selected={isSelected || undefined}>

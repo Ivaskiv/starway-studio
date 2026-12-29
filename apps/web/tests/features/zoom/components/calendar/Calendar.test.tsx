@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 
 import type { ZoomCalendarSession } from '@/features/zoom/zoom.types'
@@ -103,6 +103,13 @@ vi.mock('@/features/zoom/components/calendar/QuestionModal', () => ({
 }))
 
 describe('Zoom Calendar coach presentation', () => {
+  // Only today's day group is open by default, so the fixtures' "today" is pinned.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-09-01T10:00:00.000Z'))
+  })
+  afterEach(() => vi.useRealTimers())
+
   it('does not present an empty selected day while daily access is still being resolved', async () => {
     const { default: Calendar } = await import('@/features/zoom/components/calendar/Calendar')
     state.view = 'week'
@@ -210,7 +217,8 @@ describe('Zoom Calendar coach presentation', () => {
     expect(markup).toContain('Обрана дата')
     expect(markup).toMatch(/class="[^"]*justify-between[^"]*" data-user-session-meta="true"/)
     expect(markup).toMatch(/class="[^"]*flex-nowrap[^"]*" data-user-session-meta="true"/)
-    expect(markup).toContain('Інша дата')
+    // Non-today days start collapsed: the other day shows only its header.
+    expect(markup).not.toContain('Інша дата')
     expect(markup).toContain('data-user-calendar-modes="true"')
     expect(markup).toContain('ТИЖДЕНЬ')
     expect(markup).toContain('ДЕНЬ')
@@ -344,6 +352,7 @@ describe('Zoom Calendar coach presentation', () => {
       },
     ]
 
+    vi.setSystemTime(new Date('2099-12-01T10:00:00.000Z'))
     const { default: Calendar } = await import('@/features/zoom/components/calendar/Calendar')
     const markup = renderToStaticMarkup(createElement(Calendar, {
       mode: 'user', userId: 'user-1', hasFocusAccess: false, onRestrictedGroupAction: vi.fn(),
@@ -584,6 +593,8 @@ it('renders linked and manual task history as all-day activities in the real cal
   state.view = 'week'
   const key = `${state.weekDays[1].getFullYear()}-${String(state.weekDays[1].getMonth() + 1).padStart(2, '0')}-${String(state.weekDays[1].getDate()).padStart(2, '0')}`
   const base = { userId: 'u', source: 'aiMentor' as const }
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(state.weekDays[1])
   const markup = renderToStaticMarkup(createElement(Calendar, {
     mode: 'user', userId: 'u', activities: [
       { ...base, id: 'ai', title: 'AI task', activityDate: key, status: 'COMPLETED', dueAt: '2030-01-01T12:00:00Z' },
@@ -595,6 +606,7 @@ it('renders linked and manual task history as all-day activities in the real cal
   expect(markup).toContain('Весь день')
   expect(markup).toContain('Виконано')
   expect(markup).toContain('Пропущено')
+  vi.useRealTimers()
 })
 
 
@@ -606,15 +618,21 @@ it('renders both overdue AI tasks on their linked day and a completed manual tas
   const firstDay = state.weekDays[1]
   const secondDay = state.weekDays[2]
   const base = { userId: 'u', source: 'aiMentor' as const }
-  const html = renderToStaticMarkup(createElement(Calendar, {
-    mode: 'user', userId: 'u', activities: [
-      { ...base, id: 'ai-1', title: 'First AI task', status: 'expired', activityDate: dateKey(firstDay), dueAt: secondDay.toISOString() },
-      { ...base, id: 'ai-2', title: 'Second AI task', status: 'expired', activityDate: dateKey(firstDay), dueAt: secondDay.toISOString() },
-      { ...base, id: 'manual-done', title: 'Completed manual task', status: 'COMPLETED', dueAt: secondDay.toISOString() },
-    ], onOpenActivity: vi.fn(),
-  }))
-  const firstSection = html.split(`data-user-week-date="${dateKey(firstDay)}"`)[1].split('</section>')[0]
-  const secondSection = html.split(`data-user-week-date="${dateKey(secondDay)}"`)[1].split('</section>')[0]
+  const activities = [
+    { ...base, id: 'ai-1', title: 'First AI task', status: 'expired', activityDate: dateKey(firstDay), dueAt: secondDay.toISOString() },
+    { ...base, id: 'ai-2', title: 'Second AI task', status: 'expired', activityDate: dateKey(firstDay), dueAt: secondDay.toISOString() },
+    { ...base, id: 'manual-done', title: 'Completed manual task', status: 'COMPLETED', dueAt: secondDay.toISOString() },
+  ]
+  // Only today's day group is open, so each day is rendered while it is "today".
+  const sectionOf = (today: Date, day: Date) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(today)
+    const html = renderToStaticMarkup(createElement(Calendar, { mode: 'user', userId: 'u', activities, onOpenActivity: vi.fn() }))
+    vi.useRealTimers()
+    return html.split(`data-user-week-date="${dateKey(day)}"`)[1].split('</section>')[0]
+  }
+  const firstSection = sectionOf(firstDay, firstDay)
+  const secondSection = sectionOf(secondDay, secondDay)
   expect(firstSection).toContain('First AI task')
   expect(firstSection).toContain('Second AI task')
   expect(firstSection).toContain('border-slate-400/25')
