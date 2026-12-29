@@ -14,7 +14,6 @@ import { useUpdateGoalProgressMutation } from '@/features/web-map/services/web-m
 import { isWheelSphereId, WHEEL_CATEGORY_MAP } from '@/features/wheel/types/wheel.types'
 import { displayWebMapText } from '@/features/vision/utils/webMap.utils'
 import { useGetVisionQuery } from '@/features/vision/services/vision.api'
-import { isTelegramMiniApp } from '@/features/social/utils/telegramWebApp'
 
 import { CoachTab } from '../components/tabs/CoachTab'
 import { VisionSystemGraph } from '../components/VisionSystemGraph'
@@ -484,7 +483,6 @@ export default function VisionPage({ embedded = false }: { embedded?: boolean })
       </section>
 
       {!embedded && <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-        {embedded && <button type="button" onClick={() => { if (dailyControls.current) { dailyControls.current.open = true; dailyControls.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) } }} className="min-h-11 w-full rounded-2xl border border-blue-400/25 bg-[#0c2037] p-3 text-left text-white"><span className="block font-semibold">ЩОДЕННІ ДІЇ</span><span className="mt-1 block break-words text-sm text-slate-300">{todayAction ?? 'Дія ще не визначена.'}</span></button>}
         <div className={embedded ? 'rounded-2xl border border-blue-400/25 bg-[#0c2037] p-3 text-white' : cn('space-y-4', visionTokens.section)}>
           <details ref={dailyControls} open={!embedded}><summary className={embedded ? 'min-h-11 cursor-pointer font-semibold text-[var(--text-primary)]' : 'hidden'}>{embedded ? 'ШЛЯХ РОЗВИТКУ · ВІДКРИТИ' : ''}</summary>
           <div className="flex items-center justify-between gap-3">
@@ -568,7 +566,7 @@ export default function VisionPage({ embedded = false }: { embedded?: boolean })
       {!embedded && tabs}
 
       {vm.activeTab === 'goals' && <GoalsTab {...vm.goals} compact={embedded} />}
-      {vm.activeTab === 'months' && <MonthsTab {...vm.months} goals={vm.goals.goals} historicalGoals={vm.webMap?.historicalGoals} compact={embedded} onOpenDailyCycle={embedded ? () => isTelegramMiniApp() ? navigate('/miniapp/daily-cycle', { state: { webMapReturn: { month: vm.months.selectedMonth?.month, year: vm.months.selectedMonth?.year } } }) : navigate(`${ROUTES.CYCLE}?section=cycle`) : undefined} />}
+      {vm.activeTab === 'months' && <MonthsTab {...vm.months} goals={vm.goals.goals} historicalGoals={vm.webMap?.historicalGoals} compact={embedded} />}
       {vm.activeTab === 'analysis' && <Card collapse={embedded} title={embedded ? 'ЩОМІСЯЧНИЙ АНАЛІЗ' : 'Аналіз місяця'} description={vm.analysis.currentMonth?.aiAnalysis ?? 'Аналіз зʼявиться після запуску місячного огляду.'} />}
       {vm.activeTab === 'coach' && (embedded ? <details className="rounded-2xl border border-[var(--border)] bg-[var(--bg-secondary)] p-4 text-[var(--text-primary)]"><summary className="min-h-11 cursor-pointer font-semibold">ЗАПИТАТИ КОУЧА</summary><CoachTab {...vm.coach} /></details> : <CoachTab {...vm.coach} />)}
     </div>

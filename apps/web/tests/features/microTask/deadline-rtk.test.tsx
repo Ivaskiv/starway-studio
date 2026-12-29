@@ -60,8 +60,9 @@ it('persists recommended and own deadlines through RTK Query and reloads them', 
   try {
     await render()
     for (const index of [0, 1]) {
-      await act(async () => container.querySelector<HTMLButtonElement>(index === 0 ? '[aria-label="Редагувати Дія 0"]' : '[aria-label="Дії з Дія 1"]')!.click())
-      if (index === 1) await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === 'Редагувати')!.click())
+      if (index === 1) { await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent?.startsWith('Запишу самостійно'))!.click()); await settle() }
+      await act(async () => container.querySelector<HTMLButtonElement>(`[aria-label="Дії з Дія ${index}"]`)!.click())
+      await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === 'Редагувати')!.click())
       const time = container.querySelector<HTMLInputElement>('[aria-label="Час дедлайну"]')!
       await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(time, '13:15'); time.dispatchEvent(new Event('input', { bubbles: true })); time.dispatchEvent(new Event('change', { bubbles: true })) })
       await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === 'ЗБЕРЕГТИ')!.click())
@@ -73,7 +74,7 @@ it('persists recommended and own deadlines through RTK Query and reloads them', 
     store.dispatch(api.util.resetApiState())
     store = makeStore(); root = createRoot(container)
     await render()
-    expect(container.textContent).toContain('04.06.2099, 13:15')
+    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent?.startsWith('Запишу самостійно'))!.click())
     expect(container.textContent).toContain('04.06, 13:15')
   } finally { await act(async () => root.unmount()); store.dispatch(api.util.resetApiState()); vi.unstubAllGlobals() }
 })
@@ -89,11 +90,12 @@ it('preserves the add draft across editing and completes via the saved-result wo
   let store = makeStore(), root = createRoot(container)
   const settle = async () => act(async () => { await new Promise(resolve => setTimeout(resolve, 30)) })
   const render = async () => { await act(async () => root.render(<Provider store={store}><MemoryRouter><SessionSuccess session="morning" embedded onFinishDay={vi.fn()} /></MemoryRouter></Provider>)); await settle() }
-  const click = async (label: string) => { const button = [...container.querySelectorAll('button')].find(item => item.textContent?.trim() === label); expect(button).toBeDefined(); await act(async () => button!.click()); await settle() }
+  const click = async (label: string) => { const buttons = [...container.querySelectorAll('button')]; const button = buttons.find(item => item.textContent?.trim() === label) ?? buttons.find(item => item.textContent?.trim().startsWith(label)); expect(button).toBeDefined(); await act(async () => button!.click()); await settle() }
   const change = async (element: HTMLInputElement | HTMLTextAreaElement, value: string) => { const prototype = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; await act(async () => { Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(element, value); element.dispatchEvent(new Event('input', { bubbles: true })); element.dispatchEvent(new Event('change', { bubbles: true })) }) }
   try {
     await render()
     expect(container.querySelector('textarea[aria-label="Власна дія на день"]')).toBeNull()
+    await click('Запишу самостійно')
     await click('Запиши свою дію…')
     expect(container.querySelector<HTMLInputElement>('[aria-label="Час дедлайну"]')?.value).toBe('23:59')
     await change(container.querySelector<HTMLTextAreaElement>('[aria-label="Власна дія на день"]')!, 'Чернетка дії')
@@ -118,6 +120,7 @@ it('preserves the add draft across editing and completes via the saved-result wo
     expect(calls.indexOf('POST /mentor/micro-tasks/response')).toBeLessThan(calls.indexOf('PATCH /mentor/micro-tasks/created/complete'))
     await act(async () => root.unmount()); store.dispatch(api.util.resetApiState())
     store = makeStore(); root = createRoot(container); await render()
+    await click('Запишу самостійно')
     expect(container.querySelector('[aria-label="Виконати Чернетка дії"]')?.getAttribute('aria-checked')).toBe('true')
     expect(container.querySelector('[data-testid="task-card-created"] p')?.className).toContain('line-through')
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Дії з Чернетка дії"]')!.click())

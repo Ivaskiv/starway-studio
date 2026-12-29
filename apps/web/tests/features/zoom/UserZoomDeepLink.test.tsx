@@ -8,13 +8,27 @@ import type { ZoomCalendarSession } from '@/features/zoom/zoom.types'
 const state = vi.hoisted(() => ({ sessions: undefined as ZoomCalendarSession[] | undefined }))
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const mutation = () => [vi.fn(), { isLoading: false, isFetching: false }]
+vi.mock('@/features/microTask/hooks/useMicroTasks', () => ({ useMicroTasks: () => ({ tasks: [] }) }))
+
+vi.mock('@/features/daily-cycle/services/daily.api', () => ({
+  useGetDailyHistoryQuery: () => ({ data: undefined }),
+}))
+
+vi.mock('@/features/gamification/services/gamification.api', () => ({
+  useGetPathQuery: () => ({ data: undefined }),
+}))
+
+vi.mock('@/features/auth/services/accessApi', () => ({
+  useGetFocusSimulationQuery: () => ({ data: undefined }),
+  useActivateFocusSimulationMutation: () => [vi.fn(), { isLoading: false, isError: false }],
+}))
+
 vi.mock('@/app/hooks', () => ({ useAppSelector: (selector: (s: unknown) => unknown) => selector({ auth: { user: { id: 'user-1', role: 'USER', activeRole: 'USER', firstName: 'User' }, role: 'USER' } }) }))
 vi.mock('@/features/auth/services/auth.slice', () => ({ selectCurrentUser: (s: any) => s.auth.user, selectUserRole: (s: any) => s.auth.role }))
 vi.mock('@/features/auth/context/SessionOrchestratorContext', () => ({ useSessionOrchestrator: () => ({ authRestoreStatus: 'ready', restoreSession: vi.fn() }) }))
 vi.mock('@/components/miniapp/MiniAppLayout', () => ({ default: ({ children }: any) => children }))
 vi.mock('@/features/zoom/CoachZoomPanel', () => ({ CoachZoomPanel: () => null }))
 vi.mock('@/features/auth/hooks/useSystemState', () => ({ useSystemState: () => ({ getModuleAccess: () => ({ isLocked: true }), state: { products: { owned: [], subscribed: [] } }, zoomAccess: { hasFocus: true }, isLoading: false }) }))
-vi.mock('@/features/zoom/hooks/useAccessActions', () => ({ useAccessActions: () => ({ openPayment: vi.fn() }) }))
 vi.mock('@/features/notifications/services/notifications.api', () => ({ useGetNotificationsQuery: () => ({ data: [] }), useMarkNotificationReadMutation: mutation }))
 vi.mock('@/features/admin/services/ownership.api', () => ({ useGetUsersQuery: () => ({ data: [] }) }))
 vi.mock('@/features/zoom/zoom.api', () => ({

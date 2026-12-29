@@ -130,7 +130,7 @@ export default function MentorProgressContent({
   if (compact) {
     const morningTime = user?.settings?.notifications?.morningTime
     const eveningTime = user?.settings?.notifications?.eveningTime
-    const compactStatCards = statCards.filter(({ label }) => ['Рівень', 'Сесії', 'Дні поспіль'].includes(label))
+    const compactStatCards = statCards.filter(({ label }) => ['Рівень', 'Сесії', 'Ритм'].includes(label))
     const nextMilestone = mentorBlocks.find(({ done }) => !done)
 
     const journeySteps: JourneyStep[] = mentorBlocks.map((block, index) => {

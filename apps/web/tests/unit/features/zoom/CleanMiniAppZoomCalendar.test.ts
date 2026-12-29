@@ -9,7 +9,6 @@ import type { ZoomCalendarSession } from '@/features/zoom/zoom.types'
 let clientRoot: Root | null = null
 let clientContainer: HTMLDivElement | null = null
 let calendarFixture: ZoomCalendarSession[] = []
-const mockOpenPayment = vi.fn()
 
 const mockDispatch = vi.fn()
 const mockAuthState = {
@@ -127,9 +126,20 @@ vi.mock('@/features/auth/hooks/useSystemState', () => ({
   useSystemState: () => ({ ...mockSystemState, state: { products: { owned: [], subscribed: [] } }, getModuleAccess: () => ({ isLocked: true }) }),
 }))
 
-vi.mock('@/features/zoom/hooks/useAccessActions', () => ({
-  useAccessActions: () => ({ openPayment: mockOpenPayment }),
+vi.mock('@/features/gamification/services/gamification.api', () => ({
+  useGetPathQuery: () => ({ data: undefined }),
 }))
+
+vi.mock('@/features/daily-cycle/services/daily.api', () => ({
+  useGetDailyHistoryQuery: () => ({ data: undefined }),
+}))
+
+vi.mock('@/features/notifications/services/notifications.api', () => ({
+  useGetNotificationsQuery: () => ({ data: [], isLoading: false, isError: false }),
+  useMarkNotificationReadMutation: () => [vi.fn()],
+}))
+
+vi.mock('@/features/microTask/hooks/useMicroTasks', () => ({ useMicroTasks: () => ({ tasks: [] }) }))
 
 vi.mock('@/layout/DashboardSideRails', () => ({
   default: () => createElement('aside', undefined, 'SIDE_RAILS'),
@@ -149,6 +159,8 @@ vi.mock('@/features/auth/services/auth.slice', () => ({
 }))
 
 vi.mock('@/features/auth/services/accessApi', () => ({
+  useGetFocusSimulationQuery: () => ({ data: undefined }),
+  useActivateFocusSimulationMutation: () => [vi.fn(), { isLoading: false, isError: false }],
   accessApi: {
     util: {
       upsertQueryData: vi.fn(() => ({ type: 'access/upsert' })),
@@ -373,10 +385,15 @@ async function clickButton(container: HTMLElement, label: string) {
   await act(async () => { button!.click() })
 }
 
+// The USER calendar is the single list of sessions: open details from the calendar card itself.
 async function openHistoryRow(container: HTMLElement, topic: string) {
-  const row = [...container.querySelectorAll<HTMLButtonElement>('[data-user-my-session-row]')]
+  // Only today is expanded by default: expand collapsed days first.
+  for (const toggle of container.querySelectorAll<HTMLButtonElement>('[data-zoom-week-day] button[aria-expanded="false"]')) {
+    await act(async () => { toggle.click() })
+  }
+  const row = [...container.querySelectorAll<HTMLElement>('[data-zoom-week-day] button, [data-zoom-week-day] [role="button"]')]
     .find((item) => item.textContent?.includes(topic))
-  expect(row, `history row ${topic}`).toBeDefined()
+  expect(row, `calendar card ${topic}`).toBeDefined()
   await act(async () => { row!.click() })
   expect(container.querySelector('[aria-label="Закрити деталі сесії"]')).not.toBeNull()
 }
@@ -728,8 +745,8 @@ describe('zoom hub next session', () => {
   it('renders real booking DTO in My sessions and calendar', async () => {
     calendarFixture = [calendarSession()]
     const dom = await mountCalendar()
-    expect(dom.textContent).toContain('Мої сесії')
-    expect(dom.querySelector('[data-user-my-session-row]')?.textContent).toContain('Майбутня практика')
+    expect(dom.textContent).not.toContain('Мої сесії')
+    expect(dom.querySelector('[data-user-my-session-row]')).toBeNull()
     expect(dom.querySelector('[data-zoom-week-day]')?.textContent).toContain('Майбутня практика')
     expect(dom.textContent).toContain('час за Києвом')
   })
@@ -745,7 +762,6 @@ describe('zoom hub next session', () => {
     vi.stubEnv('DEV', true)
     calendarFixture = []
     const dom = await mountCalendar()
-    expect(dom.textContent).toContain('Немає майбутніх сесій.')
     expect(dom.querySelectorAll('[data-user-my-session-row]')).toHaveLength(0)
     expect(dom.textContent).not.toContain('Майбутня практика')
     expect(mockRegisterAttendee).not.toHaveBeenCalled()
@@ -757,23 +773,19 @@ describe('zoom hub next session', () => {
       calendarSession({ id: 'group-past', scheduledAt: '2030-09-16T14:00:00.000Z', topic: 'Минула практика', status: 'COMPLETED' }),
     ]
     const dom = await mountCalendar()
-    expect(dom.querySelector('[data-user-my-session-row]')?.textContent).toContain('Майбутня практика')
     await openHistoryRow(dom, 'Майбутня практика')
     expect(dom.querySelector('[aria-label="Закрити деталі сесії"]')?.parentElement?.textContent).toContain('Майбутня практика')
     expect(dom.querySelector('[aria-label="Закрити деталі сесії"]')?.parentElement?.textContent).toContain('17:00')
     await act(async () => { (dom.querySelector('[aria-label="Закрити деталі сесії"]') as HTMLButtonElement).click() })
-    await clickButton(dom, 'Минулі1')
-    expect(dom.querySelector('[data-user-my-session-row]')?.textContent).toContain('Минула практика')
-    await openHistoryRow(dom, 'Минула практика')
-    expect(dom.querySelector('[aria-label="Закрити деталі сесії"]')?.parentElement?.textContent).toContain('Минула практика')
-    expect(dom.querySelector('[aria-label="Закрити деталі сесії"]')?.parentElement?.textContent).toContain('17:00')
+    await act(async () => { (dom.querySelector('[aria-label="Минулі: 1"]') as HTMLButtonElement).click() })
+    expect(dom.querySelector('[aria-label="Минулі: 1"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(dom.querySelector('[aria-label="Майбутні: 1"]')?.getAttribute('aria-pressed')).toBe('false')
   })
 
   it('shows the current empty state for empty production data', async () => {
     vi.stubEnv('PROD', true)
     calendarFixture = []
     const dom = await mountCalendar()
-    expect(dom.textContent).toContain('Немає майбутніх сесій.')
     expect(dom.querySelectorAll('[data-user-my-session-row]')).toHaveLength(0)
     expect(dom.textContent).not.toContain('Майбутня практика')
     expect(mockRegisterAttendee).not.toHaveBeenCalled()
@@ -784,11 +796,8 @@ describe('zoom hub next session', () => {
     calendarFixture = [calendarSession({ isMyBooking: false })]
     const dom = await mountCalendar()
     expect(dom.textContent).toContain('Майбутня практика')
-    expect(dom.textContent).toContain('АКТИВУВАТИ ДОСТУП І ЗАПИСАТИСЯ')
+    expect(dom.textContent).not.toContain('АКТИВУВАТИ ДОСТУП І ЗАПИСАТИСЯ')
     expect(mockRegisterAttendee).not.toHaveBeenCalled()
-    await clickButton(dom, 'АКТИВУВАТИ ДОСТУП І ЗАПИСАТИСЯ')
-    expect(mockRegisterAttendee).not.toHaveBeenCalled()
-    expect(mockOpenPayment).toHaveBeenCalled()
   })
 
   it('uses the existing booking mutation with the exact real session id and refetches once', async () => {

@@ -42,6 +42,7 @@ vi.mock('@/features/microTask/hooks/useMicroTasks', () => ({ useMicroTasks: () =
 vi.mock('@/features/daily-cycle/hooks/useDailyCycle', () => ({ useDailyCycle: () => ({ activeStep: { step: 'morning', resumeFrom: 0 }, hasUnfinishedYesterday: Boolean(state.yesterday), yesterdayEntry: state.yesterday }) }))
 vi.mock('@/features/daily-cycle/services/daily.api', () => ({
   useRetryDayAnalysisMutation: () => [vi.fn(), {}],
+  useRetryMorningMicrotasksMutation: () => [vi.fn(), {}],
   useGetTodayEntryQuery: () => ({ data: state.entry, refetch: state.refetch }), useGetDailyEntryByDateQuery: () => ({ refetch: vi.fn() }),
   useGetDailyHistoryQuery: () => ({ data: state.yesterday ? [state.yesterday] : undefined, refetch: vi.fn() }), useSaveMorningAnswerMutation: () => [vi.fn()], useSaveSessionAnswerMutation: () => [state.save], useSubmitDailyCycleMutation: () => [state.submit],
 }))
@@ -87,7 +88,7 @@ describe('existing evening questionnaire', () => {
     function LocationTrace() { const location = useLocation(); return <span data-testid="location">{location.pathname + location.search}</span> }
     try {
       await act(async () => root.render(<MemoryRouter initialEntries={['/miniapp/daily-cycle']}><LocationTrace /><DailyCycleFlow embedded initialSession="evening" /></MemoryRouter>))
-      const goals = [...container.querySelectorAll('button')].find(button => button.textContent?.includes('ДО МОЇХ ЦІЛЕЙ'))
+      const goals = [...container.querySelectorAll('button')].find(button => button.textContent?.includes('НАЗАД'))
       expect(goals).toBeDefined()
       await act(async () => goals!.click())
       expect(container.querySelector('[data-testid="location"]')?.textContent).toBe('/miniapp/tracker')
@@ -104,7 +105,7 @@ describe('existing evening questionnaire', () => {
     try {
       await act(async () => root.render(<MemoryRouter initialEntries={['/app/dashboard/cycle']}><LocationTrace /><DailyCycleFlow embedded initialSession="evening" /></MemoryRouter>))
       expect(container.textContent).toContain('День завершено')
-      await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent?.includes('ДО МОЇХ ЦІЛЕЙ'))!.click())
+      await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent?.includes('НАЗАД'))!.click())
       expect(container.querySelector('[data-testid="location"]')?.textContent).toBe('/app/dashboard/goals')
       expect(state.submit).not.toHaveBeenCalled()
     } finally { await act(async () => root.unmount()) }
@@ -193,7 +194,7 @@ describe('existing evening questionnaire', () => {
     expect(complete).not.toHaveBeenCalled()
     expect(container.textContent).toContain('День завершено')
     expect(container.textContent).not.toContain('ЗАВЕРШИТИ ДЕНЬ')
-    expect(container.textContent).toContain('ДО МОЇХ ЦІЛЕЙ')
+    expect(container.textContent).toContain('НАЗАД')
     expect(state.submit.mock.calls.filter(([payload]: any[]) => payload.finalize)).toHaveLength(1)
     await act(async () => root.unmount())
   })
@@ -221,11 +222,11 @@ it('shows morning tasks only when the query returns tasks for the completed entr
   const render = () => root.render(<Provider store={store}><MemoryRouter><DailyCycleFlow embedded initialSession="morning" /></MemoryRouter></Provider>)
   try {
     await act(async () => render())
-    expect(container.textContent).toContain('Готуємо твої мікрозавдання…')
-    expect(container.textContent).not.toContain('Твої мікрозавдання готові')
+    expect(container.textContent).toContain('Як складемо план дня?')
+    expect(container.textContent).not.toContain('РЕКОМЕНДОВАНІ ДІЇ')
     tasks.push({ id: 'matching', title: 'Підтверджена дія', generatedFromEntryId: 'entry-1' })
     await act(async () => render())
-    expect(container.textContent).toContain('Твої мікрозавдання готові')
+    expect(container.textContent).toContain('РЕКОМЕНДОВАНІ ДІЇ')
     expect(container.textContent).toContain('Підтверджена дія')
     expect(container.textContent).not.toContain('Чужий день')
   } finally {
@@ -246,9 +247,9 @@ it('offers recovery after a completed morning without matching tasks', async () 
   const container = document.createElement('div'); const root = createRoot(container)
   try {
     await act(async () => root.render(<Provider store={store}><MemoryRouter><DailyCycleFlow embedded initialSession="morning" /></MemoryRouter></Provider>))
-    expect(container.textContent).toContain('Готуємо твої мікрозавдання')
+    expect(container.textContent).toContain('Як складемо план дня?')
     await act(async () => { await vi.advanceTimersByTimeAsync(24000) })
-    expect(container.textContent).toContain('ПОВТОРИТИ СТВОРЕННЯ ЗАВДАНЬ')
+    expect(container.textContent).toContain('Запропонувати дії')
   } finally {
     await act(async () => root.unmount())
     vi.useRealTimers()

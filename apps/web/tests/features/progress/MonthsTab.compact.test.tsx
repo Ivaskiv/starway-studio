@@ -32,7 +32,6 @@ describe('compact months tab', () => {
   it('uses the selected month, supports year rollover, and opens only canonical destinations', async () => {
     ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
     const selectMonth = vi.fn()
-    const openDailyCycle = vi.fn()
     const { MonthsTab } = await import('@/features/vision/components/tabs/MonthsTab')
     const container = document.createElement('div')
     const root = createRoot(container)
@@ -42,7 +41,6 @@ describe('compact months tab', () => {
       selectedMonth: { month: 1, year: 2026 },
       selectMonth,
       compact: true,
-      onOpenDailyCycle: openDailyCycle,
     })))
 
     expect(container.textContent).toContain('січень 2026')
@@ -66,7 +64,6 @@ describe('compact months tab', () => {
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Відкрити план місяця"]')!.click())
     expect(document.body.textContent).toContain('1. Визначити ритм')
 
-    expect(openDailyCycle).not.toHaveBeenCalled()
     await act(async () => root.unmount())
   })
 

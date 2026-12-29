@@ -4,6 +4,11 @@ import { createRoot } from 'react-dom/client'
 import { describe, expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({ system: undefined as any, ready: false }))
+vi.mock('@/features/progress/services/progress.api', () => ({
+  useGetEntryHistoryQuery: () => ({ data: undefined, currentData: undefined }),
+  useGetRetestHistoryQuery: () => ({ data: undefined, currentData: undefined }),
+  useGetRetestAttemptQuery: () => ({ data: undefined, currentData: undefined }),
+}))
 vi.mock('react-redux', () => ({ useSelector: () => ({ id: 'user-1' }) }))
 vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn(), useLocation: () => ({ pathname: '/miniapp/mentor', search: '' }), Navigate: () => null }))
 vi.mock('@/app/hooks', () => ({ useAppSelector: () => true }))

@@ -24,7 +24,6 @@ type MonthsTabProps = {
   selectedMonth?: Pick<MonthPlan, 'month' | 'year'> | null
   selectMonth?: (month: number, year: number) => void
   compact?: boolean
-  onOpenDailyCycle?: () => void
   goals?: WebMapGoal[]
   historicalGoals?: Array<Pick<WebMapGoal, 'id' | 'title' | 'sphere'>>
 }

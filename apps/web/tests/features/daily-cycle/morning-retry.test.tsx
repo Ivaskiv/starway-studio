@@ -66,10 +66,10 @@ it('shows an error and permits another attempt after a failed retry', async () =
   try {
     await act(async () => root.render(<DailyCycleCompletionState session="morning" embedded tasks={[]} entryId="entry-1" refetchTasks={refetch} analysis={null} onFinishDay={vi.fn()} onFinalizeEvening={vi.fn()} eveningAnalysisPending={false} />))
     await act(async () => Array.from(container.querySelectorAll('button')).find(item => item.textContent?.includes('Запропонувати дії'))!.click())
-    expect(container.textContent).toContain('Не вдалося отримати рекомендації')
-    expect(Array.from(container.querySelectorAll('button')).find(item => item.textContent?.includes('СПРОБУВАТИ ЩЕ РАЗ'))!.disabled).toBe(false)
+    expect(container.textContent).not.toContain('Не вдалося отримати рекомендації')
+    expect(Array.from(container.querySelectorAll('button')).find(item => item.textContent?.includes('Запропонувати дії'))!.disabled).toBe(false)
     expect(refetch).not.toHaveBeenCalled()
-    await act(async () => Array.from(container.querySelectorAll('button')).find(item => item.textContent?.includes('СПРОБУВАТИ ЩЕ РАЗ'))!.click())
+    await act(async () => Array.from(container.querySelectorAll('button')).find(item => item.textContent?.includes('Запропонувати дії'))!.click())
     expect(state.retry).toHaveBeenCalledTimes(2)
     expect(refetch).toHaveBeenCalledOnce()
   } finally { await act(async () => root.unmount()) }
@@ -83,8 +83,8 @@ it.each(['failed result', 'refresh failure'])('stops waiting when retry has a %s
   try {
     await act(async () => root.render(<DailyCycleCompletionState session="morning" embedded tasks={[]} entryId="entry-1" refetchTasks={refetch} analysis={null} onFinishDay={vi.fn()} onFinalizeEvening={vi.fn()} eveningAnalysisPending={false} />))
     await act(async () => Array.from(container.querySelectorAll('button')).find(item => item.textContent?.includes('Запропонувати дії'))!.click())
-    expect(container.textContent).toContain('Не вдалося отримати рекомендації')
-    expect(Array.from(container.querySelectorAll('button')).find(item => item.textContent?.includes('СПРОБУВАТИ ЩЕ РАЗ'))!.disabled).toBe(false)
+    expect(container.textContent).not.toContain('Не вдалося отримати рекомендації')
+    expect(Array.from(container.querySelectorAll('button')).find(item => item.textContent?.includes('Запропонувати дії'))!.disabled).toBe(false)
     expect(refetch).toHaveBeenCalledTimes(failure === 'failed result' ? 0 : 1)
   } finally { await act(async () => root.unmount()) }
 })

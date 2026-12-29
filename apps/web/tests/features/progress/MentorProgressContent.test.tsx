@@ -2,7 +2,15 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  })
+})
 
 const sessionState = { appState: 'authenticated' }
 const routeState = { search: '' }
@@ -537,7 +545,7 @@ describe('MentorProgressContent', () => {
     expect(markup).toContain('>4<')
     expect(markup).toContain('Сесії')
     expect(markup).toContain('>2<')
-    expect(markup).toContain('Дні поспіль')
+    expect(markup).toContain('Ритм')
     expect(markup).toContain('>6<')
     expect(markup).not.toContain('BITMIND')
     expect(markup).not.toContain('Наступний крок')
@@ -599,7 +607,8 @@ describe('MentorProgressContent', () => {
     const markup = renderToStaticMarkup(createElement(MentorProgressContent))
 
     expect(markup).toContain('Структура прогресу')
-    expect(markup).toContain('BITMIND')
+    expect(markup).toContain('Бали')
+    expect(markup).not.toContain('BITMIND')
     expect(markup).toContain('Ранок: не розпочато')
     expect(markup).toContain('Вечір: не розпочато')
     expect(markup).not.toContain('data-mentor-progress="compact"')

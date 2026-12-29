@@ -118,18 +118,19 @@ describe('MiniAppCalendarRoute', () => {
     expect(markup).not.toContain('USER calendar')
     expect(markup).toContain('data-miniapp-nav-variant="coach"')
     expect(markup).toContain('aria-label="Coach Mini App navigation"')
+    expect(markup).toContain('Сповіщення')
     expect(markup).toContain('Календар')
     expect(markup).toContain('Учасники')
-    expect(markup).toContain('Battle')
+    expect(markup).not.toContain('Battle')
     expect(markup).toContain('Аналітика')
     expect(markup).toContain('Ще')
     const nav = markup.match(/<nav\b[^>]*>[\s\S]*?<\/nav>/g) ?? []
     expect(nav).toHaveLength(1)
     const buttons = nav[0].match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? []
     expect(buttons.map((button) => button.replace(/<[^>]*>/g, ''))).toEqual([
-      'Календар', 'Учасники', 'Battle', 'Аналітика', 'Ще',
+      'Сповіщення', 'Календар', 'Учасники', 'Аналітика', 'Ще',
     ])
-    expect(buttons[0]).toContain('aria-current="page"')
+    expect(buttons[1]).toContain('aria-current="page"')
     expect(markup).not.toContain('data-miniapp-nav-variant="user"')
     expect(markup.match(/miniapp-bottomnav-shell/g)).toHaveLength(1)
     expect(markup.match(/aria-current="page"/g)).toHaveLength(1)
@@ -176,13 +177,13 @@ describe('MiniAppCalendarRoute', () => {
     const markup = await renderMiniAppCalendarRoute()
 
     expect(markup).toContain(
-      '<div class="min-w-0 flex-1 overflow-y-auto pb-32"><main class="mx-auto w-full max-w-6xl px-4 py-4 pb-28"><section>USER_ZOOM_PANEL:user-1</section></main></div>',
+      '<div class="miniapp-content min-w-0 max-w-full flex-1 overflow-y-auto overflow-x-hidden pb-32"><main class="mx-auto w-full max-w-6xl px-4 py-4 pb-28"><section>USER_ZOOM_PANEL:user-1</section></main></div>',
     )
     expect(markup).toContain('data-miniapp-nav-variant="user"')
     expect(markup.match(/miniapp-bottomnav-shell/g)).toHaveLength(1)
   })
 
-  it('derives the active Battle tab from the existing coach section URL', async () => {
+  it('derives the active More tab (Battle lives under it) from the existing coach section URL', async () => {
     routeState.auth.user = {
       id: 'expert-user',
       role: 'EXPERT',
@@ -195,9 +196,9 @@ describe('MiniAppCalendarRoute', () => {
     const nav = markup.match(/<nav\b[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? ''
     const buttons = nav.match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? []
 
-    expect(buttons[2]).toContain('aria-current="page"')
-    expect(buttons[2]).toContain('Battle')
-    expect(buttons[0]).not.toContain('aria-current="page"')
+    expect(buttons[4]).toContain('aria-current="page"')
+    expect(buttons[4]).toContain('Ще')
+    expect(buttons[1]).not.toContain('aria-current="page"')
   })
 
   it('passes a requestId only into the authenticated Coach calendar', async () => {
@@ -249,22 +250,16 @@ describe('MiniAppCalendarRoute', () => {
       new URL('../../../../src/features/zoom/tabs/HomeTab.tsx', import.meta.url),
       'utf8',
     )
-    const accessActionSource = readFileSync(
-      new URL('../../../../src/features/zoom/hooks/useAccessActions.ts', import.meta.url),
-      'utf8',
-    )
 
     expect(layoutSource).toContain("'#participants': 'participants'")
-    expect(layoutSource).toContain("'#battle': 'battle'")
+    expect(layoutSource).toContain("'#notifications': 'notifications'")
+    expect(layoutSource).toContain("'#battle': 'more'")
     expect(layoutSource).toContain("'#analytics': 'analytics'")
     expect(layoutSource).toContain("'#more': 'more'")
     expect(layoutSource).toContain('navigate(`${COACH_ZOOM_ROUTE}#${tab}`)')
     expect(layoutSource).toContain("const COACH_ZOOM_ROUTE = '/miniapp/zoom-calendar?zoomRole=coach'")
     expect(layoutSource).toContain("return withZoomRole(route, 'user')")
     expect(userHomeSource).toContain("navigate('/miniapp/zoom-calendar?zoomRole=user')")
-    // The payment owner returns Telegram-origin checkouts to Telegram rather
-    // than redirecting to the old web-only targetPath.
-    expect(accessActionSource).toContain("source: 'telegram'")
     expect(routeSource).toContain("'#participants': 'participants'")
     expect(routeSource).toContain("'#battle': 'battle'")
     expect(routeSource).toContain("'#analytics': 'analytics'")

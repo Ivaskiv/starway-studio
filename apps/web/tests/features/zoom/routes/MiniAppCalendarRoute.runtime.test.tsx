@@ -70,7 +70,7 @@ describe('MiniAppCalendarRoute runtime', () => {
     expect(markup.match(/data-user-weekday-selector=/g)).toHaveLength(7)
     expect(markup).toContain('СЬОГОДНІ')
     expect(markup).toContain('aria-label="Календар дат"')
-    expect(markup).toContain('На вибраний день сесій немає.')
+    expect(markup).toContain('Сьогодні')
     expect(markup).not.toContain('Цілі FOCUS недоступні')
     expect(markup).not.toContain('Персональний календар доступний тільки')
   })
