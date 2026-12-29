@@ -15,7 +15,7 @@ type ZoomRole = 'user' | 'coach'
 
 type PersistentZoomCalendarMenu = {
   type: 'web_app'
-  text: 'КАЛЕНДАР' | 'ZOOM КАЛЕНДАР'
+  text: 'STARWAY' | 'ZOOM КАЛЕНДАР'
   web_app: { url: string }
 }
 
@@ -122,7 +122,7 @@ function buildPersistentZoomCalendarMenu(zoomRole: ZoomRole): PersistentZoomCale
 
   return {
     type: 'web_app' as const,
-    text: zoomRole === 'user' ? 'КАЛЕНДАР' : 'ZOOM КАЛЕНДАР',
+    text: zoomRole === 'user' ? 'STARWAY' : 'ZOOM КАЛЕНДАР',
     web_app: {
       url: calendarUrl.toString(),
     },

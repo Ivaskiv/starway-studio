@@ -342,10 +342,7 @@ export function SessionSuccess({
           {tasksLoading ? (
             <p role="status" className="text-sm text-white/70">Завантажуємо збережені дії…</p>
           ) : tasksUnavailable ? (
-            <div role="alert" className="space-y-2 text-sm text-white/70">
-              <p>Не вдалося завантажити збережені дії.</p>
-              <button type="button" onClick={onRetryTasks} className="hero-cta-secondary min-h-11 w-full">СПРОБУВАТИ ЩЕ РАЗ</button>
-            </div>
+            <button type="button" onClick={onRetryTasks} className="hero-cta-secondary min-h-11 w-full">ОНОВИТИ ДІЇ</button>
           ) : tasks.length > 0 ? (
             <section className="text-left">
               <h3 className="text-sm font-semibold text-[rgb(var(--accent-soft-rgb))]">РЕКОМЕНДОВАНІ ДІЇ</h3>
@@ -354,14 +351,13 @@ export function SessionSuccess({
           ) : onSuggestActions ? (
             <div className="space-y-3 text-left">
               <h3 className="text-lg font-semibold leading-snug text-[var(--text-primary)]">Як складемо план дня?</h3>
-              {generationError ? <p role="alert" className="text-sm text-[var(--semantic-warning)]">Не вдалося отримати рекомендації. Спробуй ще раз.</p> : null}
               <button type="button" onClick={onSuggestActions} disabled={generationPending} className="hero-cta-primary min-h-11 w-full px-4 py-3 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)] disabled:opacity-60">
-                <span className="block">{generationPending ? 'ГОТУЄМО РЕКОМЕНДАЦІЇ…' : generationError ? 'СПРОБУВАТИ ЩЕ РАЗ' : 'Запропонувати дії'}</span>
-                {!generationPending && !generationError ? <span className="mt-1 block text-sm font-normal normal-case">Рекомендації з урахуванням доступних цілей і відповідей</span> : null}
+                <span className="block">{generationPending ? 'ГОТУЄМО РЕКОМЕНДАЦІЇ…' : 'Запропонувати дії'}</span>
+                {!generationPending ? <span className="mt-1 block text-sm font-normal normal-case">Рекомендації з урахуванням доступних цілей і відповідей</span> : null}
               </button>
             </div>
           ) : null}
-          {manualSelected ? <OwnDailyActions /> : (
+          {manualSelected || generationError ? <OwnDailyActions /> : (
             <button type="button" onClick={() => setManualSelected(true)} className="hero-cta-secondary min-h-11 w-full px-4 py-3 text-left !border-[var(--border-strong)] !text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"><span className="block">Запишу самостійно</span><span className="mt-1 block text-sm font-normal normal-case">Додавання власних дій</span></button>
           )}
           <button type="button" onClick={onReturnToJournal ?? onGoToTasks} className="min-h-11 w-full rounded-xl px-4 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]">Зроблю пізніше</button>

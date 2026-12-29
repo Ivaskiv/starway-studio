@@ -41,6 +41,7 @@ const START_PARAM_ROUTE_MAP: Readonly<Record<string, string>> = {
   library: '/miniapp/library',
   content: '/miniapp/library',
   zoom: '/miniapp/zoom-calendar',
+  zoom_calendar: '/miniapp/zoom-calendar',
   zoom_booking: '/miniapp/zoom-calendar?intent=booking',
   profile: '/miniapp/profile',
   subscription: '/miniapp/profile?panel=subscription',
@@ -303,13 +304,13 @@ export default function MiniAppLayout({
   )
 
   return (
-    <div className="miniapp-page-shell mx-auto flex min-h-[100dvh] w-full flex-col bg-[#07111f] text-[var(--text-primary)]">
+    <div className="miniapp-page-shell mx-auto flex min-h-[100dvh] w-full max-w-full flex-col overflow-x-clip bg-[#07111f] text-[var(--text-primary)]">
       <div className="mx-auto flex w-full max-w-[980px] min-w-0 items-start gap-3">
         <div className="hidden md:block md:pt-4">
           <DashboardSideRails />
         </div>
 
-        <div className="min-w-0 flex-1 overflow-y-auto pb-32">
+        <div className="miniapp-content min-w-0 max-w-full flex-1 overflow-y-auto overflow-x-hidden pb-32">
           {children}
         </div>
       </div>

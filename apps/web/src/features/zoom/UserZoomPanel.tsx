@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAppSelector } from '@/app/hooks';
 import { useSystemState } from '@/features/auth/hooks/useSystemState';
 import { useGetLeaderboardQuery, useAcceptBattleMutation, useDeclineBattleMutation, useLogBattleProgressMutation, useGetPendingSwapsQuery, useAcceptSwapMutation, useDeclineSwapMutation, useGetCalendarSessionsQuery, useCreateUserIndividualRequestMutation, useGetIndividualAvailabilityQuery, useGetIndividualAvailabilitySummaryQuery } from './zoom.api';
@@ -7,7 +7,6 @@ import { useGetMySessionsQuery } from './services/zoom.api';
 import { isUserOperationalCalendarSession } from './zoom.utils';
 import type { LeaderboardEntry, ZoomCalendarSession } from './zoom.types';
 import { normalizeZoomHubSession } from './utils/zoomCalendar.utils';
-import { useAccessActions } from './hooks/useAccessActions';
 import { validateIndividualRequestContext, toLocalDateKey, parseLocalDate, getMySessionsFilterPresentation, filterUserCalendarSessions, mergeUserSessionHistoryEntries, routeUserBookingCta } from './utils/userPanelPresentation';
 import type { MySessionsFilter, UserCalendarFilter, UserSessionsTab } from './utils/userPanelPresentation';
 import { UserZoomPanelView } from './components/user/UserZoomPanelView';
@@ -109,14 +108,11 @@ function useUserZoomPanelModel({ userId, targetSessionId }: UserZoomPanelProps) 
   const individualCalendarEnd = new Date(individualCalendarStart);
   individualCalendarEnd.setDate(individualCalendarEnd.getDate() + 41);
   const [createIndividualRequest, { isLoading: isCreatingIndividualRequest }] = useCreateUserIndividualRequestMutation();
-  const { openPayment } = useAccessActions({
-    userId,
-    zoomAccess,
-    setMessage: setAccessMessage,
-    refetchCurrentWeek: refetchCalendar,
-    refetchUpcoming: refetchCalendar,
-    refetchMySessions,
-  });
+  const navigate = useNavigate();
+
+  // Subscription-only actions lead to the plans page instead of starting a payment directly.
+  const openPlans = () => navigate('/miniapp/profile?panel=subscription');
+  const openPayment = async () => openPlans();
   const {
     data: individualAvailability = [],
     isFetching: isFetchingIndividualAvailability,
@@ -284,7 +280,7 @@ function useUserZoomPanelModel({ userId, targetSessionId }: UserZoomPanelProps) 
   const handleBookingCta = () => {
     routeUserBookingCta({
       hasFocusAccess: zoomAccess?.hasFocus,
-      openPayment: () => void openPayment(),
+      openPayment: openPlans,
       openBookingFlow: () => setCreateAction('menu'),
       showAllSessions: () => setActiveSessionsTab('all'),
     });

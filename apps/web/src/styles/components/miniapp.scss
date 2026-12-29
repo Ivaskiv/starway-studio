@@ -2,6 +2,30 @@
   @apply min-h-[100dvh] max-w-[430px];
 }
 
+// The Mini App must never be wider than the Telegram viewport: a single wide child
+// would otherwise shift the whole page (and the fixed nav) sideways.
+html:has(.miniapp-page-shell),
+body:has(.miniapp-page-shell) {
+  overflow-x: clip;
+  max-width: 100vw;
+}
+
+.miniapp-content {
+  // Children of flex/grid parents default to min-width:auto and refuse to shrink.
+  > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+
+// Focus ring stays inside the field box: a 3px spread is clipped by overflow containers
+// and reads as a heavy border.
+.miniapp-page-shell :is(input, textarea, select):focus {
+  outline: none;
+  border-color: rgba(var(--accent-soft-rgb), 0.6);
+  box-shadow: none;
+}
+
 // Low-opacity legacy eyebrow labels are unreadable against the dark Mini App.
 // Limit the correction to text labels, leaving icons, buttons and semantic colors intact.
 :root:not([data-ui-theme='light'])
