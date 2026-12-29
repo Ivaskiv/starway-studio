@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { CommerceStatusLabel } from './CommerceStatusLabel'
 import { useActivateFocusSimulationMutation, useGetFocusSimulationQuery } from '@/features/auth/services/accessApi'
 import { openExternalPaymentUrl } from '@/features/subscription/utils/openExternalPaymentUrl'
 
@@ -506,7 +507,7 @@ export function SessionCard({
               {detailTypeBadge}
             </span>
             <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${statusVariant.badgeClass}`}>
-              {detailStatusBadge}
+              {isGroupPractice ? detailStatusBadge : <CommerceStatusLabel label={detailStatusBadge} />}
             </span>
           </div>
           <h3 className={['mt-2 text-[15px] font-semibold leading-snug', statusVariant.textClass].join(' ')}>
@@ -557,7 +558,7 @@ export function SessionCard({
           )}
           {paymentBadgeLabel && !isTerminalCoachGroupPractice && (
             <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/[0.06] text-white/70">
-              {paymentBadgeLabel}
+              <CommerceStatusLabel label={paymentBadgeLabel} />
             </span>
           )}
           {individualPresentation?.kind === 'INDIVIDUAL_SESSION' && session.commerceStatus === 'PAID' && (
@@ -782,7 +783,7 @@ export function SessionCard({
                 />
               ) : session.isMyPendingPayment || hasCommerceState ? (
                 <span className="self-start rounded-full bg-amber-500/10 px-2 py-1 text-[12px] text-amber-200">
-                  {paymentBadgeLabel}
+                  <CommerceStatusLabel label={paymentBadgeLabel} />
                 </span>
               ) : isOccupiedForUser ? (
                 <span className="self-start rounded-full bg-white/[0.05] px-2 py-1 text-[12px] text-white/35">
