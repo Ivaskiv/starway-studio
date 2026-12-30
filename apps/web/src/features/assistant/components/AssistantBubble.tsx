@@ -1,6 +1,6 @@
 // frontend/src/features/assistant/components/AssistantBubble.tsx
 
-import StarwayMark from '@/ui/StarwayMark'
+import VegaMark from '@/features/guide/VegaMark'
 
 interface Props {
   onClick: () => void
@@ -21,7 +21,7 @@ export default function AssistantBubble({
       aria-label="Відкрити помічника"
     >
       <span className="ava-bubble__icon">
-        <StarwayMark size={28} className="ava-bubble__mark" />
+        <VegaMark size={28} className="ava-bubble__mark" />
       </span>
       {hasUnread && <span className="ava-bubble__dot" />}
     </button>

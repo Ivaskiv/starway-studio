@@ -1,6 +1,7 @@
-import { ArrowRight, MessageCircle, Sparkles } from 'lucide-react'
+import { ArrowRight, MessageCircle } from 'lucide-react'
 
 import { GUIDE_NAME, TOUR_TEXT } from '@/features/guide/content/tourContent'
+import VegaMark from '@/features/guide/VegaMark'
 import { requestGuideTour } from '@/features/guide/guideTourState'
 import type { MiniAppChatMessage } from '@/features/social/types/miniapp'
 
@@ -31,9 +32,7 @@ export default function MiniAppMentorSection({
     <div className="flex h-full flex-col">
       <div className="border-b border-[var(--border)] px-4 pt-4 pb-2">
         <div className="flex items-center gap-3">
-          <div className="btn-icon flex h-10 w-10 items-center justify-center rounded-full text-[rgb(var(--accent-soft-rgb))]">
-            <Sparkles className="h-5 w-5" />
-          </div>
+          <VegaMark size={40} className="flex-none" />
           <div>
             <p className="text-sm font-semibold text-[var(--text-primary)]">{GUIDE_NAME}</p>
             <p className="flex items-center gap-1 text-xs text-[var(--color-success)]">
@@ -77,9 +76,7 @@ export default function MiniAppMentorSection({
               {message.text}
             </div>
             {message.role === 'ai' && (
-              <div className="btn-icon ml-2 flex h-8 w-8 flex-shrink-0 items-center justify-center self-end rounded-full text-[rgb(var(--accent-soft-rgb))]">
-                <Sparkles className="h-4 w-4" />
-              </div>
+              <VegaMark size={32} className="ml-2 flex-none self-end" />
             )}
           </div>
         ))}

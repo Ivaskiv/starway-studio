@@ -1,9 +1,9 @@
-import StarwayMark from '@/ui/StarwayMark'
+import VegaMark from '@/features/guide/VegaMark'
 
 interface AvaHeadProps {
   width?: number
 }
 
 export function AvaHead({ width = 44 }: AvaHeadProps) {
-  return <StarwayMark size={width} className="ava-head" />
+  return <VegaMark size={width} className="ava-head" />
 }

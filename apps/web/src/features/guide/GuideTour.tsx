@@ -3,6 +3,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { BaseModal } from '@/features/modals/BaseModal'
 
 import { TOUR_EXCURSION, TOUR_STEPS, TOUR_TEXT } from './content/tourContent'
+import VegaMark from './VegaMark'
+import { useGuideSpeech } from './useGuideSpeech'
 import { GUIDE_TOUR_OPEN_EVENT, resolveTourSave, shouldAutoOpenTour, type TourAction } from './guideTourState'
 import { useGetGuideProgressQuery, useSaveGuideProgressMutation } from './services/guide.api'
 
@@ -14,6 +16,7 @@ export default function GuideTour({ autoOpen: allowAutoOpen = true }: { autoOpen
   const [save] = useSaveGuideProgressMutation()
   const [open, setOpen] = useState(false)
   const [step, setStep] = useState(0)
+  const { canSpeak, speaking, speak, stop } = useGuideSpeech()
   const current = data?.items.find(item => item.excursion === TOUR_EXCURSION)?.state
   const autoOpen = allowAutoOpen && shouldAutoOpenTour(isSuccess, current)
 
@@ -43,10 +46,12 @@ export default function GuideTour({ autoOpen: allowAutoOpen = true }: { autoOpen
   const item = TOUR_STEPS[step]
 
   const close = (action: 'skip' | 'finish') => {
+    stop()
     persist(action, step)
     setOpen(false)
   }
   const go = (delta: 1 | -1) => {
+    stop()
     const nextStep = step + delta
     setStep(nextStep)
     persist(delta === 1 ? 'next' : 'back', nextStep)
@@ -66,10 +71,22 @@ export default function GuideTour({ autoOpen: allowAutoOpen = true }: { autoOpen
             <span key={tourStep.id} className={`h-1 flex-1 rounded-full ${index <= step ? 'bg-[rgb(var(--accent-soft-rgb))]' : 'bg-white/10'}`} />
           ))}
         </div>
-        <h3 className="text-lg font-medium text-[var(--text-primary)]">{item.title}</h3>
+        <div className="flex items-center gap-3">
+          <VegaMark size={48} className="flex-none" />
+          <h3 className="text-lg font-medium text-[var(--text-primary)]">{item.title}</h3>
+        </div>
         {item.lines.map(text => (
           <p key={text} className="text-sm leading-relaxed text-[var(--text-secondary)]">{text}</p>
         ))}
+        {canSpeak ? (
+          <button
+            type="button"
+            onClick={() => (speaking ? stop() : speak(`${item.title}. ${item.lines.join(' ')}`))}
+            className="min-h-11 rounded-xl border border-[rgba(var(--accent-soft-rgb),0.34)] px-3 text-xs font-semibold text-[rgb(var(--accent-soft-rgb))]"
+          >
+            {speaking ? TOUR_TEXT.speakStop : TOUR_TEXT.speak}
+          </button>
+        ) : null}
         <div className="flex items-center gap-2 pt-2">
           {step === 0 ? (
             <button type="button" onClick={() => close('skip')} className="rounded-2xl border border-[var(--border)] px-4 py-3 text-sm text-[var(--text-secondary)]">
