@@ -63,8 +63,9 @@ export default function MiniAppMentorSection({
         {chatMessages.map((message, index) => (
           <div
             key={`${message.role}-${index}`}
-            className={message.role === 'user' ? 'flex justify-end' : 'flex justify-start'}
+            className={message.role === 'user' ? 'flex justify-end' : 'flex items-end justify-start gap-2'}
           >
+            {message.role === 'ai' && <VegaMark size={32} className="flex-none" />}
             <div
               className={[
                 'max-w-[80%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed',
@@ -75,9 +76,6 @@ export default function MiniAppMentorSection({
             >
               {message.text}
             </div>
-            {message.role === 'ai' && (
-              <VegaMark size={32} className="ml-2 flex-none self-end" />
-            )}
           </div>
         ))}
         {chatMessages.length === 1 && !isSessionContext && (
