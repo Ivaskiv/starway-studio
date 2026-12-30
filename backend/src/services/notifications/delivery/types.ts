@@ -18,6 +18,8 @@ export interface DeliveryMessage {
     text: string
     url: string
     mode?: 'web_app' | 'url' | 'callback'
+    /** Actions with the same `row` stand side by side. */
+    row?: number
   }>
 }
 

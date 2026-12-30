@@ -39,6 +39,8 @@ import { fmtDateTime } from '../../utils/userPanelPresentation'
 import { QuestionModal } from './QuestionModal'
 import { DaySessionsSheet } from './DaySessionsSheet'
 import { SessionCard } from './SessionCard'
+import { CommerceStatusLabel } from './CommerceStatusLabel'
+import { StatusIconTip } from './StatusIconTip'
 import { SessionForm } from './SessionForm'
 
 const UK_DAY_SHORT = [
@@ -89,13 +91,7 @@ function StatusIcon({ label }: { label: string | undefined }) {
   const entry = label ? STATUS_ICONS[label] : undefined
   if (!label) return null
   if (!entry) return <span className="text-[10px] text-white/60">{label}</span>
-  const { Icon, tone } = entry
-  return (
-    <span title={label} className={`inline-flex items-center ${tone}`}>
-      <Icon aria-hidden="true" className="h-4 w-4" />
-      <span className="sr-only">{label}</span>
-    </span>
-  )
+  return <StatusIconTip Icon={entry.Icon} tone={entry.tone} label={label} />
 }
 
 const taskStatusLabel: Record<string, string> = {
@@ -585,7 +581,7 @@ export default function Calendar(
               <span className="flex flex-nowrap items-start justify-between gap-1.5" data-user-session-meta="true">
                 <span className="min-w-0 text-[10px] font-medium leading-4 text-white/60">{getSessionMeta({ type: session.type })}</span>
                 <span className={`inline-flex max-w-[60%] shrink-0 rounded-full px-2 py-0.5 text-right text-[9px] font-semibold leading-tight ${getUserWeekStatusClass(session, statusVariant.badgeClass)}`}>
-                  {getUserZoomCommercePresentation(session).label}
+                  <CommerceStatusLabel label={getUserZoomCommercePresentation(session).label} />
                 </span>
               </span>
               <span className="mt-0.5 block break-words text-[12px] font-semibold leading-4 text-white">{session.topic || getUserWeekSessionTitle(session)}</span>

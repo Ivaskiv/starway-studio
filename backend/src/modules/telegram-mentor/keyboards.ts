@@ -2,6 +2,7 @@
 import { Markup } from 'telegraf'
 import { resolveTelegramWebappBaseUrl } from '../../config/webapp.js'
 import { stankeyContent } from '@/products/stankey/config/stankey.content.js'
+import { absystemButtons } from '@/products/absystem/config/content.js'
 
 type InlineKeyboard = ReturnType<typeof Markup.inlineKeyboard>
 type InlineKeyboardButton =
@@ -154,22 +155,6 @@ export function openAppKeyboard(path = '/miniapp', label: string = telegramCopy.
   ])
 }
 
-export function openUrlKeyboard(url: string | null, label: string = telegramCopy.buttons.openApp): InlineKeyboard {
-  if (url && isTelegramSafeUrl(url)) {
-    return Markup.inlineKeyboard([
-      [{ text: label, web_app: { url } }],
-    ])
-  }
-
-  return Markup.inlineKeyboard([
-    [
-      url && (isDevLocalUrl(url) || isTelegramSafeUrl(url))
-        ? Markup.button.url(label, url)
-        : Markup.button.callback(telegramCopy.buttons.back, 'return_main_menu'),
-    ],
-  ])
-}
-
 export function aiMentorStartKeyboard(): InlineKeyboard {
   return Markup.inlineKeyboard([
     [Markup.button.callback(telegramCopy.buttons.start, 'start_trial')],
@@ -194,13 +179,10 @@ export function trialActiveKeyboard(): InlineKeyboard {
 
 export function trialExpiredKeyboard(): InlineKeyboard {
   return Markup.inlineKeyboard(withDevTestPaymentButton([
-    [
-      Markup.button.callback(telegramCopy.buttons.pay, 'open_paid_checkout'),
-      Markup.button.callback(telegramCopy.buttons.getAccess, 'open_paid_checkout'),
-    ],
-    [
-      Markup.button.callback(telegramCopy.buttons.openLidmagnet, 'open_lidmagnet'),
-    ],
+    // One payment entry: «Оплатити» and «Отримати доступ» opened the same plans screen.
+    // The lead-magnet button returns together with the one-page FOKUS rework.
+    [Markup.button.callback(absystemButtons.restoreAccess, 'open_paid_checkout')],
+    [Markup.button.callback(telegramCopy.buttons.notNow, 'dismiss_task')],
   ]))
 }
 

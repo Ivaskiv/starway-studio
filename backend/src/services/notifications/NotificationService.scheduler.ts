@@ -6,7 +6,7 @@ import { buildNotificationData, getNotificationDuplicateWindowStart, isCriticalN
 import { notificationPreferenceRepository } from './repositories/NotificationPreferenceRepository.js'
 import { buildTelegramDeepLink, generateDeepLink } from '../../modules/deeplinks/service.js'
 import type { EventPayload, WeeklySummaryPayload } from './NotificationService.foundation.js'
-import { TELEGRAM_SAFE_FRONTEND_URL, minutesToDate, nextMorningNine, startOfDay, buildMiniAppStartUrl, buildTelegramSafeWebDeepLink, buildMentorTelegramActions } from './NotificationService.foundation.js'
+import { minutesToDate, nextMorningNine, startOfDay, buildMiniAppStartUrl, buildMentorTelegramActions } from './NotificationService.foundation.js'
 import { buildTelegramCard, loadEligibleUsers, loadDeliveryUser } from './NotificationService.telegram.js'
 import { NotificationServiceQueue } from './NotificationService.queue.js'
 import { resolveGreetingName } from '../../lib/telegram/messageFormatter.js'
@@ -162,15 +162,15 @@ export abstract class NotificationServiceScheduler extends NotificationServiceQu
       userId,
       type: NotificationType.AI_REMINDER,
       title: '✅ Завдання виконано',
-      body: `Ти закрив(ла) "${taskTitle}". +${xpReward} XP 🔥 Наступний крок уже готовий.`,
+      body: `Завдання "${taskTitle}" закрито. Зараховано: +${xpReward} балів. Наступний крок уже готовий.`,
       telegramHtml: buildTelegramCard({
         title: '✅ Завдання виконано',
-        intro: 'Крок зафіксовано в системі.',
+        intro: 'Крок зафіксовано.',
         facts: [
           taskTitle,
-          `Нараховано: +${xpReward} XP`,
+          `Зараховано: +${xpReward} балів`,
         ],
-        note: 'Наступний крок: запланувати зустріч або закріпити рух у системі.',
+        note: 'Наступний крок: запланувати зустріч або закріпити рух.',
       }),
       templateKey: `task_completed_${taskTitle.slice(0, 48)}`,
       ctaText: '📊 Мій прогрес',
@@ -375,7 +375,6 @@ export abstract class NotificationServiceScheduler extends NotificationServiceQu
     const miniAppUrl = buildMiniAppStartUrl(input.session === 'morning' ? 'ai_morning' : 'ai_evening')
 
     let telegramUrl = ''
-    let webUrl = `${TELEGRAM_SAFE_FRONTEND_URL}${sessionPath}`
     try {
       const deepLink = await generateDeepLink({
         userId: input.userId,
@@ -399,29 +398,6 @@ export abstract class NotificationServiceScheduler extends NotificationServiceQu
       })
     }
 
-    try {
-      const webLink = await generateDeepLink({
-        userId: input.userId,
-        action: 'continue_flow',
-        source: 'telegram',
-        target: 'web',
-        path: sessionPath,
-        payload: {
-          session: input.session,
-          step: Math.max(0, Number(input.step ?? 0)),
-          answers: input.answers ?? {},
-          date: input.date ?? new Date().toISOString(),
-        },
-      })
-      webUrl = buildTelegramSafeWebDeepLink(webLink.token, sessionPath)
-    } catch (error) {
-      console.warn('[notifications] failed to generate web session handoff deeplink, falling back to dashboard path', {
-        userId: input.userId,
-        session: input.session,
-        error: error instanceof Error ? error.message : 'unknown_error',
-      })
-    }
-
     const handoffCopy = getDailyReminderCopy(input.session)
 
     return this.sendDirectTelegramNotification({
@@ -432,7 +408,6 @@ export abstract class NotificationServiceScheduler extends NotificationServiceQu
       templateKey: `session_handoff_${input.session}_${dateKey}`,
       ctaActions: buildMentorTelegramActions({
         miniAppUrl,
-        webUrl,
         telegramCallback: input.session === 'morning' ? 'resume_morning_session' : 'resume_evening_session',
       }),
       data: {

@@ -29,3 +29,15 @@ const DAILY_REMINDER_COPY: Record<DailyReminderSession, (name: string) => DailyR
 export function getDailyReminderCopy(session: DailyReminderSession, name?: string | null): DailyReminderCopy {
   return DAILY_REMINDER_COPY[session](name?.trim() || 'друже')
 }
+
+/** Confirmation after a session is saved in chat; the points line appears only when points were credited. */
+export function getSessionSavedCopy(points: number): string[] {
+  return ['<b>Записано</b>', ...(points > 0 ? [`Зараховано: +${points} балів`] : [])]
+}
+
+/** Button labels of the daily reminders. */
+export const DAILY_REMINDER_BUTTONS = {
+  replyHere: 'Відповісти тут',
+  openApp: 'У застосунку',
+  notToday: 'Не сьогодні',
+} as const

@@ -1,6 +1,7 @@
 import { NotificationChannel, type Prisma, type Notification, NotificationStatus, NotificationType, type NotificationJob, type User, } from '@starway/db/prisma-client'
 import { NotificationEvent } from './NotificationEvent.js'
-import { buildTelegramDeepLink, generateDeepLink } from '../../modules/deeplinks/service.js'
+import { DAILY_REMINDER_BUTTONS } from '../../lib/notifications/dailyReminderCopy.js'
+import { buildTelegramDeepLink } from '../../modules/deeplinks/service.js'
 import { TelegramConversationRenderer } from '../../modules/telegram-mentor/conversation/renderers/telegramConversationRenderer.js'
 
 export type EventPayload = Record<string, unknown>
@@ -102,52 +103,27 @@ export function buildMiniAppStartUrl(startapp: string) {
   return url.toString()
 }
 
-export function buildTelegramSafeWebDeepLink(token: string, path?: string | null) {
-  const url = new URL(path ?? '/onboarding/continue', TELEGRAM_SAFE_FRONTEND_URL)
-  url.searchParams.set('dl', token)
-  return url.toString()
-}
-
-export async function buildWebFlowUrl(input: {
-  userId: string
-  path: string
-  payload?: EventPayload
-}) {
-  try {
-    const link = await generateDeepLink({
-      userId: input.userId,
-      action: 'continue_flow',
-      source: 'telegram',
-      target: 'web',
-      path: input.path,
-      payload: input.payload as Prisma.InputJsonValue | undefined,
-    })
-    return buildTelegramSafeWebDeepLink(link.token, input.path)
-  } catch {
-    return `${TELEGRAM_SAFE_FRONTEND_URL}${input.path}`
-  }
-}
-
 export function buildMentorTelegramActions(input: {
   miniAppUrl: string
-  webUrl: string
   telegramCallback: string
 }) {
   return [
     {
-      text: 'Перейти в мініап',
-      url: input.miniAppUrl,
-      mode: 'web_app' as const,
-    },
-    {
-      text: 'Перейти для відповідей на сайт',
-      url: input.webUrl,
-      mode: 'url' as const,
-    },
-    {
-      text: 'Продовжити відповідати в Telegram',
+      text: DAILY_REMINDER_BUTTONS.replyHere,
       url: input.telegramCallback,
       mode: 'callback' as const,
+    },
+    {
+      text: DAILY_REMINDER_BUTTONS.openApp,
+      url: input.miniAppUrl,
+      mode: 'web_app' as const,
+      row: 1,
+    },
+    {
+      text: DAILY_REMINDER_BUTTONS.notToday,
+      url: 'dismiss_task',
+      mode: 'callback' as const,
+      row: 1,
     },
   ]
 }

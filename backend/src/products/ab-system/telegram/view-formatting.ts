@@ -49,7 +49,6 @@ import {
 import { trackAbTestEvent } from './analytics.js'
 import {
   buildWebAppButton,
-  resolveBrowserTestUrlOrNull,
 } from './buttons.js'
 import { scheduleFollowups } from './scheduler.js'
 import { getUpcomingZoomBookingView } from '@/modules/zoom/service.js'
@@ -86,7 +85,6 @@ export const QUESTION_LABELS: Record<AbTestQuestionId, string> = {
 
 export const UI_COPY = {
   miniApp: absystemButtons.openMiniApp,
-  browser: absystemButtons.openInBrowser,
 } as const
 export const RESULT_ZOOM_BOOKING_INTENT = 'booking'
 

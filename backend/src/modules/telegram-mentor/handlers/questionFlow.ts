@@ -19,6 +19,7 @@ import type { Question, SessionData } from '../types.js'
 import { getAccessAwareAppReplyMarkupForContext } from './start.js'
 import { buildRecoveryCopy, resolveConversationProfile } from '../../../core/state-machine/conversationPresentation.js'
 import { resolveRelationshipMemory } from '../../../core/memory/relationshipMemory.js'
+import { getSessionSavedCopy } from '../../../lib/notifications/dailyReminderCopy.js'
 import { planMessage } from '../conversation/delivery/planDelivery.js'
 
 type SessionKind = 'morning' | 'evening'
@@ -42,7 +43,7 @@ async function getQuestionsForUser(kind: SessionKind, userId: string): Promise<Q
 }
 
 function getSessionTitle(kind: SessionKind): string {
-  return kind === 'morning' ? '🌅 Ранкова сесія' : '🌙 Вечірня рефлексія'
+  return kind === 'morning' ? 'Ранкова сесія' : 'Вечірній підсумок'
 }
 
 async function replyWithQuestion(ctx: Context, kind: SessionKind, index: number, userId?: string | null) {
@@ -211,7 +212,7 @@ export async function answerQuestion(ctx: Context, kind: SessionKind, answer: st
     channel: 'tg',
     finalize: true,
   })
-  await rewardEngine.onDailySessionCompleted(
+  const creditedPoints = await rewardEngine.onDailySessionCompleted(
     session.userId,
     kind,
     getJournalDayAnchor(synced.date).toISOString().slice(0, 10),
@@ -223,9 +224,7 @@ export async function answerQuestion(ctx: Context, kind: SessionKind, answer: st
     ctx,
     'ctx.reply',
     'question_session_saved',
-      kind === 'morning'
-        ? '✅ Ранковий крок збережено. Я залишив наступну дію на місці.'
-        : '✅ Вечірню дію збережено. Історію дня підхоплено без втрат.',
+    getSessionSavedCopy(creditedPoints).join('\n'),
     replyMarkup,
   )
 }

@@ -1,4 +1,3 @@
-import { ArrowRight } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 
 import { useGetPathQuery } from '../services/gamification.api'
@@ -15,6 +14,7 @@ export default function GamificationWidget() {
   return (
     <div
       role="link"
+      aria-label={PATH_TEXT.screenTitle}
       tabIndex={0}
       onClick={open}
       onKeyDown={event => {
@@ -30,9 +30,6 @@ export default function GamificationWidget() {
           <span className="mt-1 block text-sm text-[var(--text-secondary)]">{PATH_TEXT.subtitle}</span>
         </span>
       )}
-      <span className="mt-2 flex items-center justify-end gap-1 px-1 text-sm text-[rgb(var(--accent-soft-rgb))]">
-        Відкрити шлях <ArrowRight className="h-4 w-4" aria-hidden="true" />
-      </span>
     </div>
   )
 }

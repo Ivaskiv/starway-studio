@@ -1,5 +1,8 @@
 import type { RelationshipTrustProgression } from '../../../core/memory/relationshipMemory.js'
 
+/** Single source of the «restore access» label for bot buttons and winback reminders. */
+export const RESTORE_ACCESS_LABEL = 'Повернути доступ'
+
 export const absystemBehavioralContent = {
 behavioral: {
     title: 'ABSystem',
@@ -110,18 +113,18 @@ behavioral: {
   WINBACK: {
     WINBACK_3D: {
       title: 'Повертаємо твій рух',
-      text: 'Твій доступ до ABSystem AI завершився. За цей час ти вже зібрала точку А, ціль, перші рішення. Щоб не втратити цей рух — продовж доступ.',
-      cta: 'Продовжити доступ',
+      text: 'Твій доступ завершився. За цей час уже зібрано точку А, ціль і перші рішення. Щоб не втратити цей рух, поверни доступ.',
+      cta: RESTORE_ACCESS_LABEL,
     },
     WINBACK_7D: (dailyCycles: number, decisions: number) => ({
       title: 'Повертаємо твій рух',
-      text: `Ти пройшла ${dailyCycles} щоденних циклів і зафіксувала ${decisions} рішень. Цей контекст збережений. Коли будеш готова — один крок і ти всередині.`,
-      cta: 'Відновити',
+      text: `Пройдено щоденних циклів: ${dailyCycles}. Зафіксовано рішень: ${decisions}. Цей контекст збережений. Один крок, і ти знову всередині.`,
+      cta: RESTORE_ACCESS_LABEL,
     }),
     WINBACK_14D: {
       title: 'Повертаємо твій рух',
-      text: 'Остаточне нагадування. Твої дані збережені. Коли час прийде — ми тут.',
-      cta: 'Відновити доступ',
+      text: 'Це останнє нагадування. Твої дані збережені. Коли буде час, продовжимо з останньої точки.',
+      cta: RESTORE_ACCESS_LABEL,
     },
   },
   REFERRAL: {
@@ -145,10 +148,6 @@ behavioral: {
     voiceFailure: {
       title: 'Голос не розпізнався',
       body: 'Можеш написати текстом — я підхоплю далі.',
-    },
-    paymentInterrupted: {
-      title: 'Оплата не завершилась',
-      body: 'Повертаю до того ж кроку без втрати історіяу.',
     },
     sessionExpired: {
       title: 'Пауза завершилась',

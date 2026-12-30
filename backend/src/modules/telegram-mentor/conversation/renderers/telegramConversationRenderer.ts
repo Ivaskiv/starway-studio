@@ -22,6 +22,7 @@ import {
   clearPendingName,
 } from '../../services/identity/pending.js'
 import { planMessage } from '../delivery/planDelivery.js'
+import { groupButtonsByRow } from '../../../../lib/telegram/inlineKeyboardRows.js'
 import { telegramContentRegistry } from '../../content/contentRegistry.js'
 import type {
   ConversationButton,
@@ -34,13 +35,13 @@ function mapButtonsToReplyMarkup(buttons: ConversationButton[]) {
   }
 
   return {
-    inline_keyboard: buttons.map((button) => [
+    inline_keyboard: groupButtonsByRow(buttons).map((row) => row.map((button) =>
       button.kind === 'callback'
         ? { text: button.label, callback_data: button.value }
         : button.kind === 'web_app'
           ? { text: button.label, web_app: { url: button.value } }
           : { text: button.label, url: button.value },
-    ]),
+    )),
   }
 }
 

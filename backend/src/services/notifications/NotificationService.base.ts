@@ -101,11 +101,7 @@ export abstract class NotificationServiceBase {
     ctaText?: string
     ctaUrl?: string
     ctaMode?: 'web_app' | 'url'
-    ctaActions?: Array<{
-      text: string
-      url: string
-      mode?: 'web_app' | 'url' | 'callback'
-    }>
+    ctaActions?: DeliveryMessage['ctaActions']
     data?: EventPayload
     duplicateWindowStart?: Date
     isEnabled: (preferences: Awaited<ReturnType<typeof notificationPreferenceRepository.ensureForUser>>) => boolean

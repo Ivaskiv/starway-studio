@@ -38,46 +38,15 @@ function isBackendPublicUrl(value: string): boolean {
   ].some(candidate => originOf(candidate) === origin)
 }
 
-export function resolveBrowserTestUrl(): string {
-  const base = [
-    process.env.VITE_PUBLIC_FRONTEND_URL,
-    process.env.PUBLIC_FRONTEND_URL,
-    process.env.TELEGRAM_WEBAPP_BASE_URL,
-    process.env.FRONTEND_URL,
-  ]
-    .map(normalizeEnvBaseUrl)
-    .find(isTelegramSafeHttpsUrl)
-
-  if (!base) {
-    throw new Error('[WebApp] No Telegram-safe HTTPS URL configured for browser button')
-  }
-
-  return `${base}/ab-test`
-}
-
-export function resolveBrowserTestUrlOrNull(): string | null {
-  try {
-    return resolveBrowserTestUrl()
-  } catch {
-    return null
-  }
-}
-
 export function buildWebAppButton(
   label: string,
   path: string,
 ): TelegramWebAppButton | null {
   const webappBase = normalizeEnvBaseUrl(process.env.TELEGRAM_WEBAPP_BASE_URL)
 
+  // The website is not ready: without a safe Mini App base there is no button, not a link to the site.
   if (!isTelegramSafeHttpsUrl(webappBase)) {
-    const browserUrl = resolveBrowserTestUrlOrNull()
-    if (!browserUrl) {
-      return null
-    }
-    return {
-      text: label,
-      url: browserUrl,
-    }
+    return null
   }
 
   return {

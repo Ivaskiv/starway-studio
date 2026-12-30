@@ -734,19 +734,10 @@ export async function sendAbsystemPaymentSuccessTelegramMessage(userId: string) 
     return false
   }
 
-  const platformUrl = (
-    process.env.FRONTEND_URL?.trim() ||
-    process.env.PUBLIC_FRONTEND_URL?.trim() ||
-    process.env.TELEGRAM_PUBLIC_FRONTEND_URL?.trim() ||
-    'http://localhost:5173'
-  ).replace(/\/$/, '')
-
   const billing = absystemContent.BILLING.PLATFORM_PAID
   const text = [billing.text].join('\n')
 
-  return sendOutboundConversation(chatId, buildMessageResponse(text, [
-    { kind: 'url', label: billing.cta, value: `${platformUrl}/app/wheel` },
-  ]))
+  return sendOutboundConversation(chatId, buildMessageResponse(text, []))
 }
 
 export async function sendPaymentFailedTelegramMessage(

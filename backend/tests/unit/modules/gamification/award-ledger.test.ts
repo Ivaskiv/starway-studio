@@ -66,6 +66,16 @@ describe('reward award ledger', () => {
     expect(mocks.createMany.mock.calls.find(([arg]) => arg.data[0].awardKey.endsWith(':day'))?.[0].data[0].xp).toBe(5)
   })
 
+  it('reports the points credited by the call, and 0 when already credited', async () => {
+    mocks.createMany.mockResolvedValue({ count: 1 })
+    mocks.awardCount.mockResolvedValue(1)
+    await expect(rewardEngine.onDailySessionCompleted('u1', 'evening', '2026-12-27')).resolves.toBe(5)
+    mocks.awardCount.mockResolvedValue(2)
+    await expect(rewardEngine.onDailySessionCompleted('u1', 'evening', '2026-12-28')).resolves.toBe(10)
+    mocks.createMany.mockResolvedValue({ count: 0 })
+    await expect(rewardEngine.onDailySessionCompleted('u1', 'evening', '2026-12-28')).resolves.toBe(0)
+  })
+
   it('gives nothing for saving an entry', async () => {
     await rewardEngine.onDailySessionCompleted('u1', 'entry', '2026-12-27')
     expect(mocks.createMany).not.toHaveBeenCalled()

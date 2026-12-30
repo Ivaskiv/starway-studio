@@ -18,12 +18,13 @@ async function safely(label: string, step: () => Promise<unknown>): Promise<void
   }
 }
 
-async function awardDayCompletedIfBothSessions(userId: string, day: string) {
+async function awardDayCompletedIfBothSessions(userId: string, day: string): Promise<number> {
   const sessions = await prisma.gamificationAward.count({
     where: { userId, awardKey: { in: [awardKeys.session(day, 'morning'), awardKeys.session(day, 'evening')] } },
   })
-  if (sessions < 2) return
-  await grantReward(userId, { xp: POINTS.day }, { awardKey: awardKeys.day(day) })
+  if (sessions < 2) return 0
+  const { granted } = await grantReward(userId, { xp: POINTS.day }, { awardKey: awardKeys.day(day) })
+  return granted ? POINTS.day : 0
 }
 
 async function awardRhythmMilestone(userId: string) {
@@ -39,12 +40,17 @@ async function awardRhythmMilestone(userId: string) {
 export const rewardEngine = {
   // `day` is the journal day (YYYY-MM-DD). One reward per user, day and session, whatever the channel
   // (Mini App, Telegram) and however many times it is saved. Saving an entry ('entry') gives nothing.
-  async onDailySessionCompleted(userId: string, session: DailyRewardSession, day: string) {
-    if (session === 'entry') return
+  // Returns the points credited by this call (0 when already credited or nothing is given).
+  async onDailySessionCompleted(userId: string, session: DailyRewardSession, day: string): Promise<number> {
+    if (session === 'entry') return 0
     const { granted } = await grantReward(userId, { xp: POINTS[session] }, { awardKey: awardKeys.session(day, session) })
-    if (!granted) return
-    await safely('day completed', () => awardDayCompletedIfBothSessions(userId, day))
+    if (!granted) return 0
+    let credited: number = POINTS[session]
+    await safely('day completed', async () => {
+      credited += await awardDayCompletedIfBothSessions(userId, day)
+    })
     await safely('rhythm milestone', () => awardRhythmMilestone(userId))
+    return credited
   },
   async onWheelCompleted(userId: string) {
     const since = new Date(Date.now() - WHEEL_COOLDOWN_DAYS * DAY_MS)

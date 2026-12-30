@@ -50,7 +50,6 @@ import {
 import { trackAbTestEvent } from './analytics.js'
 import {
   buildWebAppButton,
-  resolveBrowserTestUrlOrNull,
 } from './buttons.js'
 import { scheduleFollowups } from './scheduler.js'
 import { getUpcomingZoomBookingView } from '@/modules/zoom/service.js'

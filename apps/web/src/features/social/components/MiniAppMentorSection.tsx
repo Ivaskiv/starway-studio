@@ -1,4 +1,4 @@
-import { ArrowRight, Globe, MessageCircle, Sparkles } from 'lucide-react'
+import { ArrowRight, MessageCircle, Sparkles } from 'lucide-react'
 
 import type { MiniAppChatMessage } from '@/features/social/types/miniapp'
 
@@ -11,7 +11,6 @@ interface MiniAppMentorSectionProps {
   onChatInputChange: (value: string) => void
   onSendMessage: () => void | Promise<void>
   onOpenTelegram?: () => void | Promise<void>
-  onOpenWebsite?: () => void | Promise<void>
 }
 
 export default function MiniAppMentorSection({
@@ -23,7 +22,6 @@ export default function MiniAppMentorSection({
   onChatInputChange,
   onSendMessage,
   onOpenTelegram,
-  onOpenWebsite,
 }: MiniAppMentorSectionProps) {
   const isSessionContext = context === 'morning' || context === 'evening'
 
@@ -55,18 +53,6 @@ export default function MiniAppMentorSection({
             >
               <MessageCircle className="mr-1.5 h-3.5 w-3.5" />
               Telegram
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (isSyncing) return
-                void onOpenWebsite?.()
-              }}
-              aria-busy={isSyncing}
-              className="inline-flex items-center justify-center rounded-xl border border-[rgba(var(--accent-rgb),0.26)] bg-[rgba(var(--accent-rgb),0.05)] px-3 py-2 text-xs font-semibold tracking-[0.04em] text-[var(--text-secondary)] transition-all hover:border-[rgba(var(--accent-soft-rgb),0.34)] hover:bg-[rgba(var(--accent-rgb),0.12)] hover:text-[var(--text-primary)] disabled:opacity-70"
-            >
-              <Globe className="mr-1.5 h-3.5 w-3.5" />
-              На сайт
             </button>
           </div>
         )}

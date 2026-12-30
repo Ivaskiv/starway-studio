@@ -17,14 +17,13 @@ export async function handleEvening(ctx: Context) {
 
     await postEveningAction(chatId)
     await startQuestionSession(ctx, 'evening')
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Не вдалося запустити вечірню сесію.'
+  } catch {
     const replyMarkup = await getAccessAwareAppReplyMarkupForContext(ctx)
     await planMessage(
       ctx,
       'ctx.reply',
       'evening_error',
-      `Не вдалося запустити вечірню сесію.\n${message}`,
+      'Вечірній підсумок можна продовжити в застосунку.',
       replyMarkup,
     )
   }
