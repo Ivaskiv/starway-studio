@@ -179,7 +179,7 @@ export default function CycleSummaryTimeline({
               {isBellOpen ? (
                 isLockedHistoryDay ? (
                   <div className="absolute right-0 top-[calc(100%+0.45rem)] z-50 w-56 rounded-xl border border-[rgba(239,68,68,0.34)] bg-[rgba(32,10,14,0.98)] px-3 py-2 text-left text-[11px] leading-4 text-[#FFD3D3] shadow-[0_18px_36px_rgba(0,0,0,0.28)]">
-                    Цей день уже недоступний. Додаповнити можна тільки день за вчора.
+                    Цей день уже закритий. Дозаповнити можна лише вчорашній день.
                   </div>
                 ) : (
                   <div className="absolute right-0 top-[calc(100%+0.45rem)] z-50 w-56 rounded-xl border border-[rgba(var(--accent-rgb),0.2)] bg-[rgba(10,14,24,0.98)] px-3 py-2 text-left text-[11px] leading-4 text-[var(--text-primary)] shadow-[0_18px_36px_rgba(0,0,0,0.28)]">

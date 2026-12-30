@@ -236,7 +236,7 @@ export default function ReportsTabContent() {
                   toast.success('PDF звіту підготовлено')
                 } catch (error) {
                   console.error('[Reports] weekly pdf preview failed:', error)
-                  setMonthlyPdfError('Не вдалося сформувати PDF звіту. Спробуй ще раз.')
+                  setMonthlyPdfError('PDF звіту ще готується. Спробуй за хвилину.')
                 } finally {
                   setIsPreparingPreview(false)
                 }

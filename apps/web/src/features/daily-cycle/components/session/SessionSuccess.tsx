@@ -943,7 +943,7 @@ export function OwnDailyActions() {
 
       {error && (
         <p role="alert" className="text-sm text-[var(--semantic-warning)]">
-          Не вдалося зберегти дію. Спробуй ще раз.
+          Натисни ще раз, щоб зберегти дію.
         </p>
       )}
     </section>

@@ -100,8 +100,8 @@ export default function AiMentorDashboardMicrotasksTab({ state }: Props) {
                     </p>
                     <p className="mt-1 text-amber-50/85">
                       {state.hasRegeneratedMicroTasks || state.hasServerRegeneratedMicroTasks
-                        ? 'Новий аналіз на сьогодні більше недоступний. Можеш працювати з поточним списком або відредагувати його вручну.'
-                        : 'Вона замінює тільки авто-завдання цього дня і після використання стане недоступною до завтра.'}
+                        ? 'Новий аналіз на сьогодні вже використано. Працюй із поточним списком або онови його вручну.'
+                        : 'Вона замінює тільки автозавдання цього дня й знову зʼявиться завтра.'}
                     </p>
                   </div>
                 ) : (
@@ -283,7 +283,7 @@ export default function AiMentorDashboardMicrotasksTab({ state }: Props) {
                   <div>
                     <p className="font-medium text-amber-50">Перегенерацію вже використано</p>
                     <p className="mt-1 text-xs text-amber-50/85">
-                      На сьогодні новий автоматичний список більше недоступний. Можеш працювати з цими завданнями або відредагувати список вручну.
+                      Новий автоматичний список на сьогодні вже використано. Працюй із цими завданнями або онови список вручну.
                     </p>
                   </div>
                   <button
@@ -352,7 +352,7 @@ export default function AiMentorDashboardMicrotasksTab({ state }: Props) {
                   <textarea id="own-action-description" value={actionDescription} onChange={event => setActionDescription(event.target.value)} className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-2 text-[var(--text-primary)]" />
                   {editingActionId && <TaskDeadlineFields value={deadline} onChange={value => { setDeadline(value); setDeadlineError(false) }} disabled={actionSaving} />}
                   {deadlineError && <p role="alert" className="text-sm text-[var(--semantic-warning)]">Вкажи коректну майбутню дату й час.</p>}
-                  {actionError ? <p role="alert" className="text-sm text-[var(--semantic-warning)]">Не вдалося зберегти дію. Спробуй ще раз.</p> : null}
+                  {actionError ? <p role="alert" className="text-sm text-[var(--semantic-warning)]">Натисни ще раз, щоб зберегти дію.</p> : null}
                   <div className="flex justify-center gap-2"><button type="button" disabled={actionSaving} onClick={() => setAddingAction(false)} className="hero-cta-secondary min-h-11 px-3">СКАСУВАТИ</button><button type="submit" disabled={actionSaving || !actionTitle.trim()} className="hero-cta-primary min-h-11 px-3">ЗБЕРЕГТИ</button></div>
                 </form>
               )}

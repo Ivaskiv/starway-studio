@@ -51,7 +51,7 @@ export default function AiMentorDashboardUserSection({ state }: Props) {
                 Колесо балансу · Пауза
               </p>
               <p className="mt-3 text-lg font-semibold text-white">
-                Новий зріз поки недоступний без підписки
+                Нове колесо відкриється після відновлення доступу
               </p>
               <p className="mt-2 text-sm leading-6 text-white/60">
                 Попередні звіти й підсумки залишилися доступними. Щоб пройти нове колесо й оновити аналіз, віднови доступ.

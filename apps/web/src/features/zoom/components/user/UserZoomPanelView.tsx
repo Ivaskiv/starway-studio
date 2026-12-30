@@ -293,20 +293,20 @@ export function UserZoomPanelView({ model }: { model: UserZoomPanelModel }) {
 
       {activeTab === 'ai' && (
         <section className="rounded-2xl border border-dashed border-white/10 bg-white/[0.025] px-4 py-10 text-center">
-          <h1 className="text-lg font-semibold text-[var(--text-primary)]">AI-агенти</h1>
+          <h1 className="text-lg font-semibold text-[var(--text-primary)]">Помічники</h1>
           {hasAiMentorAccess ? (
             <>
-              <p className="mt-2 text-sm text-[var(--text-muted)]">AI-агенти доступні у твоєму продукті</p>
+              <p className="mt-2 text-sm text-[var(--text-muted)]">Помічники доступні у твоєму продукті</p>
               <Link
                 to="/miniapp/mentor"
                 className="mt-4 inline-flex rounded-xl border border-sky-300/30 bg-sky-500/15 px-4 py-2 text-sm font-semibold text-sky-100"
               >
-                Відкрити AI-агенти
+                Відкрити помічників
               </Link>
             </>
           ) : (
             <p className="mt-2 text-sm text-[var(--text-muted)]">
-              {isAccessLoading ? 'Перевіряємо доступ…' : 'AI-агенти недоступні для поточного доступу'}
+              {isAccessLoading ? 'Перевіряємо доступ…' : 'Помічники відкриваються разом із доступом'}
             </p>
           )}
         </section>

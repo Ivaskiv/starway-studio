@@ -118,7 +118,7 @@ export function WeeklyReportsSection({
                 </button>
               </div>
 
-              {isWeeklyPdfError ? <p className="mt-2 text-sm text-[rgb(248,113,113)]">Не вдалося сформувати PDF тижня. Спробуй ще раз.</p> : null}
+              {isWeeklyPdfError ? <p className="mt-2 text-sm text-[rgb(248,113,113)]">PDF цього тижня ще готується. Спробуй за хвилину.</p> : null}
 
               {isExpanded ? (
                 expandedReportFetching ? (
@@ -131,7 +131,7 @@ export function WeeklyReportsSection({
                   <WeeklyDetailPanel report={expandedReport} />
                 ) : (
                   <div className="mt-4 rounded-[18px] border border-[rgba(255,255,255,0.06)] bg-[rgba(255,255,255,0.02)] px-4 py-6 text-center text-sm text-[var(--text-muted)]">
-                    Деталі цього тижня поки недоступні.
+                    Деталі цього тижня зʼявляться тут трохи згодом.
                   </div>
                 )
               ) : null}
