@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { resolveGuideHintSave } from '@/features/guide/guideHint'
+import { resolveGuideHintSave } from '@/features/guide/guideHintState'
 
 describe('guide hint state', () => {
   it('stores OPEN on open and DISMISSED on close', () => {

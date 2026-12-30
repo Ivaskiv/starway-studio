@@ -2,7 +2,7 @@ import { useCallback } from 'react'
 
 import InfoDot from '@/features/gamification/components/InfoDot'
 
-import { resolveGuideHintSave } from './guideHint'
+import { resolveGuideHintSave } from './guideHintState'
 import { useGetGuideProgressQuery, useSaveGuideProgressMutation } from './services/guide.api'
 
 interface GuideHintProps {
