@@ -1,5 +1,7 @@
 import { ArrowRight, MessageCircle, Sparkles } from 'lucide-react'
 
+import { GUIDE_NAME, TOUR_TEXT } from '@/features/guide/content/tourContent'
+import { requestGuideTour } from '@/features/guide/guideTourState'
 import type { MiniAppChatMessage } from '@/features/social/types/miniapp'
 
 interface MiniAppMentorSectionProps {
@@ -33,7 +35,7 @@ export default function MiniAppMentorSection({
             <Sparkles className="h-5 w-5" />
           </div>
           <div>
-            <p className="text-sm font-semibold text-[var(--text-primary)]">ABsystem</p>
+            <p className="text-sm font-semibold text-[var(--text-primary)]">{GUIDE_NAME}</p>
             <p className="flex items-center gap-1 text-xs text-[var(--color-success)]">
               <span className="h-1.5 w-1.5 rounded-full bg-[var(--color-success)]" />
               Готовий до діалогу
@@ -81,6 +83,17 @@ export default function MiniAppMentorSection({
             )}
           </div>
         ))}
+        {chatMessages.length === 1 && !isSessionContext && (
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={requestGuideTour}
+              className="min-h-11 rounded-xl border border-[rgba(var(--accent-soft-rgb),0.34)] bg-[rgba(var(--accent-rgb),0.08)] px-3 py-2 text-xs font-semibold text-[rgb(var(--accent-soft-rgb))]"
+            >
+              {TOUR_TEXT.assistantChip}
+            </button>
+          </div>
+        )}
         {isSending && (
           <div className="flex justify-start">
             <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-secondary)] px-4 py-2.5 text-sm text-[var(--text-muted)]">

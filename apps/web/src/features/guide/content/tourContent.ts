@@ -4,6 +4,9 @@
  */
 export const TOUR_EXCURSION = 'tour'
 
+/** Working name of the guide: single constant, final name is agreed with the coach. */
+export const GUIDE_NAME = 'Вега'
+
 export interface TourStep {
   id: string
   title: string
@@ -18,10 +21,12 @@ export const TOUR_TEXT = {
   profileRowTitle: 'Екскурсія по застосунку',
   profileRowSub: 'Коротко про розділи',
   devButton: 'Екскурсія',
+  assistantGreeting: `Привіт. Я ${GUIDE_NAME}. Допоможу пройти шлях до результату.`,
+  assistantChip: 'Що тут є',
 } as const
 
 export const TOUR_STEPS: readonly TourStep[] = [
-  { id: 'welcome', title: 'Привіт, я Вега', lines: ['Покажу за хвилину, що тут де. Екскурсію можна пропустити й запустити знову в Профілі.'] },
+  { id: 'welcome', title: `Привіт, я ${GUIDE_NAME}`, lines: ['Покажу за хвилину, що тут де. Екскурсію можна пропустити й запустити знову в Профілі.'] },
   { id: 'focus', title: 'ФОКУС', lines: ['Тижнева Zoom-практика з коучем. Тут запис на сесію і твоє місце в групі.'] },
   { id: 'absystem', title: 'ABSYSTEM', lines: ['Твій щоденний ритм і прогрес: ранкова та вечірня сесії, дії дня.'] },
   {

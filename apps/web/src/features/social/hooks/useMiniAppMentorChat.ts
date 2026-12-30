@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 
 import type { AssistantChatResponse } from '@/features/assistant/services/assistant.api'
+import { TOUR_TEXT } from '@/features/guide/content/tourContent'
 import { miniAppFetch } from '@/lib/miniapp/apiClient'
 import type { MiniAppChatMessage } from '@/features/social/types/miniapp'
 
 const INITIAL_MESSAGES: MiniAppChatMessage[] = [
-  { role: 'ai', text: 'Привіт. Я твій асистент. Допоможу пройти шлях до результату.' },
+  { role: 'ai', text: TOUR_TEXT.assistantGreeting },
 ]
 
 interface UseMiniAppMentorChatOptions {
