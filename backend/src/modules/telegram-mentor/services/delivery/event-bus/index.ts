@@ -395,6 +395,7 @@ export async function dispatchTelegramCallbackEvent(ctx: Context, action: string
           await dismissNudges(userId)
         }
         await planAck(ctx, 'ctx.answerCbQuery', 'callback_dismiss_task', 'Добре, поки без нагадувань').catch(() => undefined)
+        await ctx.editMessageReplyMarkup?.({ inline_keyboard: [] }).catch(() => undefined)
         return duplicateFence
       }
 

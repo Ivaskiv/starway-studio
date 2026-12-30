@@ -341,7 +341,7 @@ export async function markMissedDaysCron(): Promise<void> {
       body: content.body,
       data: {
         ctaText: content.ctaText ?? null,
-        ctaUrl: content.ctaUrl ?? '/dashboard/cycle?date=yesterday',
+        ctaUrl: content.ctaUrl ?? null,
         date: entry.date.toISOString(),
         canCatchUpUntil: catchUpDeadline.toISOString(),
       },

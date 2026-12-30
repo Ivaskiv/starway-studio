@@ -3,6 +3,7 @@ import { prisma } from '../../db/client.js'
 import type { DeliveryMessage, DeliveryUser } from './delivery/types.js'
 import { bot } from '../../lib/telegram.js'
 import { blockquote, bold, escapeTelegramHtml, } from '../../lib/telegram/messageFormatter.js'
+import { groupButtonsByRow } from '../../lib/telegram/inlineKeyboardRows.js'
 import { AB_TEST_OPEN_FOCUS_BUTTON_TEXT, AB_TEST_SHOW_INSIDE_CTA_TEXT, type TelegramContentBlock, } from '@/products/ab-system/content/abTest.shared.js'
 import type { ConversationButton, ConversationResponse } from '../../modules/telegram-mentor/conversation/engine/types.js'
 import { getConversationRenderer } from './NotificationService.foundation.js'
@@ -108,7 +109,7 @@ export function buildTelegramReplyMarkup(message: DeliveryMessage) {
     const buttons = message.ctaActions
       .map(action => {
         if (action.mode === 'callback') {
-          return { text: action.text, callback_data: action.url }
+          return { text: action.text, callback_data: action.url, row: action.row }
         }
 
         if (action.mode === 'url') {
@@ -116,30 +117,24 @@ export function buildTelegramReplyMarkup(message: DeliveryMessage) {
             return null
           }
 
-          return { text: action.text, url: action.url }
+          return { text: action.text, url: action.url, row: action.row }
         }
 
         if (isSafeTelegramWebAppUrl(action.url)) {
-          return { text: action.text, web_app: { url: action.url } }
+          return { text: action.text, web_app: { url: action.url }, row: action.row }
         }
 
         if (isSafeTelegramUrl(action.url)) {
-          return { text: action.text, url: action.url }
+          return { text: action.text, url: action.url, row: action.row }
         }
 
         return null
       })
-      .filter((
-        button,
-      ): button is { text: string; url: string } | { text: string; web_app: { url: string } } | { text: string; callback_data: string } => Boolean(button))
+      .filter((button): button is NonNullable<typeof button> => Boolean(button))
 
     if (buttons.length) {
-      const rows = buttons.length > 2
-        ? [buttons.slice(0, 2), buttons.slice(2)]
-        : [buttons]
-
       return {
-        inline_keyboard: rows,
+        inline_keyboard: groupButtonsByRow(buttons).map(row => row.map(({ row: _row, ...button }) => button)),
       }
     }
   }

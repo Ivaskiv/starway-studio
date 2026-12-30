@@ -1,18 +1,22 @@
+/** `row`: consecutive buttons with the same number stand side by side; no `row` means a row of its own. */
 export type ConversationButton =
   | {
       label: string
       kind: 'callback'
       value: string
+      row?: number
     }
   | {
       label: string
       kind: 'url'
       value: string
+      row?: number
     }
   | {
       label: string
       kind: 'web_app'
       value: string
+      row?: number
     }
 
 export interface ConversationCard {

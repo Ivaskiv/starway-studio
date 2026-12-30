@@ -2,7 +2,6 @@ import { NotificationEvent } from './NotificationEvent.js'
 import { getDailyReminderCopy } from '../../lib/notifications/dailyReminderCopy.js'
 import type { DeliveryMessage, DeliveryUser } from './delivery/types.js'
 import { LEVELS } from '../../modules/gamification/level.system.js'
-import { buildTelegramDeepLink, generateDeepLink } from '../../modules/deeplinks/service.js'
 import { buildNotificationContent, type AbTestFollowupTimerId } from '../../lib/notifications/templates.js'
 import { absystemContent } from '@/products/absystem/config/content.js'
 import type { AbTestResultKey, TestDriveContentVersion } from '@/products/ab-system/content/abTest.results.js'
@@ -10,7 +9,7 @@ import { FOCUS_DOJIM_TIMER_IDS } from '../../modules/subscriptions/payments/busi
 import { resolveAbTestFollowupCopy } from '@/products/ab-system/content/abTest.followups.js'
 import { AB_TEST_OPEN_FOCUS_BUTTON_TEXT, AB_TEST_SHOW_INSIDE_CTA_TEXT, type TelegramContentBlock, } from '@/products/ab-system/content/abTest.shared.js'
 import type { EventPayload } from './NotificationService.foundation.js'
-import { asString, TELEGRAM_SAFE_FRONTEND_URL, buildMiniAppStartUrl, buildTelegramSafeWebDeepLink, buildWebFlowUrl, buildMentorTelegramActions, buildWeeklySummaryPayload } from './NotificationService.foundation.js'
+import { asString, buildMiniAppStartUrl, buildMentorTelegramActions, buildWeeklySummaryPayload } from './NotificationService.foundation.js'
 import { LEVEL_RULES, RHYTHM_MILESTONES } from '../../modules/gamification/gamification.rules.js'
 import { buildTelegramCard } from './NotificationService.telegram.js'
 import { resolveTelegramWebappBaseUrl } from '../../config/webapp.js'
@@ -105,33 +104,12 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
       case NotificationEvent.DAILY_MORNING_DUE:
       {
         const copy = getDailyReminderCopy('morning', firstName)
-        const sessionPath = '/dashboard?from=tg&step=cycle'
-        let webUrl = `${TELEGRAM_SAFE_FRONTEND_URL}${sessionPath}`
-        try {
-          const webLink = await generateDeepLink({
-            userId: user.id,
-            action: 'continue_flow',
-            source: 'telegram',
-            target: 'web',
-            path: sessionPath,
-            payload: {
-              session: 'morning',
-              step: 0,
-              date: new Date().toISOString(),
-            },
-          })
-          webUrl = buildTelegramSafeWebDeepLink(webLink.token, sessionPath)
-        } catch {
-          // fall back to direct dashboard path
-        }
-
         return {
           title: copy.title,
           body: copy.body,
           telegramHtml: buildTelegramCard({ title: copy.title, intro: copy.intro }),
           ctaActions: buildMentorTelegramActions({
             miniAppUrl: buildMiniAppStartUrl('ai_morning'),
-            webUrl,
             telegramCallback: 'resume_morning_session',
           }),
         }
@@ -139,33 +117,12 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
       case NotificationEvent.DAILY_EVENING_DUE:
       {
         const copy = getDailyReminderCopy('evening', firstName)
-        const sessionPath = '/dashboard?from=tg&step=cycle'
-        let webUrl = `${TELEGRAM_SAFE_FRONTEND_URL}${sessionPath}`
-        try {
-          const webLink = await generateDeepLink({
-            userId: user.id,
-            action: 'continue_flow',
-            source: 'telegram',
-            target: 'web',
-            path: sessionPath,
-            payload: {
-              session: 'evening',
-              step: 0,
-              date: new Date().toISOString(),
-            },
-          })
-          webUrl = buildTelegramSafeWebDeepLink(webLink.token, sessionPath)
-        } catch {
-          // fall back to direct dashboard path
-        }
-
         return {
           title: copy.title,
           body: copy.body,
           telegramHtml: buildTelegramCard({ title: copy.title, intro: copy.intro }),
           ctaActions: buildMentorTelegramActions({
             miniAppUrl: buildMiniAppStartUrl('ai_evening'),
-            webUrl,
             telegramCallback: 'resume_evening_session',
           }),
         }
@@ -233,14 +190,6 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
           ctaUrl: buildMiniAppStartUrl('tracker'),
         }
       case NotificationEvent.WEEKLY_SUMMARY: {
-        const reportsWebUrl = await buildWebFlowUrl({
-          userId: user.id,
-          path: '/dashboard/ai-mentor?section=reports',
-          payload: {
-            source: 'weekly_summary',
-            date: new Date().toISOString(),
-          },
-        })
         const summary = buildWeeklySummaryPayload(payload)
         const content = buildNotificationContent(NotificationEvent.WEEKLY_SUMMARY, {
           userName: firstName,
@@ -267,51 +216,25 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
               url: buildMiniAppStartUrl('tracker'),
               mode: 'web_app',
             },
-            {
-              text: 'Відкрити всі звіти на сайті',
-              url: reportsWebUrl,
-              mode: 'url',
-            },
           ],
         }
       }
       case NotificationEvent.AI_INACTIVE:
       {
-        const sessionPath = '/miniapp?startapp=ai'
-        let webUrl = `${TELEGRAM_SAFE_FRONTEND_URL}/dashboard/chat`
-        try {
-          const webLink = await generateDeepLink({
-            userId: user.id,
-            action: 'continue_flow',
-            source: 'telegram',
-            target: 'web',
-            path: '/dashboard/chat',
-            payload: {
-              source: 'ai_inactive',
-              date: new Date().toISOString(),
-            },
-          })
-          webUrl = buildTelegramSafeWebDeepLink(webLink.token, '/dashboard/chat')
-        } catch {
-          // fall back to direct dashboard path
-        }
-
         return {
           title: 'Повернись в ABsystem',
-          body: 'Ти давно не поверталась до ABsystem. Обери, де зручно продовжити далі: у мініапі, на сайті або прямо тут у Telegram.',
+          body: 'Ти давно не поверталась до ABsystem. Обери, де зручно продовжити далі: у мініапі або прямо тут у Telegram.',
           telegramHtml: buildTelegramCard({
             title: 'Повернись в ABsystem',
             intro: `${firstName}, твій ритм зараз стоїть без руху.`,
             facts: [
               'Продовжити можна в мініапі',
-              'Або на сайті',
               'Або прямо тут у Telegram',
             ],
             note: 'Повернись до одного наступного кроку, а не до хаосу.',
           }),
           ctaActions: buildMentorTelegramActions({
             miniAppUrl: buildMiniAppStartUrl('ai'),
-            webUrl,
             telegramCallback: 'continue_ai_mentor_chat',
           }),
         }
@@ -487,14 +410,6 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
               : undefined,
           }
         }
-        const reportsWebUrl = await buildWebFlowUrl({
-          userId: user.id,
-          path: '/dashboard/ai-mentor?section=reports',
-          payload: {
-            source: 'post_trial_reports',
-            date: new Date().toISOString(),
-          },
-        })
         const summary = buildWeeklySummaryPayload(payload)
         const content = buildNotificationContent(NotificationEvent.POST_TRIAL_REPORTS, {
           userName: firstName,
@@ -520,11 +435,6 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
               text: 'Відкрити в мініап',
               url: buildMiniAppStartUrl('tracker'),
               mode: 'web_app',
-            },
-            {
-              text: 'Відкрити всі звіти на сайті',
-              url: reportsWebUrl,
-              mode: 'url',
             },
             {
               text: 'Обрати підписку',

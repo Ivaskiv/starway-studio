@@ -8,7 +8,7 @@ import {
   absystemFlowContent,
 } from './flow.js'
 import { absystemLifecycleContent } from './lifecycle.js'
-import { absystemBehavioralContent } from './behavioral.js'
+import { RESTORE_ACCESS_LABEL, absystemBehavioralContent } from './behavioral.js'
 
 export {
   AB_TEST_START_INTRO,
@@ -33,7 +33,6 @@ export const absystemButtons = {
   restoreProgress: 'Продовжити',
   continueInChat: '💬 Продовжити в чаті',
   openMiniApp: '📱 Відкрити Mini App',
-  openInBrowser: '🌐 Відкрити в браузері',
   whatToDo: 'Що з цим робити?',
   joinFocus: 'Хочу у ФОКУС',
   payFocus: 'Оплатити ФОКУС',
@@ -41,7 +40,7 @@ export const absystemButtons = {
   joinChannel: 'Перейти в канал',
   focusMonthly: AB_TEST_FOCUS_PAYMENT_CTA_1M,
   focusQuarterly: AB_TEST_FOCUS_PAYMENT_CTA_3M,
-  openPlatform: 'Перейти в ABSystem AI',
+  openPlatform: 'Перейти в ABSystem',
   openDashboard: 'Відкрити платформу',
   openDailyCycle: 'Відкрити щоденник',
   openZoom: 'Відкрити Zoom',
@@ -49,7 +48,7 @@ export const absystemButtons = {
   continue: 'Продовжити',
   edit: (n: number) => `✏️ Змінити №${n}`,
   renewAccess: 'Продовжити доступ',
-  restoreAccess: 'Відновити доступ',
+  restoreAccess: RESTORE_ACCESS_LABEL,
   tryAgain: 'Спробувати ще раз',
   joinWaitlist: 'Залишити заявку',
   shareTest: 'Поділитись тестом',

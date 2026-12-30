@@ -49,7 +49,6 @@ import {
 import { trackAbTestEvent } from './analytics.js'
 import {
   buildWebAppButton,
-  resolveBrowserTestUrlOrNull,
 } from './buttons.js'
 import { scheduleFollowups } from './scheduler.js'
 import { getUpcomingZoomBookingView } from '@/modules/zoom/service.js'
@@ -122,7 +121,6 @@ export async function sendActionMessage(
   const selectedAnswerId =
     progress.answers.find((item) => item.question_id === questionId)
       ?.answer_id ?? null
-  const browserUrl = resolveBrowserTestUrlOrNull()
   const miniAppButton = buildWebAppButton(UI_COPY.miniApp, '/ab-test')
   const text = bold(question.prompt)
 
@@ -139,16 +137,7 @@ export async function sendActionMessage(
     reply_markup: {
       inline_keyboard: [
         answerRow,
-        ...(miniAppButton || browserUrl
-          ? [
-              [
-                ...(miniAppButton ? [miniAppButton] : []),
-                ...(browserUrl
-                  ? [{ text: UI_COPY.browser, url: browserUrl }]
-                  : []),
-              ],
-            ]
-          : []),
+        ...(miniAppButton ? [[miniAppButton]] : []),
       ],
     },
   }

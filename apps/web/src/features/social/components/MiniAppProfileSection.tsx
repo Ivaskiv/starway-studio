@@ -1,7 +1,9 @@
 import { getRealEmail } from '@/features/auth/utils/email'
 import MiniAppAddEmail from './MiniAppAddEmail'
+import ProfileRow from './ProfileRow'
+import { PATH_TEXT } from '@/features/gamification/content/pathContent'
 import GamificationWidget from '@/features/gamification/components/GamificationWidget'
-import { ArrowRight, CreditCard, Settings, UserRound } from 'lucide-react'
+import { CreditCard, Route, Settings, UserRound } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 
 import { useAppSelector } from '@/app/hooks'
@@ -12,10 +14,8 @@ import PathScreen from '@/features/gamification/components/PathScreen'
 import MiniAppSubscriptionPanel from '@/features/social/components/MiniAppSubscriptionPanel'
 import { useGetTrialStatusQuery } from '@/features/trial/services/trial.api'
 import { TRIAL_TOTAL_DAYS } from '@/features/trial/utils/trialProgress'
-import { useMemo, useRef } from 'react'
+import { useMemo } from 'react'
 import AppFeedbackCard from '@/features/feedback/components/AppFeedbackCard'
-import { useGenerateDeepLinkMutation } from '@/features/auth/services/deeplinks.api'
-import toast from 'react-hot-toast'
 
 interface MiniAppProfileSectionProps {
   displayName: string
@@ -29,52 +29,6 @@ export default function MiniAppProfileSection({
   const navigate = useNavigate()
   const user = useAppSelector(selectCurrentUser)
   const userId = user?.id ?? ''
-  const [generateDeepLink, { isLoading: isOpeningWeb }] = useGenerateDeepLinkMutation()
-  const openingWebRef = useRef(false)
-
-  const handleOpenWebAccount = async () => {
-    if (!userId || openingWebRef.current) return
-
-    const telegram = (window as Window & {
-      Telegram?: {
-        WebApp?: {
-          openLink?: (url: string) => void
-        }
-      }
-    }).Telegram?.WebApp
-
-    if (!telegram?.openLink) {
-      toast.error('Відкрий профіль через Telegram')
-      return
-    }
-
-    openingWebRef.current = true
-
-    try {
-      const result = await generateDeepLink({
-        action: 'magic_login',
-        source: 'miniapp',
-        target: 'web',
-        path: '/app/dashboard',
-      }).unwrap()
-
-      const url = new URL(result.webUrl)
-
-      if (url.origin !== window.location.origin) {
-        throw new Error('INVALID_WEB_ORIGIN')
-      }
-
-      if (url.pathname !== '/app/dashboard' || !url.searchParams.get('dl')) {
-        throw new Error('INVALID_WEB_LOGIN_LINK')
-      }
-
-      telegram.openLink(url.toString())
-    } catch {
-      toast.error('Не вдалося відкрити вебкабінет')
-    } finally {
-      openingWebRef.current = false
-    }
-  }
   const { accessControl, subscription } = useSystemState()
   const { data: trial } = useGetTrialStatusQuery(undefined, { skip: !userId })
   const { data: connections } = useGetConnectionsQuery(undefined, { skip: !userId })
@@ -230,10 +184,6 @@ export default function MiniAppProfileSection({
               </div>
             </div>
 
-            <p className="rounded-[18px] border border-[rgba(var(--accent-rgb),0.14)] bg-[rgba(var(--accent-rgb),0.08)] px-4 py-3 text-xs leading-5 text-[var(--text-secondary)]">
-              Глибші налаштування ще можна відкрити на сайті, але основний ритм і доступ у mini app вже видно тут.
-            </p>
-
             <button
               type="button"
               onClick={() => navigate('/miniapp/profile')}
@@ -272,9 +222,9 @@ export default function MiniAppProfileSection({
     <div className="space-y-4 px-4 pt-5">
       <div className="sr-only">{displayName}</div>
       <section className="dashboard-liquid-card overflow-hidden p-0">
-        <div className="dashboard-liquid-edge--top border-b border-[var(--border)] px-5 py-5">
+        <div className="px-5 py-5">
           <div className="flex items-center gap-4">
-            <div className="flex h-16 w-16 items-center justify-center rounded-[20px] border border-[rgba(var(--accent-rgb),0.18)] bg-[rgba(var(--accent-rgb),0.12)] text-xl font-medium text-[var(--text-primary)]">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border border-[rgba(var(--accent-soft-rgb),0.45)] text-xl font-medium text-[var(--text-primary)]">
               {initials}
             </div>
             <div className="min-w-0 flex-1">
@@ -288,42 +238,17 @@ export default function MiniAppProfileSection({
             </div>
           </div>
         </div>
-
-        <div className="space-y-3 px-5 py-4">
-          <GamificationWidget />
-
-          <div>
-            <div className="space-y-2">
-              <button
-                type="button"
-                disabled={!userId || isOpeningWeb}
-                onClick={handleOpenWebAccount}
-                className="btn-liquid-dashboard--ice min-h-11 w-full rounded-[18px] px-4 py-2.5 text-sm font-semibold disabled:opacity-50"
-              >
-                {isOpeningWeb ? 'ВІДКРИВАЄМО…' : 'ВІДКРИТИ ВЕБКАБІНЕТ'}
-              </button>
-              {quickActions.map((action) => (
-                <button
-                  key={action.label}
-                  type="button"
-                  onClick={action.onClick}
-                  className="flex w-full items-center gap-3 rounded-[18px] border border-[var(--border)] bg-[rgba(255,255,255,0.03)] px-3 py-2 text-left transition-all hover:border-[rgba(var(--accent-rgb),0.18)]"
-                >
-                  <span className="btn-icon h-9 w-9 text-[rgb(var(--accent-soft-rgb))]" aria-hidden="true">
-                    <action.icon className="h-4 w-4" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium text-[var(--text-primary)]">{action.label}</span>
-                    <span className="mt-0.5 block text-xs text-[var(--text-secondary)]">{action.sub}</span>
-                  </span>
-                  <ArrowRight className="h-4 w-4 text-[var(--text-muted)]" />
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
       </section>
-      <AppFeedbackCard />
+
+      <GamificationWidget />
+
+      <section className="dashboard-liquid-card divide-y divide-[var(--border)] overflow-hidden p-0" data-profile-list>
+        <ProfileRow icon={Route} title={PATH_TEXT.screenTitle} sub={PATH_TEXT.subtitle} onClick={() => navigate('/miniapp/profile?panel=path')} />
+        {quickActions.map((action) => (
+          <ProfileRow key={action.label} icon={action.icon} title={action.label} sub={action.sub} onClick={action.onClick} />
+        ))}
+        <AppFeedbackCard variant="row" />
+      </section>
     </div>
   )
 }

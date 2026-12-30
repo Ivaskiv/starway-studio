@@ -248,24 +248,6 @@ export default function MiniAppPage() {
     window.open(result.telegramUrl, '_blank', 'noopener,noreferrer')
   }
 
-  const handleOpenWebsiteSession = async () => {
-    const session = mentorContext === 'evening' ? 'evening' : mentorContext === 'morning' ? 'morning' : null
-    if (!session) return
-
-    const result = await generateDeepLink({
-      action: 'continue_flow',
-      source: 'miniapp',
-      target: 'web',
-      path: `/dashboard/cycle?session=${session}`,
-      payload: {
-        session,
-        date: new Date().toISOString(),
-      },
-    }).unwrap()
-
-    window.open(result.webUrl, '_blank', 'noopener,noreferrer')
-  }
-
   useEffect(() => {
     if (!userId || isBootstrappingAuth || leadEntryTrackedRef.current) {
       return
@@ -407,7 +389,6 @@ export default function MiniAppPage() {
             onChatInputChange={setChatInput}
             onSendMessage={sendMessage}
             onOpenTelegram={handleOpenTelegramSession}
-            onOpenWebsite={handleOpenWebsiteSession}
           />
         )}
 

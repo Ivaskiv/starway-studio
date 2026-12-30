@@ -32,21 +32,21 @@ function buildButtons(message: DeliveryMessage): ConversationButton[] {
     return message.ctaActions
       .map((action): ConversationButton | null => {
         if (action.mode === 'callback') {
-          return { kind: 'callback', label: action.text, value: action.url }
+          return { kind: 'callback', label: action.text, value: action.url, row: action.row }
         }
 
         if (action.mode === 'url') {
           return isSafeTelegramUrl(action.url)
-            ? { kind: 'url', label: action.text, value: action.url }
+            ? { kind: 'url', label: action.text, value: action.url, row: action.row }
             : null
         }
 
         if (isSafeTelegramWebAppUrl(action.url)) {
-          return { kind: 'web_app', label: action.text, value: action.url }
+          return { kind: 'web_app', label: action.text, value: action.url, row: action.row }
         }
 
         return isSafeTelegramUrl(action.url)
-          ? { kind: 'url', label: action.text, value: action.url }
+          ? { kind: 'url', label: action.text, value: action.url, row: action.row }
           : null
       })
       .filter((button): button is ConversationButton => Boolean(button))
@@ -69,22 +69,6 @@ function buildButtons(message: DeliveryMessage): ConversationButton[] {
   return isSafeTelegramUrl(message.ctaUrl)
     ? [{ kind: 'url', label: message.ctaText, value: message.ctaUrl }]
     : []
-}
-
-function mapButtonsToReplyMarkup(buttons: ConversationButton[]) {
-  if (!buttons.length) {
-    return undefined
-  }
-
-  return {
-    inline_keyboard: buttons.map((button) => [
-      button.kind === 'callback'
-        ? { text: button.label, callback_data: button.value }
-        : button.kind === 'web_app'
-          ? { text: button.label, web_app: { url: button.value } }
-          : { text: button.label, url: button.value },
-    ]),
-  }
 }
 
 function buildText(message: DeliveryMessage): TelegramMessage {

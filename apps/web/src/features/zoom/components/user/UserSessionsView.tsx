@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CalendarClock, CalendarX, History, X, type LucideIcon } from 'lucide-react';
+import { CalendarClock, CalendarPlus, CalendarX, History, X, type LucideIcon } from 'lucide-react';
 import type { MicroTask } from '@/features/microTask/types/types';
 import { useMicroTasks } from '@/features/microTask/hooks/useMicroTasks';
 import { MicroTaskCard } from '@/features/microTask/components/MicroTaskCard';
@@ -58,7 +58,7 @@ export function UserSessionsView({ model }: { model: UserZoomPanelModel }) {
   }
 
   return (
-    <section className="min-w-0">
+    <section className="min-w-0 pb-20">
       <UserCreateModal model={model} />
 
       <div className="rounded-[22px] border border-white/[0.08] bg-black/[0.12] p-2.5">
@@ -79,6 +79,16 @@ export function UserSessionsView({ model }: { model: UserZoomPanelModel }) {
           headerSlot={<SessionFilterIcons model={model} />}
         />} />
       </div>
+      <button
+        type="button"
+        data-user-booking-fab="primary"
+        title="Записатися на сесію"
+        aria-label="Записатися на сесію"
+        onClick={openIndividualSlotSelection}
+        className="fixed bottom-28 right-4 z-[80] flex h-12 w-12 items-center justify-center rounded-full border border-[rgba(var(--accent-soft-rgb),0.7)] bg-[var(--surface)] text-[var(--text-primary)] shadow-lg transition-colors hover:border-[var(--text-primary)]"
+      >
+        <CalendarPlus aria-hidden="true" className="h-5 w-5" />
+      </button>
     </section>
   );
 }

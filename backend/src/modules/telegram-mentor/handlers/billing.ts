@@ -1,40 +1,70 @@
 import { prisma } from '../../../db/client.js'
 import { sendDedupedTelegramMessage } from '../../../lib/telegram.js'
 import { stankeyManifest } from '@/products/stankey/product.manifest.js'
+import { stankeyContent } from '@/products/stankey/config/stankey.content.js'
+import { absystemButtons } from '@/products/absystem/config/content.js'
+import { getTelegramProductContext } from '@/content/telegram.product-context.js'
 import { createWayForPayCheckout, type StankeyPlanId } from '../../subscriptions/payments/wayforpay/checkout.js'
 import type { Context } from 'telegraf'
-import { getTelegramProductContext } from '@/content/telegram.product-context.js'
-import { buildRecoveryCopy, resolveConversationProfile } from '../../../core/state-machine/conversationPresentation.js'
-import { resolveRelationshipMemory } from '../../../core/memory/relationshipMemory.js'
-import { absystemContent } from '@/products/absystem/config/content.js'
-import { withDevTestPaymentButton } from '../keyboards.js'
+import type { InlineKeyboardMarkup } from 'telegraf/types'
 import { planMessage } from '../conversation/delivery/planDelivery.js'
 
-function buildPlansKeyboard() {
-  const context = getTelegramProductContext('stankey')
-  return {
-    inline_keyboard: withDevTestPaymentButton(stankeyManifest.pricing.plans.map((plan) => ([
-      {
-        text: `${context.cta.buy} · ${plan.title} · ${plan.price} ${stankeyManifest.pricing.currency}`,
-        callback_data: `pay_stankey_${plan.id}`,
-      },
-    ]))),
-  }
+type BillingMarkup = InlineKeyboardMarkup
+
+const billingCopy = stankeyContent.telegram.billing
+const CURRENCY_SYMBOLS: Record<string, string> = { UAH: '₴' }
+
+function formatAmount(amount: number, currency: string): string {
+  return `${new Intl.NumberFormat('uk-UA').format(amount)} ${CURRENCY_SYMBOLS[currency] ?? currency}`
 }
 
-export async function handleBillingPaywall(ctx: Context, userId: string) {
-  const context = getTelegramProductContext('stankey')
-  const profile = resolveConversationProfile('stankey')
-  const relationship = await resolveRelationshipMemory(userId, 'stankey').catch(() => null)
-  await planMessage(ctx, 'ctx.reply', 'billing_paywall',
-    [
-    absystemContent.subscription.restore,
-    ...(relationship?.lastMeaningfulGoal ? [`Пам'ятаю твій фокус: ${relationship.lastMeaningfulGoal}`] : []),
-    ...(relationship?.repeatedPostponedAction ? [`Повторюється вузол: ${relationship.repeatedPostponedAction}`] : []),
-    ...context.copy.payment,
-    profile.upgradeLead,
-  ].join('\n'),
-  buildPlansKeyboard())
+// Saving of the quarterly plan versus the same number of single months, derived from the manifest.
+function resolveQuarterlySaving(): { planId: StankeyPlanId; title: string; saving: number } | null {
+  const plans = stankeyManifest.pricing.plans
+  const monthly = plans.find((plan) => plan.id === 'monthly')
+  const quarterly = plans.find((plan) => plan.id === 'quarterly')
+  if (!monthly || !quarterly || !monthly.durationDays || !quarterly.durationDays) return null
+  const saving = monthly.price * (quarterly.durationDays / monthly.durationDays) - quarterly.price
+  return saving > 0 ? { planId: quarterly.id, title: quarterly.title, saving } : null
+}
+
+function buildPlansKeyboard(): BillingMarkup {
+  const currency = stankeyManifest.pricing.currency
+  const better = resolveQuarterlySaving()
+  const rows: BillingMarkup['inline_keyboard'] = stankeyManifest.pricing.plans.map((plan) => ([
+    {
+      text: `${plan.title} · ${formatAmount(plan.price, currency)}${better?.planId === plan.id ? ` · ${billingCopy.betterTag}` : ''}`,
+      callback_data: `pay_stankey_${plan.id}`,
+    },
+  ]))
+  rows.push([{ text: stankeyContent.telegram.buttons.notNow, callback_data: 'dismiss_task' }])
+  return { inline_keyboard: rows }
+}
+
+// A button tap updates the message in place; a message that cannot be edited falls back to a new one.
+async function showBillingScreen(ctx: Context, transition: string, text: string, markup: BillingMarkup) {
+  if (ctx.callbackQuery?.message) {
+    try {
+      await planMessage(ctx, 'ctx.editMessageText', transition, text, markup)
+      return
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      if (reason.includes('message is not modified')) return
+    }
+  }
+  await planMessage(ctx, 'ctx.reply', transition, text, markup)
+}
+
+export async function handleBillingPaywall(ctx: Context, _userId: string) {
+  const better = resolveQuarterlySaving()
+  const currency = stankeyManifest.pricing.currency
+  const lines = [
+    `<b>${absystemButtons.restoreAccess}</b>`,
+    '',
+    ...billingCopy.paywallLines,
+    ...(better ? ['', billingCopy.savingLine(better.title, formatAmount(better.saving, currency))] : []),
+  ]
+  await showBillingScreen(ctx, 'billing_paywall', lines.join('\n'), buildPlansKeyboard())
 }
 
 export async function handleBillingCheckout(ctx: Context, userId: string, planId: StankeyPlanId) {
@@ -55,23 +85,16 @@ export async function handleBillingCheckout(ctx: Context, userId: string, planId
     plan: planId,
   })
 
-  const context = getTelegramProductContext('stankey')
-  const relationship = await resolveRelationshipMemory(userId, 'stankey').catch(() => null)
-  const copy = buildRecoveryCopy('payment_interrupted', resolveConversationProfile('stankey'), {
-    relationship,
-  })
-  await planMessage(
+  const planTitle = stankeyManifest.pricing.plans.find((plan) => plan.id === checkout.planId)?.title ?? ''
+  await showBillingScreen(
     ctx,
-    'ctx.reply',
     'billing_checkout',
-    `${absystemContent.errors.paymentInterrupted.title}\n${copy.body}\nОплата відкривається зараз: ${checkout.amount} ${checkout.currency}.`,
+    billingCopy.checkoutLines(planTitle, formatAmount(checkout.amount, checkout.currency)).join('\n'),
     {
-      inline_keyboard: withDevTestPaymentButton([[
-        {
-          text: context.cta.buy,
-          url: checkout.checkoutUrl,
-        },
-      ]]),
+      inline_keyboard: [
+        [{ text: billingCopy.goToPay, url: checkout.checkoutUrl }],
+        [{ text: billingCopy.changePlan, callback_data: 'open_paid_checkout' }],
+      ],
     },
   )
 
@@ -79,7 +102,6 @@ export async function handleBillingCheckout(ctx: Context, userId: string, planId
 }
 
 export async function sendBillingSuccessTelegramMessage(userId: string) {
-  const context = getTelegramProductContext('stankey')
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: {
@@ -100,13 +122,11 @@ export async function sendBillingSuccessTelegramMessage(userId: string) {
 
   return sendDedupedTelegramMessage(
     chatId,
-    context.copy.activation.join('\n'),
+    getTelegramProductContext('stankey').copy.activation.join('\n'),
     {
       reply_markup: {
         inline_keyboard: [
-          [{ text: context.cta.openRoom, callback_data: 'open_course' }],
-          [{ text: context.cta.continue, callback_data: 'continue_ai_mentor' }],
-          [{ text: context.cta.continueLesson, callback_data: 'open_practices' }],
+          [{ text: billingCopy.openStarway, callback_data: 'open_course' }],
         ],
       },
     },
