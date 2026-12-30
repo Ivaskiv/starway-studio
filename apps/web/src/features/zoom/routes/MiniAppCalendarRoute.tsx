@@ -5,6 +5,8 @@ import MiniAppLayout from '@/components/miniapp/MiniAppLayout'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { CoachZoomPanel } from '../CoachZoomPanel'
 import { UserZoomPanel } from '../UserZoomPanel'
+import { TOUR_TEXT } from '@/features/guide/content/tourContent'
+import { requestGuideTour } from '@/features/guide/guideTourState'
 import { isCoachRole } from '../utils/zoomCalendarRoute.utils'
 
 // Canonical Telegram Zoom owner: render USER calendar without Focus gating; protect actions by entitlement and retain this MiniAppLayout → panel ownership (never route via ZoomCalendarPage or add another owner).
@@ -26,7 +28,7 @@ export default function MiniAppCalendarRoute() {
   const isRestoringSession = authRestoreStatus === 'idle' || authRestoreStatus === 'restoring'
 
   const roleSwitch = canSwitchZoomRole ? (
-    <div className="mb-3 grid grid-cols-2 gap-2 rounded-xl border border-white/10 bg-white/[0.04] p-1">
+    <div className="mb-3 grid grid-cols-3 gap-2 rounded-xl border border-white/10 bg-white/[0.04] p-1">
       {(['user', 'coach'] as const).map((zoomRole) => {
         const active = zoomRole === (isCoach ? 'coach' : 'user')
         return (
@@ -48,6 +50,13 @@ export default function MiniAppCalendarRoute() {
           </button>
         )
       })}
+      <button
+        type="button"
+        onClick={requestGuideTour}
+        className="rounded-lg px-3 py-2 text-xs font-semibold text-white/55 transition hover:bg-white/[0.06] hover:text-white"
+      >
+        {TOUR_TEXT.devButton}
+      </button>
     </div>
   ) : null
 

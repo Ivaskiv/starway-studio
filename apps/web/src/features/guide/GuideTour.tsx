@@ -9,13 +9,13 @@ import { useGetGuideProgressQuery, useSaveGuideProgressMutation } from './servic
 const AUTO_OPEN_DELAY_MS = 700
 
 /** Mini App tour in a centered modal: opens once by itself, can be skipped and started again from the Profile. */
-export default function GuideTour() {
+export default function GuideTour({ autoOpen: allowAutoOpen = true }: { autoOpen?: boolean }) {
   const { data, isSuccess } = useGetGuideProgressQuery()
   const [save] = useSaveGuideProgressMutation()
   const [open, setOpen] = useState(false)
   const [step, setStep] = useState(0)
   const current = data?.items.find(item => item.excursion === TOUR_EXCURSION)?.state
-  const autoOpen = shouldAutoOpenTour(isSuccess, current)
+  const autoOpen = allowAutoOpen && shouldAutoOpenTour(isSuccess, current)
 
   const persist = useCallback((action: TourAction, nextStep: number) => {
     const next = resolveTourSave(current, action, nextStep)

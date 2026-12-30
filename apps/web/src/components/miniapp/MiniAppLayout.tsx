@@ -316,7 +316,7 @@ export default function MiniAppLayout({
         </div>
       </div>
 
-      {navVariant === 'user' && location.pathname !== '/miniapp/daily-cycle' ? <GuideTour /> : null}
+      {location.pathname !== '/miniapp/daily-cycle' ? <GuideTour autoOpen={navVariant === 'user'} /> : null}
 
       <BottomNav
         activeTab={resolvedActiveTab}

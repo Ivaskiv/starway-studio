@@ -17,6 +17,7 @@ export const TOUR_TEXT = {
   done: 'Зрозуміло',
   profileRowTitle: 'Екскурсія по застосунку',
   profileRowSub: 'Коротко про розділи',
+  devButton: 'Екскурсія',
 } as const
 
 export const TOUR_STEPS: readonly TourStep[] = [
