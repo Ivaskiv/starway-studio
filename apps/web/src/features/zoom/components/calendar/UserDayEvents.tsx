@@ -1,8 +1,11 @@
 import type { DailyCycleEntry } from '@/features/daily-cycle/types/daily.types'
 import type { MicroTask } from '@/features/microTask/types/types'
 
+import { formatKyivTime, getKyivDateKey } from '../../utils/zoomDateTime.utils'
+
 import { StatusIcon, taskStatusLabel } from './StatusIcon'
 import { UserDayRow, UserDaySummaryLink } from './UserDayRow'
+import { getDailySessionState } from './userSessionPresentation'
 
 export interface UserDailyCycle {
   history: DailyCycleEntry[]
@@ -53,14 +56,23 @@ export function UserDailySessionRows({ dayKey, selectedDayKey, dailyCycle, daily
         const content = entry?.content
         const meta = content?.[session === 'morning' ? 'morningMeta' : 'eveningMeta'] as { completedAt?: string } | undefined
         const answers = content?.[session]
-        const state = meta?.completedAt ? 'Виконано' : answers && typeof answers === 'object' && Object.keys(answers).length ? 'У процесі' : 'Заплановано'
+        const time = session === 'morning' ? dailyCycle.morningTime : dailyCycle.eveningTime
+        const now = new Date()
+        const state = getDailySessionState({
+          completed: Boolean(meta?.completedAt),
+          hasAnswers: Boolean(answers && typeof answers === 'object' && Object.keys(answers).length),
+          dayKey,
+          todayKey: getKyivDateKey(now),
+          time,
+          nowTime: formatKyivTime(now),
+        })
         return (
           <UserDayRow
             key={session}
-            time={session === 'morning' ? dailyCycle.morningTime : dailyCycle.eveningTime}
+            time={time}
             title={session === 'morning' ? 'Ранкова сесія' : 'Вечірня сесія'}
-            status={<StatusIcon label={state} size="lg" />}
-            surfaceClassName="border-sky-400/30 bg-sky-500/10 text-white hover:brightness-110"
+            status={<StatusIcon label={state.label} size="lg" />}
+            surfaceClassName={state.tone.surface}
             to={`/miniapp/daily-cycle?session=${session}&date=${dayKey}`}
             dataAttrs={{ 'data-daily-session': session }}
           />

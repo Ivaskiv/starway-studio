@@ -1,16 +1,18 @@
 import type { LucideIcon } from 'lucide-react'
-import { AlertCircle, CheckCircle2, CircleDot, Clock3, MinusCircle, Target } from 'lucide-react'
+import { AlertCircle, CheckCircle2, CircleDot, Clock3, MinusCircle, PencilLine, Target } from 'lucide-react'
 
+import { STATUS_TONES } from './statusTones'
 import { StatusIconTip } from './StatusIconTip'
 
 // Status is shown as a coloured icon; the text stays for screen readers and the tooltip.
 export const STATUS_ICONS: Record<string, { Icon: LucideIcon; tone: string }> = {
-  'Виконано': { Icon: CheckCircle2, tone: 'text-emerald-300' },
-  'Заплановано': { Icon: Clock3, tone: 'text-sky-300' },
-  'У процесі': { Icon: CircleDot, tone: 'text-amber-300' },
-  'Активне': { Icon: Target, tone: 'text-violet-300' },
-  'Пропущено': { Icon: MinusCircle, tone: 'text-slate-400' },
-  'Прострочено': { Icon: AlertCircle, tone: 'text-rose-300' },
+  'Виконано': { Icon: CheckCircle2, tone: STATUS_TONES.done.icon },
+  'Заплановано': { Icon: Clock3, tone: STATUS_TONES.upcoming.icon },
+  'Очікує відповіді': { Icon: PencilLine, tone: STATUS_TONES.awaiting.icon },
+  'У процесі': { Icon: CircleDot, tone: STATUS_TONES.awaiting.icon },
+  'Активне': { Icon: Target, tone: STATUS_TONES.awaiting.icon },
+  'Пропущено': { Icon: MinusCircle, tone: STATUS_TONES.missed.icon },
+  'Прострочено': { Icon: AlertCircle, tone: STATUS_TONES.failed.icon },
 }
 
 export function StatusIcon({ label, size }: { label: string | undefined; size?: 'sm' | 'lg' }) {

@@ -487,7 +487,8 @@ describe('Zoom Calendar coach presentation', () => {
     expect(getUserDayIndicatorTone([])).toBe('bg-slate-400/70')
     expect(getUserDayIndicatorTone([session()])).toBe('bg-sky-400')
     expect(getUserDayIndicatorTone([session({ isMyBooking: true })])).toBe('bg-emerald-400')
-    expect(getUserDayIndicatorTone([session({ isMyBooking: true }), session({ commerceStatus: 'APPROVED_PENDING_PAYMENT' })])).toBe('bg-rose-400')
+    expect(getUserDayIndicatorTone([session({ isMyBooking: true }), session({ commerceStatus: 'APPROVED_PENDING_PAYMENT' })])).toBe('bg-amber-300')
+    expect(getUserDayIndicatorTone([session({ isMyBooking: true }), session({ commerceStatus: 'REJECTED' })])).toBe('bg-rose-400')
   })
 
   it('renders coach week mode as a vertical day list with one session under its day', async () => {

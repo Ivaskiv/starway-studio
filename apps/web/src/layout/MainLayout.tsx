@@ -139,8 +139,8 @@ export default function MainLayout({
     if (normalizedPathname.startsWith('/dashboard/cycle')) {
       const search = new URLSearchParams(location.search)
       const session = search.get('session')
-      if (session === 'evening') return '/miniapp/mentor?context=evening'
-      if (session === 'morning') return '/miniapp/mentor?context=morning'
+      if (session === 'evening') return '/miniapp/daily-cycle?session=evening'
+      if (session === 'morning') return '/miniapp/daily-cycle?session=morning'
       return '/miniapp/mentor'
     }
     if (normalizedPathname.startsWith('/dashboard/ai-mentor')) return '/miniapp/mentor'

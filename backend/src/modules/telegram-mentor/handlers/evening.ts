@@ -3,7 +3,7 @@ import type { Context } from 'telegraf'
 import { postEveningAction } from '../api/client.js'
 import { getAccessAwareAppReplyMarkupForContext } from './start.js'
 import { answerQuestion, startQuestionSession } from './questionFlow.js'
-import { renderDecisionUnlessAllowed } from '../services/delivery/decision-transport.js'
+import { renderDecisionUnlessDailySessionOpen } from '../services/delivery/decision-transport.js'
 import { planMessage } from '../conversation/delivery/planDelivery.js'
 
 export async function handleEvening(ctx: Context) {
@@ -11,7 +11,7 @@ export async function handleEvening(ctx: Context) {
   if (!chatId) return
 
   try {
-    if (await renderDecisionUnlessAllowed(ctx, 'evening_requested', ['show_product', 'resume_session'])) {
+    if (await renderDecisionUnlessDailySessionOpen(ctx, 'evening')) {
       return
     }
 

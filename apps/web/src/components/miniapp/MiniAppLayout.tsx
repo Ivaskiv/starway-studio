@@ -7,6 +7,7 @@ import BottomNav, {
   type BottomNavVariant,
 } from '@/components/miniapp/BottomNav'
 import { useSystemState } from '@/features/auth/hooks/useSystemState'
+import GuideTour from '@/features/guide/GuideTour'
 import type { MiniAppPageId } from '@/features/social/types/miniapp'
 import DashboardSideRails from '@/layout/DashboardSideRails'
 
@@ -30,8 +31,8 @@ const COACH_ZOOM_ROUTE = '/miniapp/zoom-calendar?zoomRole=coach'
 const START_PARAM_ROUTE_MAP: Readonly<Record<string, string>> = {
   home: '/miniapp/zoom-calendar',
   ai: '/miniapp/mentor',
-  ai_morning: '/miniapp/mentor?context=morning',
-  ai_evening: '/miniapp/mentor?context=evening',
+  ai_morning: '/miniapp/daily-cycle?session=morning',
+  ai_evening: '/miniapp/daily-cycle?session=evening',
   task: '/miniapp/mentor?section=tasks',
   tasks: '/miniapp/mentor?section=tasks',
   planner: '/miniapp/mentor?section=tasks',
@@ -314,6 +315,8 @@ export default function MiniAppLayout({
           {children}
         </div>
       </div>
+
+      {navVariant === 'user' && location.pathname !== '/miniapp/daily-cycle' ? <GuideTour /> : null}
 
       <BottomNav
         activeTab={resolvedActiveTab}

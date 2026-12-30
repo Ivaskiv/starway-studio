@@ -1,9 +1,11 @@
+import { TOUR_TEXT } from '@/features/guide/content/tourContent'
+import { requestGuideTour } from '@/features/guide/guideTourState'
 import { getRealEmail } from '@/features/auth/utils/email'
 import MiniAppAddEmail from './MiniAppAddEmail'
 import ProfileRow from './ProfileRow'
 import { PATH_TEXT } from '@/features/gamification/content/pathContent'
 import GamificationWidget from '@/features/gamification/components/GamificationWidget'
-import { CreditCard, Route, Settings, UserRound } from 'lucide-react'
+import { CreditCard, Compass, Route, Settings, UserRound } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 
 import { useAppSelector } from '@/app/hooks'
@@ -247,6 +249,7 @@ export default function MiniAppProfileSection({
         {quickActions.map((action) => (
           <ProfileRow key={action.label} icon={action.icon} title={action.label} sub={action.sub} onClick={action.onClick} />
         ))}
+        <ProfileRow icon={Compass} title={TOUR_TEXT.profileRowTitle} sub={TOUR_TEXT.profileRowSub} onClick={requestGuideTour} />
         <AppFeedbackCard variant="row" />
       </section>
     </div>

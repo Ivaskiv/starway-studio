@@ -43,7 +43,7 @@ describe('MiniAppProfileSection path panel', () => {
     navigate.mockClear()
     const { container, unmount } = await renderPanel(null)
     const rows = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-profile-list] [data-profile-row]'))
-    expect(rows.map(row => row.dataset.profileRow)).toEqual(['Мій шлях', 'Плани і доступ', 'Мої дані', 'Налаштування', 'Залишити відгук'])
+    expect(rows.map(row => row.dataset.profileRow)).toEqual(['Мій шлях', 'Плани і доступ', 'Мої дані', 'Налаштування', 'Екскурсія по застосунку', 'Залишити відгук'])
     expect(container.textContent).not.toContain('Відкрити шлях')
     await act(async () => rows[0].click())
     expect(navigate).toHaveBeenCalledWith('/miniapp/profile?panel=path')

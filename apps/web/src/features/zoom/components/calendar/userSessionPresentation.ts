@@ -5,12 +5,39 @@ import type { ZoomCalendarSession } from '../../zoom.types'
 import { getNormalizedSessionType, getSessionMeta, isPastDate } from '../../zoom.utils'
 import { KYIV_TIMEZONE } from '../../utils/zoomDateTime.utils'
 
+import { STATUS_TONES, type StatusTone } from './statusTones'
+
 export function getUserDayIndicatorTone(sessions: ZoomCalendarSession[]): string {
-  if (sessions.length === 0) return 'bg-slate-400/70'
-  if (sessions.some((session) => session.status === 'CANCELLED' || ['REQUESTED', 'APPROVED_PENDING_PAYMENT', 'REJECTED', 'EXPIRED', 'CANCELLED'].includes(session.commerceStatus ?? ''))) return 'bg-rose-400'
-  if (sessions.some((session) => session.status === 'ACTIVE' || session.commerceStatus === 'PAID' || session.isMyBooking)) return 'bg-emerald-400'
-  if (sessions.some((session) => session.status === 'SCHEDULED')) return 'bg-sky-400'
-  return 'bg-slate-400/70'
+  if (sessions.length === 0) return STATUS_TONES.missed.dot
+  if (sessions.some((session) => session.status === 'CANCELLED' || ['REJECTED', 'EXPIRED', 'CANCELLED'].includes(session.commerceStatus ?? ''))) return STATUS_TONES.failed.dot
+  if (sessions.some((session) => ['REQUESTED', 'APPROVED_PENDING_PAYMENT'].includes(session.commerceStatus ?? ''))) return STATUS_TONES.awaiting.dot
+  if (sessions.some((session) => session.status === 'ACTIVE' || session.commerceStatus === 'PAID' || session.isMyBooking)) return STATUS_TONES.done.dot
+  if (sessions.some((session) => session.status === 'SCHEDULED')) return STATUS_TONES.upcoming.dot
+  return STATUS_TONES.missed.dot
+}
+
+export interface DailySessionStateInput {
+  completed: boolean
+  hasAnswers: boolean
+  dayKey: string
+  todayKey: string
+  /** Session start, `HH:mm` in Kyiv time. */
+  time: string
+  /** Current time, `HH:mm` in Kyiv time. */
+  nowTime: string
+}
+
+export interface DailySessionState {
+  label: 'Виконано' | 'У процесі' | 'Очікує відповіді' | 'Заплановано' | 'Пропущено'
+  tone: StatusTone
+}
+
+/** Morning/evening session state: waiting for the user's answers once the session time has come. */
+export function getDailySessionState({ completed, hasAnswers, dayKey, todayKey, time, nowTime }: DailySessionStateInput): DailySessionState {
+  if (completed) return { label: 'Виконано', tone: STATUS_TONES.done }
+  if (dayKey < todayKey) return { label: 'Пропущено', tone: STATUS_TONES.missed }
+  if (dayKey > todayKey || nowTime < time) return { label: 'Заплановано', tone: STATUS_TONES.upcoming }
+  return { label: hasAnswers ? 'У процесі' : 'Очікує відповіді', tone: STATUS_TONES.awaiting }
 }
 
 export function getUserDayCountLabel(count: number): string {

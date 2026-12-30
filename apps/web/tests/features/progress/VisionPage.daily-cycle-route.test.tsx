@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({ view: {} as any, sessionStatus: 'authenticated', mentorLocked: true, paid: true, cycleDays: 1, yesterday: null as any, entry: { id: 'entry-1', content: { morning: { identity: 'Збережена відповідь' }, morningMeta: { lastQuestionIndex: 0 } } } }))
+vi.mock('@/features/guide/GuideTour', () => ({ default: () => null }))
 vi.mock('@/features/progress/services/progress.api', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useGetRetestHistoryQuery: () => ({
