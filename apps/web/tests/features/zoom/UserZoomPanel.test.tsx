@@ -772,7 +772,8 @@ describe('UserZoomPanel', () => {
       onFindAvailableSlots: () => void
     }
     calendarProps.onFindAvailableSlots()
-    expect(mockNavigate).toHaveBeenCalledWith('/miniapp/profile?panel=subscription')
+    // The user gets an explanation first; the plans page opens only from the notice button.
+    expect(mockNavigate).not.toHaveBeenCalled()
   })
 
   it('keeps free inventory exclusively in the existing date/time booking flow', () => {

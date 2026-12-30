@@ -9,6 +9,7 @@ import { useGetTrialStatusQuery } from '@/features/trial/services/trial.api'
 import { SUBSCRIPTION_BADGE_CLASS, SUBSCRIPTION_PLANS } from '@/features/subscription/constants/plans'
 import { initiateSubscriptionCheckout, runSuperadminSubscriptionTest } from '@/features/subscription/utils/subscriptionCheckout'
 import { usePermissions } from '@/hooks/usePermissions'
+import { PATH_CARD, PATH_EYEBROW, PATH_GLOW, PATH_THEME } from '@/features/gamification/components/pathTheme'
 
 interface MiniAppSubscriptionPanelProps {
   panel?: 'subscription' | 'level_up' | null
@@ -43,7 +44,7 @@ export default function MiniAppSubscriptionPanel({
   const title = panel === 'level_up' ? 'Онови доступ і рухайся далі' : 'Доступ і плани'
   const subtitle = panel === 'level_up'
     ? 'Щоб не втратити ритм і звіти, обери формат доступу, який підходить тобі зараз.'
-    : 'Після Telegram-кнопки ти вже всередині Starway. Тут можна одразу подивитись плани і продовжити без повторного входу.'
+    : 'Обери формат доступу, який підходить тобі зараз. Твої дані, ритм і прогрес збережені.'
 
   const handleOpenWebsitePlan = async (planId: string) => {
     try {
@@ -79,15 +80,15 @@ export default function MiniAppSubscriptionPanel({
   }
 
   return (
-    <div className="space-y-4 px-4 pt-5">
-      <section className="dashboard-liquid-card overflow-hidden p-0">
-        <div className="dashboard-liquid-edge--top border-b border-[var(--border)] px-5 py-5">
+    <div className={`space-y-4 px-4 pb-6 pt-5 ${PATH_THEME} ${PATH_GLOW}`}>
+      <section className={`${PATH_CARD} overflow-hidden`}>
+        <div className="border-b border-[var(--border)] px-5 py-5">
           <div className="flex items-start gap-3">
             <span className="btn-icon h-11 w-11 text-[rgb(var(--accent-soft-rgb))]" aria-hidden="true">
               <Crown className="h-5 w-5" />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="text-[11px] uppercase tracking-[0.22em] text-[rgb(var(--accent-soft-rgb))]">Starway plans</p>
+              <p className={PATH_EYEBROW}>ПІДПИСКА</p>
               <h2 className="mt-2 text-xl font-medium text-[var(--text-primary)]">{title}</h2>
               <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">{subtitle}</p>
             </div>
@@ -103,15 +104,15 @@ export default function MiniAppSubscriptionPanel({
                 {isPaidAccess
                   ? `Місячний період · день ${monthlyDay || 1}`
                   : trialDaysLeft > 0
-                    ? `Тріал ще активний. Залишилось приблизно ${trialDaysLeft} дн.`
-                    : 'Тріал завершився або доступ не активний. Обери план, щоб продовжити ABsystem без втрати контексту.'}
+                    ? `Пробний період ще активний. Залишилось приблизно ${trialDaysLeft} дн.`
+                    : 'Пробний період завершився або доступ не активний. Обери план, щоб продовжити без втрати прогресу.'}
               </p>
             </div>
               <span className="rounded-full border border-[rgba(var(--accent-rgb),0.16)] bg-[rgba(var(--accent-rgb),0.10)] px-3 py-1 text-[11px] font-medium text-[rgb(var(--accent-soft-rgb))]">
                 {isPaidAccess
                   ? `Підписка · день ${monthlyDay || 1}`
                   : trialDaysLeft > 0
-                    ? `Trial · ${trialDaysLeft} дн.`
+                    ? `Пробний · ${trialDaysLeft} дн.`
                     : 'Потрібно оновити'}
               </span>
             </div>
@@ -128,10 +129,8 @@ export default function MiniAppSubscriptionPanel({
               <article
                 key={plan.id}
                 className={[
-                  'overflow-hidden rounded-[24px] border px-4 py-4 transition-all duration-300',
-                  plan.highlighted
-                    ? 'border-[rgba(181,120,255,0.22)] bg-[rgba(181,120,255,0.08)]'
-                    : 'border-[var(--border)] bg-[rgba(255,255,255,0.03)]',
+                  `${PATH_CARD} overflow-hidden px-4 py-4 transition-all duration-300`,
+                  plan.highlighted ? 'border-[rgba(79,140,255,0.45)]' : '',
                 ].join(' ')}
               >
                 <div className="flex items-start justify-between gap-3">
@@ -139,7 +138,7 @@ export default function MiniAppSubscriptionPanel({
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="text-lg font-medium text-[var(--text-primary)]">{plan.name}</h3>
                       {plan.badge ? (
-                        <span className={`rounded-full px-3 py-1 text-[11px] font-medium ${SUBSCRIPTION_BADGE_CLASS[plan.badgeColor || 'blue']}`}>
+                        <span className={`rounded-full px-3 py-1 text-[11px] font-medium ${SUBSCRIPTION_BADGE_CLASS.blue}`}>
                           {plan.badge}
                         </span>
                       ) : null}
@@ -173,7 +172,7 @@ export default function MiniAppSubscriptionPanel({
                     type="button"
                     onClick={() => { void handleOpenWebsitePlan(plan.id) }}
                     disabled={Boolean(isProcessing)}
-                    className="btn-liquid-dashboard--primary flex flex-1 items-center justify-center gap-2 rounded-[18px] px-4 py-3 text-sm font-medium disabled:opacity-60"
+                    className="hero-cta-primary flex flex-1 items-center justify-center gap-2 rounded-[18px] px-4 py-3 text-sm font-medium disabled:opacity-60"
                   >
                     {isProcessing === plan.id ? 'Відкриваємо…' : 'Купити підписку'}
                     <ChevronRight className="h-4 w-4" />

@@ -324,8 +324,8 @@ describe('routeTelegramTextMessage', () => {
       ctx,
       'ctx.reply',
       'conversation_engine_response',
-      'Я допомагаю з ФОКУСОМ, Zoom-практиками, прогресом і функціями ABSystem. Обери потрібний розділ у меню або напиши конкретне питання про платформу.',
-      undefined,
+      'Дякую за твоє повідомлення. Тут я допомагаю з ФОКУСОМ, Zoom-практиками і твоїм прогресом. Відкрий головне меню, і я покажу, з чого почати.',
+      { inline_keyboard: [[{ text: 'Головне меню', callback_data: 'return_main_menu' }]] },
     )
   })
 
@@ -341,8 +341,8 @@ describe('routeTelegramTextMessage', () => {
       ctx,
       'ctx.reply',
       'conversation_engine_response',
-      'Я допомагаю з ФОКУСОМ, Zoom-практиками, прогресом і функціями ABSystem. Обери потрібний розділ у меню або напиши конкретне питання про платформу.',
-      undefined,
+      'Дякую за твоє повідомлення. Тут я допомагаю з ФОКУСОМ, Zoom-практиками і твоїм прогресом. Відкрий головне меню, і я покажу, з чого почати.',
+      { inline_keyboard: [[{ text: 'Головне меню', callback_data: 'return_main_menu' }]] },
     )
   })
 

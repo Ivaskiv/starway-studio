@@ -2,8 +2,10 @@ import type { IAgentGateway } from '../../../ai/gateway/index.js'
 import type { Context } from 'telegraf'
 import {
   createConversationResponse,
+  type ConversationButton,
   type ConversationResponse,
 } from './types.js'
+import { GUIDE_WHATS_HERE } from '@/products/absystem/config/guide.js'
 import { telegramContentRegistry } from '../../content/contentRegistry.js'
 import {
   appendTelegramConversationTurn,
@@ -39,6 +41,10 @@ type DecisionTelemetry = {
 }
 
 const DEMO_BOOKING_URL = resolveTelegramSupportUrl()
+
+function buildScopeFallbackButtons(): ConversationButton[] {
+  return [{ label: GUIDE_WHATS_HERE.buttons.menu, kind: 'callback', value: 'return_main_menu' }]
+}
 
 function buildScopeFallbackReply(): string {
   return telegramContentRegistry.replies.scopeFallback
@@ -108,6 +114,7 @@ export async function resolveIntelligenceConversationResponse(
   if (input.messageType === 'UNKNOWN') {
     return createConversationResponse({
       text: buildScopeFallbackReply(),
+      buttons: buildScopeFallbackButtons(),
       telemetry: {
         scenario: 'scope_fallback',
         fallbackActivated: true,
@@ -261,6 +268,7 @@ export async function resolveIntelligenceConversationResponse(
 
   return createConversationResponse({
     text: buildScopeFallbackReply(),
+    buttons: buildScopeFallbackButtons(),
     telemetry: {
       scenario: 'assistant_unavailable',
       fallbackActivated: true,

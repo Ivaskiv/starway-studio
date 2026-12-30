@@ -8,6 +8,7 @@ import { useGetDailyHistoryQuery } from '@/features/daily-cycle/services/daily.a
 
 import ZoomCalendar from '../calendar/Calendar';
 import { UserCreateModal } from './UserCreateModal';
+import { BookingAccessNotice } from './BookingAccessNotice';
 import { BOOKING_FAB_LABEL } from '../../content/bookingLabels';
 import type { UserZoomPanelModel } from '../../UserZoomPanel';
 
@@ -31,7 +32,9 @@ export function UserSessionsView({ model }: { model: UserZoomPanelModel }) {
   } = model;
   const navigate = useNavigate()
   // Actions that need a subscription lead to the plans page; they never start a payment on their own.
+  const [accessNoticeOpen, setAccessNoticeOpen] = useState(false)
   const openPlans = () => navigate('/miniapp/profile?panel=subscription')
+  const showAccessNotice = () => setAccessNoticeOpen(true)
   const canAccessDaily = accessState?.accessControl?.hasSubscription === true
   const { data: dailyHistory } = useGetDailyHistoryQuery(undefined, { skip: !canAccessDaily })
   // The backend exposes only the one trial-eligible Monday group practice for
@@ -51,7 +54,7 @@ export function UserSessionsView({ model }: { model: UserZoomPanelModel }) {
 
   const openIndividualSlotSelection = () => {
     if (zoomAccess?.hasFocus === false) {
-      openPlans()
+      showAccessNotice()
       return
     }
     setActiveSessionsTab('all')
@@ -60,7 +63,7 @@ export function UserSessionsView({ model }: { model: UserZoomPanelModel }) {
 
   const openBookingMenu = () => {
     if (zoomAccess?.hasFocus === false) {
-      openPlans()
+      showAccessNotice()
       return
     }
     setActiveSessionsTab('all')
@@ -70,6 +73,7 @@ export function UserSessionsView({ model }: { model: UserZoomPanelModel }) {
   return (
     <section className="min-w-0 pb-20">
       <UserCreateModal model={model} />
+      {accessNoticeOpen ? <BookingAccessNotice expiredAt={zoomAccess?.expiresAt ?? null} onClose={() => setAccessNoticeOpen(false)} onOpenPlans={() => { setAccessNoticeOpen(false); openPlans() }} /> : null}
 
       <div className="rounded-[22px] border border-white/[0.08] bg-black/[0.12] p-2.5">
         <UserCalendarTasks render={(activities, onOpenActivity) => <ZoomCalendar
@@ -84,7 +88,7 @@ export function UserSessionsView({ model }: { model: UserZoomPanelModel }) {
           hasFocusAccess={canBookVisibleGroupPractice}
           dailyCycleState={accessState ? undefined : isAccessError ? 'error' : 'loading'}
           dailyCycle={canAccessDaily ? { history: dailyHistory ?? [], morningTime: user?.settings?.notifications?.morningTime ?? '09:00', eveningTime: user?.settings?.notifications?.eveningTime ?? '21:00', timezone: user?.settings?.notifications?.timezone ?? 'Europe/Kyiv' } : undefined}
-          onRestrictedGroupAction={openPlans}
+          onRestrictedGroupAction={showAccessNotice}
           onFindAvailableSlots={openIndividualSlotSelection}
           headerSlot={<SessionFilterIcons model={model} />}
         />} />

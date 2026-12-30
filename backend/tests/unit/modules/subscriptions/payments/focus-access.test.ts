@@ -97,6 +97,28 @@ describe('getUserAccessState', () => {
     expect(mockProductSubscriptionFindFirst).toHaveBeenCalledTimes(3)
   })
 
+  it('keeps FOCUS access for a super admin without any subscription row', async () => {
+    mockUserFindUnique.mockResolvedValue({
+      id: 'admin-1',
+      telegramUserId: '1',
+      telegramChatId: '1',
+      role: 'SUPERADMIN',
+      testCompletedAt: null,
+      deletedAt: null,
+    })
+    mockProductSubscriptionFindFirst.mockResolvedValue(null)
+
+    await expect(getUserAccessState('admin-1')).resolves.toMatchObject({ state: 'FOCUS_ACTIVE', hasFocus: true, isActive: true })
+  })
+
+  it('does not extend permanent FOCUS access to a deleted super admin or a regular user', async () => {
+    mockProductSubscriptionFindFirst.mockResolvedValue(null)
+    mockUserFindUnique.mockResolvedValue({ id: 'a', telegramUserId: '1', telegramChatId: '1', role: 'SUPERADMIN', testCompletedAt: null, deletedAt: new Date('2026-07-01T00:00:00.000Z') })
+    await expect(getUserAccessState('a')).resolves.toMatchObject({ state: 'NO_ACCESS', hasFocus: false })
+    mockUserFindUnique.mockResolvedValue({ id: 'b', telegramUserId: '1', telegramChatId: '1', role: 'USER', testCompletedAt: null, deletedAt: null })
+    await expect(getUserAccessState('b')).resolves.toMatchObject({ state: 'NO_ACCESS', hasFocus: false })
+  })
+
   it('returns NO_ACCESS when there are no subscriptions', async () => {
     mockProductSubscriptionFindFirst
       .mockResolvedValueOnce(null)

@@ -30,6 +30,11 @@ export function canSimulateFocus(user: { role: string; deletedAt: Date | null } 
     && user?.role === 'SUPERADMIN' && !user.deletedAt
 }
 
+// A super admin always has FOCUS access, even when no subscription row exists or the test one has expired.
+export function hasPermanentFocusAccess(user: { role: string; deletedAt: Date | null } | null): boolean {
+  return user?.role === 'SUPERADMIN' && !user.deletedAt
+}
+
 export const focusSimulationId = (userId: string) => `focus-simulation:${userId}`
 
 export async function getConfiguredFocusProduct() {
@@ -293,6 +298,10 @@ export async function getUserAccessState(userId: string): Promise<UserAccessStat
     if (simulation?.userId === userId && simulation.type === 'FOCUS_TEST_ACTIVATION' && simulation.source === 'internal_test') {
       return { state: 'TEST_FOCUS_ACTIVE', isActive: true, hasFocus: true, expiresAt: null }
     }
+  }
+
+  if (!activeSubscription && !activeIncludedSubscription && hasPermanentFocusAccess(user)) {
+    return focusActive(null)
   }
 
   const logResult = (result: UserAccessState) => {
