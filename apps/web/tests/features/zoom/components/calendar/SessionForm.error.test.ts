@@ -12,7 +12,7 @@ import {
   getSessionFormSubmitErrorClassName,
   getSessionFormSubmitErrorMessage,
   isSessionSchedulingConflictError,
-} from '@/features/zoom/components/calendar/SessionForm'
+} from '@/features/zoom/components/calendar/sessionFormHelpers'
 
 describe('SessionForm submit errors', () => {
   it('normalizes structured conflict errors from the create mutation', () => {

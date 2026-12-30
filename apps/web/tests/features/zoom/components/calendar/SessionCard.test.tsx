@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { readSessionCardSource } from '../../sessionCardSource'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
@@ -376,7 +377,7 @@ describe('SessionCard', () => {
     expect(markup.match(/Заверши оплату до/g)?.length ?? 0).toBe(1)
     expect(markup.match(/ОПЛАТИТИ/g)?.length ?? 0).toBe(1)
     expect(markup).not.toContain('💳')
-    const source = readFileSync(new URL('../../../../../src/features/zoom/components/calendar/SessionCard.tsx', import.meta.url), 'utf8')
+    const source = readSessionCardSource()
     expect(source).toContain('openExternalPaymentUrl(session.checkoutUrl!)')
   })
 
@@ -401,7 +402,7 @@ describe('SessionCard', () => {
     expect(markup).toContain('1 ГРН')
     expect(markup).toContain('ОПЛАТИТИ')
     expect(markup).toContain('СКАСУВАТИ ЗАПИТ')
-    const source = readFileSync(new URL('../../../../../src/features/zoom/components/calendar/SessionCard.tsx', import.meta.url), 'utf8')
+    const source = readSessionCardSource()
     expect(source).toContain('cancelCommerceRequest(session.commerceRequestId).unwrap()')
     expect(source).not.toContain('cancelPrivateBooking(session.commerceRequestId)')
   })
@@ -508,7 +509,7 @@ describe('SessionCard', () => {
     }))
 
     expect(markup).toContain('СКАСУВАТИ ЗАПИС')
-    const source = readFileSync(new URL('../../../../../src/features/zoom/components/calendar/SessionCard.tsx', import.meta.url), 'utf8')
+    const source = readSessionCardSource()
     expect(source).toContain('if (isPrivate || isIndividual)')
     expect(source).toContain('cancelPrivateBooking(session.id).unwrap()')
   })
@@ -883,7 +884,7 @@ describe('SessionCard', () => {
   })
 
   it('keeps AI draft wiring read-only for attendance and preserves the existing completion mutation owner', () => {
-    const source = readFileSync(new URL('../../../../../src/features/zoom/components/calendar/SessionCard.tsx', import.meta.url), 'utf8')
+    const source = readSessionCardSource()
 
     expect(source).toContain('useLazyGetZoomCompletionDraftQuery')
     expect(source).toContain('loadCompletionDraft(session.id).unwrap()')
@@ -936,7 +937,7 @@ describe('SessionCard', () => {
   })
 
   it('builds canonical completion mutation payload with actual attendance count', async () => {
-    const { buildZoomCompletionPayload } = await import('@/features/zoom/components/calendar/SessionCard')
+    const { buildZoomCompletionPayload } = await import('@/features/zoom/components/calendar/sessionCompletion')
 
     expect(buildZoomCompletionPayload({
       actualParticipantUserIds: ['user-1'],
@@ -964,7 +965,7 @@ describe('SessionCard', () => {
   })
 
   it('does not turn unknown attendance into zero when building a completion', async () => {
-    const { buildZoomCompletionPayload } = await import('@/features/zoom/components/calendar/SessionCard')
+    const { buildZoomCompletionPayload } = await import('@/features/zoom/components/calendar/sessionCompletion')
     expect(buildZoomCompletionPayload({
       actualParticipantUserIds: [], attendeeCount: '', outcomeTopic: '', summary: '', recordingRef: '',
     })).toEqual({})

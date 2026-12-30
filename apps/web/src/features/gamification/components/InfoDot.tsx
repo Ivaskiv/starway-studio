@@ -11,11 +11,17 @@ interface InfoDotProps {
   lines: readonly string[]
   /** Optional reference table shown in the modal under the paragraphs. */
   rows?: ReadonlyArray<readonly [string, string]>
+  /** Called when the modal opens or closes (used to remember the guide hint state). */
+  onOpenChange?: (open: boolean) => void
 }
 
 /** Note in a circle: hover or focus shows a short hint, a click opens a centered modal. */
-export default function InfoDot({ title, lines, rows }: InfoDotProps) {
-  const [open, setOpen] = useState(false)
+export default function InfoDot({ title, lines, rows, onOpenChange }: InfoDotProps) {
+  const [open, setOpenState] = useState(false)
+  const setOpen = (next: boolean) => {
+    setOpenState(next)
+    onOpenChange?.(next)
+  }
   return (
     <span
       className="group relative inline-flex"

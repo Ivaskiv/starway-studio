@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { getCoachSessionCardTone } from '../../../src/features/zoom/utils/coachCalendarPresentation'
+import { readSessionCardSource } from './sessionCardSource'
 
 vi.stubGlobal('localStorage', {
   getItem: () => null,
@@ -1179,7 +1180,7 @@ describe('CoachZoomPanel', () => {
     const modalSource = readFileSync(new URL('../../../src/features/zoom/components/coach/CoachActionModal.tsx', sourceTestUrl), 'utf8')
     const baseModalSource = readFileSync(new URL('../../../src/features/modals/BaseModal.tsx', sourceTestUrl), 'utf8')
     const actionsSource = readFileSync(new URL('../../../src/features/zoom/components/coach/CoachSessionActions.tsx', sourceTestUrl), 'utf8')
-    const sessionCardSource = readFileSync(new URL('../../../src/features/zoom/components/calendar/SessionCard.tsx', sourceTestUrl), 'utf8')
+    const sessionCardSource = readSessionCardSource()
     const zoomApiSource = readFileSync(new URL('../../../src/features/zoom/zoom.api.ts', sourceTestUrl), 'utf8')
 
     expect(modalSource).toContain('<BaseModal')

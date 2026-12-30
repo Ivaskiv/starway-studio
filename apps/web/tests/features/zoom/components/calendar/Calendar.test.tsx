@@ -4,6 +4,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 
+import { readCalendarSource } from '../../calendarSource'
+
 import type { ZoomCalendarSession } from '@/features/zoom/zoom.types'
 
 const state = vi.hoisted(() => ({
@@ -146,12 +148,13 @@ describe('Zoom Calendar coach presentation', () => {
     const saved = render([{ date: '2026-09-01T12:00:00Z', content: { morning: { q1: 'відповідь' } } }])
     expect(saved).toContain('У процесі')
     expect(saved).toContain('/miniapp/journal?date=2026-09-01')
-    expect(saved).toContain('ПЕРЕГЛЯНУТИ ПІДСУМОК ДНЯ')
+    expect(saved).toContain('Підсумок дня')
+    expect(saved).not.toContain('Europe/Kyiv')
     state.currentDate = previousDate
     state.weekDays = previousDays
   })
   it('finds the nearest eligible USER slot without treating booked, expired, or past items as availability', async () => {
-    const { findNearestBookableUserSession } = await import('@/features/zoom/components/calendar/Calendar')
+    const { findNearestBookableUserSession } = await import('@/features/zoom/components/calendar/userSessionPresentation')
     const now = new Date('2026-10-23T10:00:00.000Z')
     const session = (id: string, scheduledAt: string, extra: Partial<ZoomCalendarSession> = {}): ZoomCalendarSession => ({
       id,
@@ -178,7 +181,7 @@ describe('Zoom Calendar coach presentation', () => {
     expect(nearest?.id).toBe('nearest')
     expect(findNearestBookableUserSession([session('group', '2026-10-23T13:00:00.000Z')], now, false)).toBeNull()
 
-    const source = readFileSync(new URL('../../../../../src/features/zoom/components/calendar/Calendar.tsx', import.meta.url), 'utf8')
+    const source = readCalendarSource()
     expect(source).toContain('onClick={findNearestAvailableSlots}')
     expect(source).not.toContain('onClick={props.onFindAvailableSlots}')
   })
@@ -213,7 +216,7 @@ describe('Zoom Calendar coach presentation', () => {
 
     const { default: Calendar } = await import('@/features/zoom/components/calendar/Calendar')
     const markup = renderToStaticMarkup(createElement(Calendar, { mode: 'user', userId: 'user-1' }))
-    const source = readFileSync(new URL('../../../../../src/features/zoom/components/calendar/Calendar.tsx', import.meta.url), 'utf8')
+    const source = readCalendarSource()
 
     expect(markup.match(/data-user-weekday-selector=/g)).toHaveLength(7)
     expect(markup).toContain('aria-label="Вибір дня тижня"')
@@ -240,7 +243,7 @@ describe('Zoom Calendar coach presentation', () => {
     expect(markup).toContain('СЬОГОДНІ')
     expect(markup).toContain('aria-label="Календар дат"')
     expect(markup).toContain('type="date"')
-    expect(source).toContain('onClick={() => selectUserDay(day)}')
+    expect(source).toContain('onClick={() => onSelectDay(day)}')
     expect(source).toContain('onClick={() => setCurrentDate(new Date())}')
     expect(source).toContain('parseCalendarDateValue(event.currentTarget.value)')
     expect(source).toContain('onClick={prevPeriod}')
@@ -297,14 +300,14 @@ describe('Zoom Calendar coach presentation', () => {
     expect(markup).toContain('НАЙБЛИЖЧІ СЛОТИ')
     expect(markup).toContain('НАСТУПНИЙ ТИЖДЕНЬ')
     expect(markup).not.toContain('Немає запланованих сесій')
-    const source = readFileSync(new URL('../../../../../src/features/zoom/components/calendar/Calendar.tsx', import.meta.url), 'utf8')
+    const source = readCalendarSource()
     expect(source).toContain('data-zoom-week-empty-compact="true"')
     expect(source).toContain('flex flex-wrap items-center justify-between')
     expect(source).not.toContain('bg-white/[0.025] px-4 py-4 text-center')
   })
 
   it('sends a NO_ACCESS individual booking attempt to the supplied access gate without opening the booking flow', async () => {
-    const { routeUserBookingAttempt } = await import('@/features/zoom/components/calendar/Calendar')
+    const { routeUserBookingAttempt } = await import('@/features/zoom/components/calendar/userSessionPresentation')
     const accessGate = vi.fn()
     const openBookingQuestion = vi.fn()
 
@@ -324,7 +327,7 @@ describe('Zoom Calendar coach presentation', () => {
   })
 
   it('recognizes only a genuinely free future individual slot for the panel booking sheet', async () => {
-    const { isAvailableIndividualSlot } = await import('@/features/zoom/components/calendar/Calendar')
+    const { isAvailableIndividualSlot } = await import('@/features/zoom/components/calendar/userSessionPresentation')
     const freeSlot = {
       id: 'individual-free', scheduledAt: '2099-12-01T17:00:00.000Z', topic: 'Індивідуальна сесія',
       status: 'SCHEDULED', type: 'individual', zoomLink: '', attendeesCount: 0,
@@ -458,18 +461,18 @@ describe('Zoom Calendar coach presentation', () => {
 
     const { default: Calendar } = await import('@/features/zoom/components/calendar/Calendar')
     const markup = renderToStaticMarkup(createElement(Calendar, { mode: 'user', userId: 'user-1' }))
-    const source = readFileSync(new URL('../../../../../src/features/zoom/components/calendar/Calendar.tsx', import.meta.url), 'utf8')
+    const source = readCalendarSource()
 
     expect(markup).toContain('ОЧІКУЄ ОПЛАТИ')
     expect(markup).not.toContain('disabled=""')
     expect(markup).toContain('hover:brightness-110')
-    expect(markup).toContain('›')
+    expect(markup).toContain('h-11 w-11')
     expect(source).toContain('if (isExpiredIndividualReservation(session)) return')
-    expect(source).toContain('onClick={isDisabledReservation ? undefined : () => openUserSession(session)}')
+    expect(source).toContain('onClick={isDisabledReservation ? undefined : () => onOpen(session)}')
   })
 
   it('prioritizes canonical attention status over active and ordinary USER day indicators', async () => {
-    const { getUserDayIndicatorTone } = await import('@/features/zoom/components/calendar/Calendar')
+    const { getUserDayIndicatorTone } = await import('@/features/zoom/components/calendar/userSessionPresentation')
     const session = (extra: Partial<ZoomCalendarSession> = {}): ZoomCalendarSession => ({
       id: 'indicator-session',
       scheduledAt: '2026-09-01T10:00:00.000Z',
@@ -585,7 +588,7 @@ describe('Zoom Calendar coach presentation', () => {
 
 describe('calendar task projection', () => {
   it('uses linked activity dates and local manual deadlines without inventing a date', async () => {
-    const { taskCalendarDate } = await import('@/features/zoom/components/calendar/Calendar')
+    const { taskCalendarDate } = await import('@/features/zoom/components/calendar/calendarDates')
     const task = { id: '1', userId: 'u', title: 'task', source: 'aiMentor' } as const
     expect(taskCalendarDate({ ...task, activityDate: '2026-11-26', dueAt: '2026-11-27T12:00:00Z' })).toBe('2026-11-26')
     const due = new Date('2026-11-26T12:00:00Z')

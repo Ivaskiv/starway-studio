@@ -75,6 +75,7 @@ model ZoomAvailabilityOverride {
 model User {
   commerceRequests                  ZoomCommerceRequest[]
   appFeedback                       AppFeedback[]
+  guideProgress                     GuideProgress[]
   id                                String                        @id @default(uuid())
   expertId                          String?
   email                             String                        @unique
@@ -2548,4 +2549,26 @@ model AppFeedback {
   @@unique([userId, dedupeKey])
   @@index([status, createdAt])
   @@index([userId, createdAt])
+}
+
+enum GuideProgressState {
+  OFFERED
+  OPEN
+  DISMISSED
+  DONE
+}
+
+model GuideProgress {
+  id        String             @id @default(uuid())
+  userId    String
+  excursion String
+  state     GuideProgressState @default(OFFERED)
+  step      Int                @default(0)
+  closedAt  DateTime?
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, excursion])
+  @@index([userId])
 }
