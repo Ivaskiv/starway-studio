@@ -4,7 +4,7 @@ export const telegramContentRegistry = {
     openFaqTriggers: ['задати питання'],
     focusPaymentTriggers: ['оплатити фокус'],
     alreadyPaidTriggers: ['я вже оплатив', 'я вже оплатила', 'я вже оплатив / оплатила'],
-    helpTriggers: ['допомога', 'help', 'меню'],
+    helpTriggers: ['допомога', 'help', 'меню', 'що тут є'],
     cancelTriggers: ['скасувати', 'cancel'],
     greetingTriggers: ['привіт', 'добрий день', 'добрий вечір', 'добрий ранок'],
     subscriptionKeywords: ['моя', 'статус', 'покажи', 'яка', 'який'],

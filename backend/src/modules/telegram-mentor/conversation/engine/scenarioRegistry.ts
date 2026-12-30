@@ -23,6 +23,7 @@ import { getAccessAwareAppReplyMarkupForContext } from '../../handlers/start.js'
 import { renderDecisionUnlessAllowed } from '../../services/delivery/decision-transport.js'
 import { resolveBehavioralContinuity, type BehavioralContinuityResolution } from '@/core/continuity/behavioralContinuity.js'
 import { absystemContent } from '@/products/absystem/config/content.js'
+import { GUIDE_WHATS_HERE } from '@/products/absystem/config/guide.js'
 import { createOnceInviteLink } from '@/products/focus/payments/inviteLink.js'
 import { markAbTestPaymentSuccess } from '@/products/ab-system/telegram/markers.js'
 import type { IAgentGateway } from '../../../ai/gateway/index.js'
@@ -459,15 +460,21 @@ export const telegramScenarioRegistry: Record<string, TelegramConversationScenar
       analytics: { intent: 'cancel' },
     })),
   help: passiveScenario((context) =>
-    createConversationResponse({
-      nextActions: [
-        context.userId
-          ? { type: 'state_menu' as const }
-          : { type: 'entry_offer' as const },
-      ],
-      telemetry: { scenario: 'help' },
-      analytics: { intent: 'help' },
-    })),
+    context.userId
+      ? createConversationResponse({
+          text: GUIDE_WHATS_HERE.text,
+          buttons: [
+            { label: GUIDE_WHATS_HERE.buttons.menu, kind: 'callback', value: 'return_main_menu' },
+            { label: GUIDE_WHATS_HERE.buttons.question, kind: 'callback', value: 'open_faq' },
+          ],
+          telemetry: { scenario: 'help' },
+          analytics: { intent: 'help' },
+        })
+      : createConversationResponse({
+          nextActions: [{ type: 'entry_offer' as const }],
+          telemetry: { scenario: 'help' },
+          analytics: { intent: 'help' },
+        })),
   payment_issue: async (context) =>
     buildIntelligenceConversationResponse({
       ctx: context.ctx,
