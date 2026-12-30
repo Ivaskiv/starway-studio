@@ -8,9 +8,15 @@ import VegaMark from '@/features/guide/VegaMark'
 const read = (rel: string) => readFileSync(join(process.cwd(), 'src', rel), 'utf8')
 
 describe('VegaMark', () => {
-  it('draws the sky background only at sizes where it stays readable', () => {
-    expect(renderToStaticMarkup(<VegaMark size={48} />)).toContain('r="31"')
-    expect(renderToStaticMarkup(<VegaMark size={24} />)).not.toContain('r="31"')
+  it('has no background disc or border, and drops the fine rays at small sizes', () => {
+    const large = renderToStaticMarkup(<VegaMark size={48} />)
+    const small = renderToStaticMarkup(<VegaMark size={24} />)
+    for (const markup of [large, small]) {
+      expect(markup).not.toContain('stroke="#2')
+      expect(markup).not.toContain('#040a14')
+    }
+    expect(large).toContain('<line ')
+    expect(small).not.toContain('<line ')
   })
 
   it('is the single face of the assistant, tour and bubble', () => {
