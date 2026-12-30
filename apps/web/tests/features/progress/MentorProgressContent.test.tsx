@@ -271,6 +271,24 @@ describe('MentorProgressContent', () => {
     wheelEligibility.mockReset(); wheelEligibility.mockReturnValue({ data: { eligibility: 'subscription_required' }, isLoading: false, isFetching: false, isError: false, refetch: vi.fn() })
     routeState.search = ''
   })
+  it('offers to retake the saved Wheel and opens the form for a paid user', async () => {
+    ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    routeState.search = '?panel=wheel'
+    const ids = ['finance', 'career', 'relationships', 'energy', 'freedom', 'mind', 'health', 'selfDevelopment']
+    latestWheel.mockReturnValue({ data: { id: 'saved-id', createdAt: '2026-01-15T12:00:00Z', averageScore: 5, scores: ids.map(categoryId => ({ categoryId, score: 5 })) }, isLoading: false, isFetching: false, isError: false, refetch: vi.fn() } as any)
+    wheelEligibility.mockReturnValue({ data: { eligibility: 'paid_access' }, isLoading: false, isFetching: false, isError: false, refetch: vi.fn() })
+    const { default: MiniAppTrackerSection } = await import('@/features/social/components/MiniAppTrackerSection')
+    const container = document.createElement('div'), root = createRoot(container)
+    await act(async () => root.render(createElement(MiniAppTrackerSection, { currentDay: 9 })))
+    const retake = [...container.querySelectorAll('button')].find(item => item.textContent === 'ПРОЙТИ КОЛЕСО ЩЕ РАЗ')!
+    expect(retake).toBeTruthy()
+    await act(async () => retake.click())
+    expect(container.textContent).toContain('WHEEL FORM')
+    await act(async () => root.unmount())
+    latestWheel.mockReset(); latestWheel.mockReturnValue({ data: undefined, isLoading: false, isFetching: false, isError: false })
+    wheelEligibility.mockReset(); wheelEligibility.mockReturnValue({ data: { eligibility: 'subscription_required' }, isLoading: false, isFetching: false, isError: false, refetch: vi.fn() })
+    routeState.search = ''
+  })
   it('renders the latest persisted scores in a responsive chart', async () => {
     routeState.search = '?panel=wheel'
     const ids = ['finance', 'career', 'relationships', 'energy', 'freedom', 'mind', 'health', 'selfDevelopment']

@@ -6,6 +6,7 @@ import { useAuth } from '@/features/auth/hooks/useAuth'
 import WheelChart from '@/features/wheel/components/WheelChart'
 import { useDownloadWheelPdfMutation, useGetLatestWheelAssessmentQuery, useGetWheelEligibilityQuery, useSendWheelPdfToTelegramMutation } from '@/features/wheel/services/wheel.api'
 import { WheelForm } from '@/features/wheel/components/WheelForm'
+import { WHEEL_TEXTS } from '@/features/wheel/constants/texts'
 import { WHEEL_CATEGORIES, type WheelSphereId } from '@/features/wheel/types/wheel.types'
 import { BaseModal } from '@/features/modals/BaseModal'
 import { DailyCycleFlow } from '@/features/daily-cycle/pages/DailyCyclePage'
@@ -244,7 +245,8 @@ export default function MiniAppTrackerSection({
             })}
           </ul>
         </div>
-        <button type="button" disabled={pdfStatus === 'loading'} onClick={() => void handlePreviewPdf(wheel.id, wheel.createdAt)} className="mt-4 min-h-11 w-full rounded-xl border border-[var(--border-accent)] px-4 py-2 text-sm font-semibold text-[var(--text-primary)] disabled:opacity-60">{pdfStatus === 'loading' ? 'ГОТУЄМО PDF…' : 'ПЕРЕГЛЯНУТИ PDF'}</button>
+        <button type="button" data-wheel-retake disabled={eligibility.isLoading} onClick={() => { if (eligibility.data?.eligibility === 'subscription_required') { navigate('/miniapp/profile?panel=subscription'); return } setWheelCheck(null); setWheelFormOpen(true) }} className="mt-4 min-h-11 w-full rounded-xl border border-[var(--border-accent)] bg-[rgba(var(--accent-rgb),0.12)] px-4 py-2 text-sm font-semibold text-[var(--text-primary)] disabled:opacity-60">{WHEEL_TEXTS.retake.cta}</button>
+        <button type="button" disabled={pdfStatus === 'loading'} onClick={() => void handlePreviewPdf(wheel.id, wheel.createdAt)} className="mt-2 min-h-11 w-full rounded-xl border border-[var(--border-accent)] px-4 py-2 text-sm font-semibold text-[var(--text-primary)] disabled:opacity-60">{pdfStatus === 'loading' ? 'ГОТУЄМО PDF…' : 'ПЕРЕГЛЯНУТИ PDF'}</button>
         {pdfStatus === 'forbidden' && <p role="alert" className="mt-2 text-sm text-[var(--text-muted)]">Завантаження PDF потребує доступу.</p>}
         {pdfStatus === 'unauthorized' && <p role="alert" className="mt-2 text-sm text-[var(--text-muted)]">Увійдіть, щоб завантажити PDF.</p>}
         {pdfStatus === 'error' && <p role="alert" className="mt-2 text-sm text-[var(--text-muted)]">Не вдалося завантажити PDF. Спробуйте ще раз.</p>}

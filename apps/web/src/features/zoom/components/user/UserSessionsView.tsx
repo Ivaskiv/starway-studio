@@ -8,6 +8,7 @@ import { useGetDailyHistoryQuery } from '@/features/daily-cycle/services/daily.a
 
 import ZoomCalendar from '../calendar/Calendar';
 import { UserCreateModal } from './UserCreateModal';
+import { BOOKING_FAB_LABEL } from '../../content/bookingLabels';
 import type { UserZoomPanelModel } from '../../UserZoomPanel';
 
 export function UserSessionsView({ model }: { model: UserZoomPanelModel }) {
@@ -57,6 +58,15 @@ export function UserSessionsView({ model }: { model: UserZoomPanelModel }) {
     setCreateAction('individual')
   }
 
+  const openBookingMenu = () => {
+    if (zoomAccess?.hasFocus === false) {
+      openPlans()
+      return
+    }
+    setActiveSessionsTab('all')
+    setCreateAction('menu')
+  }
+
   return (
     <section className="min-w-0 pb-20">
       <UserCreateModal model={model} />
@@ -82,12 +92,12 @@ export function UserSessionsView({ model }: { model: UserZoomPanelModel }) {
       <button
         type="button"
         data-user-booking-fab="primary"
-        title="Записатися на сесію"
-        aria-label="Записатися на сесію"
-        onClick={openIndividualSlotSelection}
-        className="fixed bottom-28 right-4 z-[80] flex h-12 w-12 items-center justify-center rounded-full border border-[rgba(var(--accent-soft-rgb),0.7)] bg-[var(--surface)] text-[var(--text-primary)] shadow-lg transition-colors hover:border-[var(--text-primary)]"
+        aria-label={BOOKING_FAB_LABEL}
+        onClick={openBookingMenu}
+        className="fixed bottom-28 right-4 z-[80] flex min-h-12 items-center gap-2 rounded-full border border-[rgba(var(--accent-soft-rgb),0.7)] bg-[var(--surface)] px-4 text-xs font-semibold uppercase tracking-[0.04em] text-[var(--text-primary)] shadow-lg transition-colors hover:border-[var(--text-primary)]"
       >
         <CalendarPlus aria-hidden="true" className="h-5 w-5" />
+        {BOOKING_FAB_LABEL}
       </button>
     </section>
   );

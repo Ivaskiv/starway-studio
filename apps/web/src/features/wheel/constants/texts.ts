@@ -8,6 +8,9 @@ const formatDayWord = (days: number) => {
 }
 
 export const WHEEL_TEXTS = {
+  retake: {
+    cta: 'ПРОЙТИ КОЛЕСО ЩЕ РАЗ',
+  },
   trial: {
     badge: 'Пробний період',
     title: 'Безкоштовний пробний період',

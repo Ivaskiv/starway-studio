@@ -30,17 +30,17 @@ describe('calendar task dialog', () => {
     expect(container.querySelector('[role="dialog"]')).toBeNull()
     await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals()
   })
-  it('keeps one booking button: individual flow, or the plans page without access', async () => {
+  it('keeps one booking button: opens the group / individual / battle choice, or the plans page without access', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     const container = document.createElement('div'); document.body.append(container)
     const root = createRoot(container)
     const setCreateAction = vi.fn(); const setActiveSessionsTab = vi.fn()
     const base = { userId: 'u', activeTab: 'sessions', mySessionsFilter: 'upcoming', visibleCalendarSessions: [], myCalendarSessions: [], mySessionsPresentation: { counts: { upcoming: 0, past: 0, cancelled: 0 } }, setCreateAction, setActiveSessionsTab }
     await act(async () => root.render(<MemoryRouter><UserSessionsView model={{ ...base, zoomAccess: { hasFocus: true } } as never} /></MemoryRouter>))
-    const fab = container.querySelectorAll('button[aria-label="Записатися на сесію"]')
+    const fab = container.querySelectorAll('button[aria-label="Записатися на Zoom"]')
     expect(fab).toHaveLength(1)
     await act(async () => (fab[0] as HTMLButtonElement).click())
-    expect(setCreateAction).toHaveBeenCalledWith('individual')
+    expect(setCreateAction).toHaveBeenCalledWith('menu')
     await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals()
   })
 })
