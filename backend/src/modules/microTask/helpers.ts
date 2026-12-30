@@ -16,12 +16,12 @@ export const STATIC_MORNING_QUESTION_KEYS = [
 export type StaticMorningQuestionKey = typeof STATIC_MORNING_QUESTION_KEYS[number]
 
 export const STATIC_MORNING_QUESTIONS: Record<StaticMorningQuestionKey, string> = {
-  identity: 'Хто я сьогодні?',
-  qualities: 'Яка я?',
+  identity: 'З якими думками я сьогодні прокинулась?',
+  qualities: 'Які мої найсильніші якості?',
   goals: 'Мої 10 цілей на рік',
   focus: 'На яку одну ціль я фокусуюсь сьогодні?',
   state: 'Який мій стан сьогодні?',
-  worthy: 'Чому я гідна мати все це прямо зараз?',
+  worthy: 'Якою я обираю бути сьогодні, щоб наблизитися до бажаного життя?',
 }
 
 export type GeneratedTask = {

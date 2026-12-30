@@ -14,16 +14,16 @@ type StaticMorningQuestionKey = typeof STATIC_MORNING_QUESTION_KEYS[number]
 const STATIC_MORNING_QUESTIONS: Record<StaticMorningQuestionKey, DailyQuestion> = {
   identity: {
     id: 'identity',
-    label: 'Хто я сьогодні?',
-    hint: 'Коротко назви себе в цій ролі / стані.',
-    placeholder: 'Я сьогодні — ...',
+    label: 'З якими думками я сьогодні прокинулась?',
+    hint: 'Назви першу думку або кілька, чесно й коротко.',
+    placeholder: 'Сьогодні я прокинулась з думками: ...',
     type: 'text',
   },
   qualities: {
     id: 'qualities',
-    label: 'Яка я?',
-    hint: 'Які якості зараз тобі реально допомагають?',
-    placeholder: 'Яка я сьогодні: ...',
+    label: 'Які мої найсильніші якості?',
+    hint: 'Наприклад: сильна, впевнена, смілива, рішуча, цілеспрямована.',
+    placeholder: 'Мої найсильніші якості: ...',
     type: 'text',
   },
   goals: {
@@ -49,9 +49,9 @@ const STATIC_MORNING_QUESTIONS: Record<StaticMorningQuestionKey, DailyQuestion> 
   },
   worthy: {
     id: 'worthy',
-    label: 'Чому я гідна мати все це прямо зараз?',
+    label: 'Якою я обираю бути сьогодні, щоб наблизитися до бажаного життя?',
     hint: 'Сформулюй коротко, без пафосу.',
-    placeholder: 'Я гідна цього, бо ...',
+    placeholder: 'Сьогодні я обираю бути ...',
     type: 'textarea',
   },
 }

@@ -157,7 +157,7 @@ describe('morning recovery query lifecycle', () => {
     state.entryPending = false
     await act(async () => render())
     expect(container.querySelector('textarea')?.value).toBe('unsent')
-    expect(container.textContent).toContain('Чому я гідна')
+    expect(container.textContent).toContain('Якою я обираю бути сьогодні')
     expect(JSON.parse(localStorage.getItem('starway_daily_cycle_draft:telegram-user:morning:2026-11-23')!).answers.identity).toBe('one')
     await act(async () => root.unmount())
   })
@@ -168,7 +168,7 @@ describe('morning recovery query lifecycle', () => {
     state.entry = { id: 'today-entry', content: { morning: { identity: 'one', qualities: 'two', goals: 'three', focus: 'four', state: 'five' }, morningMeta: { lastQuestionIndex: 5 } } }
     state.entryPending = false
     await act(async () => render())
-    expect(container.textContent).toContain('Чому я гідна')
+    expect(container.textContent).toContain('Якою я обираю бути сьогодні')
     const draft = JSON.parse(localStorage.getItem('starway_daily_cycle_draft:telegram-user:morning:2026-11-23')!)
     expect(Object.keys(draft.answers)).toHaveLength(5)
     await act(async () => root.unmount())
