@@ -7,6 +7,7 @@ import PathAwardModal from './PathAwardModal'
 import PathPopup from './PathPopup'
 import PathStateCard from './PathStateCard'
 import PathSummary from './PathSummary'
+import GuideHint from '@/features/guide/GuideHint'
 import InfoDot from './InfoDot'
 import { PATH_CARD, PATH_EYEBROW, PATH_GLOW, PATH_THEME } from './pathTheme'
 import PathRoad, { type RoadEntryView } from './PathRoad'
@@ -80,7 +81,7 @@ export default function PathScreen() {
 
       <section className={`${PATH_CARD} flex items-center justify-between px-4 py-3`}>
         <h3 className={PATH_EYEBROW}>{PATH_TEXT.howTitle}</h3>
-        <InfoDot title={PATH_POPUPS.points.title} lines={PATH_POPUPS.points.paragraphs} rows={PATH_HOW_ROWS} />
+        <GuideHint excursion="path" title={PATH_POPUPS.points.title} lines={PATH_POPUPS.points.paragraphs} rows={PATH_HOW_ROWS} />
       </section>
 
       <section className={`${PATH_CARD} p-4`}>

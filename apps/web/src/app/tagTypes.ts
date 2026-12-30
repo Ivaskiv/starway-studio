@@ -1,6 +1,7 @@
 // frontend/src/shared/types/tagTypes.ts
 export const TAG_TYPES = [
   'User',
+  'GuideProgress',
   'Users',
   'Funnel',
   'Product',   'Products',

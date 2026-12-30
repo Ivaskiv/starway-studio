@@ -12,6 +12,17 @@ export const AB_TEST_START_INTRO = [
   'Тут не буде складних питань. Просто відповідай так як є зараз.',
 ].join('\n')
 
+// Guide greeting for a first-time user. The name is a single constant: final name is agreed with the coach.
+export const GUIDE_NAME = 'Вега'
+
+export const GUIDE_FIRST_GREETING = [
+  `Привіт! Я ${GUIDE_NAME}, твій гід у STARWAY.`,
+  '',
+  'Покажу, що тут де, і буду поруч, поки не освоїшся.',
+  '',
+  'Раджу почати з короткого тесту: 8 запитань, і я підкажу, що робити далі.',
+].join('\n')
+
 export const AB_TEST_START_STEP2 = [
   'У тесті буде 8 питань.',
   '',
@@ -165,7 +176,7 @@ meta: {
   },
   START_FLOWS: {
     FIRST_TIME_USER: {
-      text: AB_TEST_START_INTRO,
+      text: GUIDE_FIRST_GREETING,
       cta: 'Почати тест',
     },
     POST_TEST: {

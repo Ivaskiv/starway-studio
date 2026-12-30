@@ -243,14 +243,14 @@ describe('SessionForm', () => {
     const {
       formatDatePickerValue,
       parseDatePickerValue,
-    } = await import('@/features/zoom/components/calendar/SessionForm')
+    } = await import('@/features/zoom/components/calendar/sessionFormHelpers')
 
     expect(parseDatePickerValue('2026-09-17')).toBe('17.09.2026')
     expect(formatDatePickerValue('17.09.2026')).toBe('2026-09-17')
   })
 
   it('serializes the coach wall-clock time in Kyiv so availability receives the same instant', async () => {
-    const { buildScheduledAtIso } = await import('@/features/zoom/components/calendar/SessionForm')
+    const { buildScheduledAtIso } = await import('@/features/zoom/components/calendar/sessionFormHelpers')
 
     expect(buildScheduledAtIso('17.09.2026', '19:00')).toBe('2026-09-17T16:00:00.000Z')
   })
@@ -259,7 +259,7 @@ describe('SessionForm', () => {
     const {
       getGroupPracticeScheduleState,
       isSessionFormCreationBlocked,
-    } = await import('@/features/zoom/components/calendar/SessionForm')
+    } = await import('@/features/zoom/components/calendar/sessionFormHelpers')
     const schedule = [{
       id: 'thu-group', dayOfWeek: 4, hour: 19, minute: 0,
       timezone: 'Europe/Kyiv', sessionType: 'group_practice', maxSlots: 50,

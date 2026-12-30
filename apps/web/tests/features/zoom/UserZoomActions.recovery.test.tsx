@@ -3,6 +3,8 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 
+import { readCalendarSource } from './calendarSource'
+
 import type { ZoomCalendarSession } from '@/features/zoom/zoom.types'
 
 vi.mock('@/features/daily-cycle/services/daily.api', () => ({
@@ -74,7 +76,7 @@ describe('USER Zoom action recovery', () => {
 
   it('keeps group, individual, and battle actions on their canonical owners', () => {
     const panel = readFileSync(new URL('../../../src/features/zoom/UserZoomPanel.tsx', import.meta.url), 'utf8')
-    const calendar = readFileSync(new URL('../../../src/features/zoom/components/calendar/Calendar.tsx', import.meta.url), 'utf8')
+    const calendar = readCalendarSource()
     const calendarHook = readFileSync(new URL('../../../src/features/zoom/hooks/useCalendar.ts', import.meta.url), 'utf8')
     const createModal = readFileSync(new URL('../../../src/features/zoom/components/user/UserCreateModal.tsx', import.meta.url), 'utf8')
     const sessionsView = readFileSync(new URL('../../../src/features/zoom/components/user/UserSessionsView.tsx', import.meta.url), 'utf8')

@@ -206,6 +206,7 @@ import userRoutes from './modules/user/routes.js'
 import visionRoutes from './modules/vision/routes.js'
 import webMapRouter from './modules/web-map/web-map.router.js'
 import feedbackRouter from './modules/feedback/feedback.router.js'
+import guideRouter from './modules/guide/guide.router.js'
 import wheelRoutes from './modules/wheel/routes.js'
 import zoomRoutes from './modules/zoom/api/routes.js'
 import zoomCoachRoutes from './modules/zoom/api/zoom.coach.routes.js'
@@ -591,6 +592,7 @@ export function createApp(): Express {
   app.use('/api/platform', platformRoutes)
   app.use('/api/web-map', webMapRouter)
   app.use('/api/feedback', feedbackRouter)
+  app.use('/api/guide', guideRouter)
 
   // =====================
   // 404

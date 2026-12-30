@@ -9,10 +9,12 @@ interface StatusIconTipProps {
   /** Tailwind text colour class. It is set on the icon itself: the global `svg.lucide` rule would override an inherited colour. */
   tone: string
   label: string
+  /** `lg` draws a 44px outlined circle for the right edge of a calendar row. */
+  size?: 'sm' | 'lg'
 }
 
 /** Coloured status icon: hover or focus shows a short hint, a click opens a centered modal. The label stays for screen readers. */
-export function StatusIconTip({ Icon, tone, label }: StatusIconTipProps) {
+export function StatusIconTip({ Icon, tone, label, size = 'sm' }: StatusIconTipProps) {
   const [hover, setHover] = useState(false)
   const [open, setOpen] = useState(false)
   const hint = STATUS_HINTS[label]
@@ -35,13 +37,13 @@ export function StatusIconTip({ Icon, tone, label }: StatusIconTipProps) {
         onMouseLeave={() => setHover(false)}
         onFocus={() => setHover(true)}
         onBlur={() => setHover(false)}
-        className="inline-flex h-6 w-6 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--accent-soft-rgb),0.6)]"
+        className={`${size === 'lg' ? `h-11 w-11 border-[1.5px] border-current bg-white/[0.04] ${tone}` : 'h-6 w-6'} inline-flex items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--accent-soft-rgb),0.6)]`}
       >
-        <Icon aria-hidden="true" className={`h-4 w-4 ${tone}`} />
+        <Icon aria-hidden="true" className={`${size === 'lg' ? 'h-6 w-6' : 'h-4 w-4'} ${tone}`} />
         <span className="sr-only">{label}</span>
       </span>
       {hint && hover && !open ? (
-        <span role="tooltip" className="pointer-events-none absolute bottom-full left-0 z-20 mb-1.5 w-52 rounded-xl border border-[rgba(255,255,255,0.16)] bg-[linear-gradient(145deg,#1a2a4d,#101b33)] px-2.5 py-2 text-left text-[11px] font-normal normal-case leading-snug tracking-normal text-[var(--text-secondary)] shadow-lg">
+        <span role="tooltip" className={`pointer-events-none absolute bottom-full ${size === 'lg' ? 'right-0' : 'left-0'} z-20 mb-1.5 w-52 rounded-xl border border-[rgba(255,255,255,0.16)] bg-[linear-gradient(145deg,#1a2a4d,#101b33)] px-2.5 py-2 text-left text-[11px] font-normal normal-case leading-snug tracking-normal text-[var(--text-secondary)] shadow-lg`}>
           {hint}
         </span>
       ) : null}

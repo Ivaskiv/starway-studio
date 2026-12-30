@@ -25,6 +25,7 @@ import type {
 } from '@/features/zoom/types/zoom.types'
 import { getSessionDateLabel } from '@/features/zoom/zoom.utils'
 import { fmtDateTime } from '@/features/zoom/utils/userPanelPresentation'
+import { readCalendarSource } from './calendarSource'
 
 const mockUseGetCalendarSessionsQuery = vi.fn()
 const mockUseGetIndividualAvailabilityQuery = vi.fn()
@@ -423,10 +424,7 @@ describe('UserZoomPanel', () => {
     const calendarProps = mockZoomCalendarProps.mock.calls.at(-1)?.[0] as {
       sessionSource: { sessions: ZoomCalendarSession[] }
     }
-    const calendarSource = readFileSync(
-      new URL('../../../src/features/zoom/components/calendar/Calendar.tsx', import.meta.url),
-      'utf8',
-    )
+    const calendarSource = readCalendarSource()
     const upcoming = (await import('@/features/zoom/utils/userPanelPresentation')).getMySessionsFilterPresentation(
       [session], 'upcoming', new Date('2099-11-01T00:00:00.000Z'),
     )
