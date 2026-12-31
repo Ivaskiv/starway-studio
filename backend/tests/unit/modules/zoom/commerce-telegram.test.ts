@@ -58,11 +58,15 @@ vi.mock('../../../../src/modules/zoom/commerce/zoom.commerce-request.service.js'
   getExistingIndividualCheckoutUrl: mocks.existingCheckout,
   resolveIndividualPaymentDeadline: mocks.deadline,
 }))
+vi.mock('../../../../src/modules/subscriptions/payments/focus-access.js', () => ({
+  getUserAccessState: vi.fn(async () => ({ state: 'NO_ACCESS', isActive: false, hasFocus: false, expiresAt: null })),
+}))
 vi.mock('../../../../src/modules/telegram-mentor/runtime/botConfig.js', () => ({
   isProductionRuntime: () => mocks.production,
   readCoachBotToken: () => 'test-coach-token',
 }))
 import {
+  buildIndividualTicketText,
   commerceActions,
   handleCommerceCallback,
   handleCommerceReply,
@@ -134,6 +138,7 @@ describe('request-scoped commerce dialogue', () => {
     process.env.TEST_COACH_MENTOR_TELEGRAM_ID = '33'
     mocks.coach = { id: 'coach-1' }
     mocks.requests.get('individual').requester.telegramUserName = 'vira_333'
+    mocks.requests.get('individual').requester.testResultType = 'goal'
     mocks.requests.get('individual').scheduledAt = new Date('2026-10-31T14:45:00.000Z')
 
     await expect(sendCommerceTicket('individual')).resolves.toBe(true)
@@ -147,11 +152,26 @@ describe('request-scoped commerce dialogue', () => {
       ]) },
     }), {})
     const coachText = mocks.coachDeliver.mock.calls[0][1]
-    expect(coachText).toContain('Учасниця · @vira_333')
-    expect(coachText).toContain('Час за Києвом')
-    expect(coachText).toContain('Тема\nСесія')
+    expect(coachText).toContain('• Ім’я: Учасниця\n• Telegram: @vira_333\n• Результат тесту: ЦІЛЬ\n• ФОКУС: без підписки')
+    expect(coachText).toContain('31 жовтня 2026')
+    expect(coachText).toContain('• Час: 16:45–17:45 за Києвом')
+    expect(coachText).toContain('• Тема: Сесія\n• Вартість: 60 €')
+    expect(coachText).toContain(`<blockquote>${question}</blockquote>`)
+    expect(coachText).toContain('🟡 Очікує твого рішення')
+    expect(coachText).not.toMatch(/у черзі|Учасників/)
     expect(mocks.deliver).not.toHaveBeenCalled()
     expect(mocks.opsDeliver).not.toHaveBeenCalled()
+  })
+
+  it('escapes client text and keeps the card status in line with the decision', async () => {
+    mocks.rows.push({ id: 'zoom-context:individual', payload: { questionText: 'Як <b>почати</b> & не зупинитись?' } })
+
+    const approved = await buildIndividualTicketText('individual', 'awaiting_payment')
+    expect(approved).toContain('&lt;b&gt;почати&lt;/b&gt; &amp; не зупинитись?')
+    expect(approved).toContain('Чекаємо оплату клієнта')
+    expect(approved).not.toContain('Очікує твого рішення')
+    expect(await buildIndividualTicketText('individual', 'rejected')).toContain('🔴 Відхилено')
+    expect(await buildIndividualTicketText('battle', 'rejected')).toBeNull()
   })
 
   it('fails closed when test coach recipient scope is missing', async () => {
@@ -188,10 +208,10 @@ describe('request-scoped commerce dialogue', () => {
       reply_markup: commerceActions('individual'),
     })
     const text = mocks.deliver.mock.calls[0][1]
-    expect(text).toContain('Учасниця · @vira_333')
-    expect(text).toContain('Час за Києвом')
-    expect(text).toContain('Тема\nСесія')
-    expect(text).toContain('Статус\nОчікує рішення')
+    expect(text).toContain('• Telegram: @vira_333')
+    expect(text).toContain('за Києвом')
+    expect(text).toContain('• Тема: Сесія')
+    expect(text).toContain('🟡 Очікує твого рішення')
     expect(mocks.coachDeliver).not.toHaveBeenCalled()
     expect(mocks.opsDeliver).not.toHaveBeenCalled()
   })

@@ -1,4 +1,4 @@
-import type { Telegraf } from 'telegraf'
+import type { Context, Telegraf } from 'telegraf'
 
 import {
   AI_OPERATOR_ACTIONS,
@@ -22,7 +22,12 @@ import {
   rejectRequest as rejectZoomCommerceRequest,
 } from '../../../modules/zoom/commerce/zoom.commerce-request.service.js'
 import { notifyAssignedPrivateSession } from '../../../modules/zoom/private/zoom.private-booking.service.js'
-import { resolveCoachIndividualTicket, sendCoachRequestedPaymentReminder } from '../../../modules/zoom/commerce/zoom.commerce-telegram.js'
+import {
+  buildIndividualTicketText,
+  resolveCoachIndividualTicket,
+  sendCoachRequestedPaymentReminder,
+  type IndividualTicketStatus,
+} from '../../../modules/zoom/commerce/zoom.commerce-telegram.js'
 import { switchLocalTestPersona } from '../../../scripts/user-sync-test-state.js'
 import {
   removeTelegramReplyKeyboard,
@@ -150,6 +155,20 @@ async function maybeHandleUserPersonaStart(ctx: Parameters<RegisteredHandler>[0]
   await removeTelegramReplyKeyboard(ctx)
   await handleStart(ctx)
   return true
+}
+
+/** Replaces the buttons and the status on the same card, so it never says "waiting" after a decision. */
+async function showIndividualTicketDecision(
+  ctx: Context,
+  requestId: string,
+  status: IndividualTicketStatus,
+): Promise<void> {
+  const text = await buildIndividualTicketText(requestId, status).catch(() => null)
+  const edited = text
+    ? await ctx.editMessageText(text, { parse_mode: 'HTML', reply_markup: { inline_keyboard: [] } })
+      .then(() => true, () => false)
+    : false
+  if (!edited) await ctx.editMessageReplyMarkup({ inline_keyboard: [] }).catch(() => undefined)
 }
 
 type RegisteredHandler = (ctx: any) => Promise<unknown> | unknown
@@ -728,7 +747,7 @@ export function registerCoachBotHandlers(telegramBot: Telegraf): void {
       if (!coach || !ticket || ticket.coachUserId !== coach.id) return ctx.answerCbQuery('Недоступно')
       if (match?.[1] === 'r') {
         await rejectZoomCommerceRequest(ticket.requestId, coach.expertId ?? '')
-        await ctx.editMessageReplyMarkup({ inline_keyboard: [] }).catch(() => undefined)
+        await showIndividualTicketDecision(ctx, ticket.requestId, 'rejected')
         return ctx.answerCbQuery('Запит відхилено')
       }
       const approval = await approveZoomCommerceRequest(ticket.requestId, coach.expertId ?? '')
@@ -742,7 +761,7 @@ export function registerCoachBotHandlers(telegramBot: Telegraf): void {
         checkoutUrl: approval.checkoutUrl,
         origin: 'user_approved',
       })
-      await ctx.editMessageReplyMarkup({ inline_keyboard: [] }).catch(() => undefined)
+      await showIndividualTicketDecision(ctx, ticket.requestId, 'awaiting_payment')
       return ctx.answerCbQuery('Сесію підтверджено')
     })
   )
