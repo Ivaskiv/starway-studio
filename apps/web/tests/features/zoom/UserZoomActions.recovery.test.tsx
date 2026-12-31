@@ -84,7 +84,7 @@ describe('USER Zoom action recovery', () => {
 
     expect(createModal).toContain('setRequestedUserSession(selected)')
     expect(sessionsView).toContain('requestedUserSession={requestedUserSession}')
-    expect(createModal).toContain("setCreateAction('group')")
+    expect(sessionsView).toContain("setCreateAction('group')")
     expect(createModal).toContain("setCreateAction('individual')")
     expect(createModal).toContain("setCreateAction('battle')")
     expect(panel).toContain('createIndividualRequest({')

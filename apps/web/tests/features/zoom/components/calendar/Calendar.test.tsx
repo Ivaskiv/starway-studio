@@ -306,24 +306,25 @@ describe('Zoom Calendar coach presentation', () => {
     expect(source).not.toContain('bg-white/[0.025] px-4 py-4 text-center')
   })
 
-  it('sends a NO_ACCESS individual booking attempt to the supplied access gate without opening the booking flow', async () => {
+  it('without ФОКУС opens individual booking and sends only the group practice to the access gate', async () => {
     const { routeUserBookingAttempt } = await import('@/features/zoom/components/calendar/userSessionPresentation')
     const accessGate = vi.fn()
     const openBookingQuestion = vi.fn()
 
-    routeUserBookingAttempt({
-      session: {
-        id: 'individual-open', scheduledAt: '2026-09-01T17:00:00.000Z', topic: 'Індивідуальна сесія',
-        status: 'SCHEDULED', type: 'individual', zoomLink: '', attendeesCount: 0,
-        remainingSlots: 1, canEdit: false, isMyBooking: false,
-      },
-      hasFocusAccess: false,
-      onAccessRequired: accessGate,
-      onBookingAllowed: openBookingQuestion,
-    })
+    const session: ZoomCalendarSession = {
+      id: 'individual-open', scheduledAt: '2026-09-01T17:00:00.000Z', topic: 'Індивідуальна сесія',
+      status: 'SCHEDULED', type: 'individual', zoomLink: '', attendeesCount: 0,
+      remainingSlots: 1, canEdit: false, isMyBooking: false,
+    }
+    const handlers = { hasFocusAccess: false, onAccessRequired: accessGate, onBookingAllowed: openBookingQuestion }
 
+    routeUserBookingAttempt({ session, ...handlers })
+    expect(accessGate).not.toHaveBeenCalled()
+    expect(openBookingQuestion).toHaveBeenCalledTimes(1)
+
+    routeUserBookingAttempt({ session: { ...session, id: 'group-open', type: 'group_practice' }, ...handlers })
     expect(accessGate).toHaveBeenCalledTimes(1)
-    expect(openBookingQuestion).not.toHaveBeenCalled()
+    expect(openBookingQuestion).toHaveBeenCalledTimes(1)
   })
 
   it('recognizes only a genuinely free future individual slot for the panel booking sheet', async () => {

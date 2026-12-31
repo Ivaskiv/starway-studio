@@ -1,12 +1,21 @@
 /** Entry button of the user calendar: opens the choice of group practice, individual request or Zoom Battle. */
 export const BOOKING_FAB_LABEL = 'Записатися на Zoom'
 
-/** Shown instead of an instant jump to the plans page when booking needs ФОКУС access. Draft wording: TODO(coach) to confirm. */
+/** Choice of a session type. Only the group practice needs ФОКУС; the rest are paid on their own. Draft wording: TODO(coach) to confirm. */
+export const BOOKING_MENU_TEXT = {
+  groupIncluded: 'Входить у твій ФОКУС',
+  groupNeedsFocus: 'Входить у підписку ФОКУС',
+  individual: 'Без підписки. Оплата окремо, після підтвердження коуча',
+  battle: 'Поєдинок цілей з іншим учасником',
+} as const
+
+/** Shown instead of an instant jump to the plans page when a group practice needs ФОКУС access. Draft wording: TODO(coach) to confirm. */
 export const BOOKING_ACCESS_NOTICE = {
-  title: 'Запис на Zoom',
-  expired: (date: string) => `Твій доступ до ФОКУСУ завершився ${date}. Усі твої дані, ритм і прогрес збережені. Щоб записатися на Zoom, продовж доступ.`,
-  none: 'Запис на Zoom відкривається разом із ФОКУСОМ. Подивись, що входить у підписку, і обери формат, який тобі підходить.',
+  title: 'Групова практика',
+  expired: (date: string) => `Твій доступ до ФОКУСУ завершився ${date}. Усі твої дані, ритм і прогрес збережені. Щоб записатися на групову практику, продовж доступ. Індивідуальна сесія доступна і без підписки.`,
+  none: 'Групові практики входять у ФОКУС. Подивись, що є в підписці, або запишись на індивідуальну сесію: вона доступна без підписки й оплачується окремо.',
   plans: 'Подивитись тарифи',
+  individual: 'Індивідуальна сесія',
   close: 'Закрити',
 } as const
 

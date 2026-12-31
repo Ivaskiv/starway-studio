@@ -55,7 +55,10 @@ export function routeUserBookingAttempt({
   onAccessRequired?: () => void
   onBookingAllowed: () => void
 }): void {
-  if (!session.isMyBooking && hasFocusAccess === false) {
+  // An individual session is paid on its own and never needs ФОКУС.
+  const type = getNormalizedSessionType(session)
+  const needsFocus = type !== 'individual' && type !== 'private'
+  if (needsFocus && !session.isMyBooking && hasFocusAccess === false) {
     onAccessRequired?.()
     return
   }

@@ -7,6 +7,8 @@ interface BookingAccessNoticeProps {
   expiredAt: string | null
   onClose: () => void
   onOpenPlans: () => void
+  /** The individual session is paid on its own, so it stays available without ФОКУС. */
+  onOpenIndividual: () => void
 }
 
 function formatDate(value: string): string | null {
@@ -14,8 +16,8 @@ function formatDate(value: string): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toLocaleDateString('uk-UA', { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
-/** Explains why booking is closed, so the plans page never opens without a reason. */
-export function BookingAccessNotice({ expiredAt, onClose, onOpenPlans }: BookingAccessNoticeProps) {
+/** Explains why the group practice is closed and offers the individual session, so the plans page never opens without a reason. */
+export function BookingAccessNotice({ expiredAt, onClose, onOpenPlans, onOpenIndividual }: BookingAccessNoticeProps) {
   const dateLabel = expiredAt ? formatDate(expiredAt) : null
   const text = dateLabel ? BOOKING_ACCESS_NOTICE.expired(dateLabel) : BOOKING_ACCESS_NOTICE.none
 
@@ -30,7 +32,10 @@ export function BookingAccessNotice({ expiredAt, onClose, onOpenPlans }: Booking
       <div className="space-y-3 text-left" role="dialog" aria-label={BOOKING_ACCESS_NOTICE.title}>
         <h3 className="text-lg font-medium text-[var(--text-primary)]">{BOOKING_ACCESS_NOTICE.title}</h3>
         <p className="text-sm leading-relaxed text-[var(--text-secondary)]">{text}</p>
-        <div className="flex items-center gap-2 pt-2">
+        <button type="button" onClick={onOpenIndividual} className="w-full rounded-2xl border border-[rgba(var(--accent-soft-rgb),0.7)] px-4 py-3 text-sm font-semibold text-[var(--text-primary)]">
+          {BOOKING_ACCESS_NOTICE.individual}
+        </button>
+        <div className="flex items-center gap-2">
           <button type="button" onClick={onClose} className="rounded-2xl border border-[var(--border)] px-4 py-3 text-sm text-[var(--text-secondary)]">
             {BOOKING_ACCESS_NOTICE.close}
           </button>

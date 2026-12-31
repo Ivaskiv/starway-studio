@@ -57,29 +57,32 @@ export function UserSessionsView({ model }: { model: UserZoomPanelModel }) {
 
   if (activeTab !== 'sessions') return null;
 
-  const openIndividualSlotSelection = () => {
-    if (zoomAccess?.hasFocus === false) {
+  // Only the group practice needs ФОКУС. Individual sessions and Zoom Battle are paid on their own.
+  const openGroupPractices = () => {
+    if (zoomAccess && !canBookVisibleGroupPractice) {
+      setCreateAction(null)
       showAccessNotice()
       return
     }
+    setCreateAction('group')
+  }
+
+  const openIndividualSlotSelection = () => {
+    setAccessNoticeOpen(false)
     setActiveSessionsTab('all')
     setCreateAction('individual')
   }
 
   const openBookingMenu = () => {
-    if (zoomAccess?.hasFocus === false) {
-      showAccessNotice()
-      return
-    }
     setActiveSessionsTab('all')
     setCreateAction('menu')
   }
 
   return (
     <section className="min-w-0 pb-20">
-      <UserCreateModal model={model} />
+      <UserCreateModal model={model} groupNeedsFocus={Boolean(zoomAccess) && !canBookVisibleGroupPractice} onSelectGroup={openGroupPractices} />
       {bookingSuccess ? <IndividualBookingSuccess dateLabel={bookingSuccess.dateLabel} timeLabel={bookingSuccess.timeLabel} onClose={closeBookingSuccess} /> : null}
-      {accessNoticeOpen ? <BookingAccessNotice expiredAt={zoomAccess?.expiresAt ?? null} onClose={() => setAccessNoticeOpen(false)} onOpenPlans={() => { setAccessNoticeOpen(false); openPlans() }} /> : null}
+      {accessNoticeOpen ? <BookingAccessNotice expiredAt={zoomAccess?.expiresAt ?? null} onClose={() => setAccessNoticeOpen(false)} onOpenPlans={() => { setAccessNoticeOpen(false); openPlans() }} onOpenIndividual={openIndividualSlotSelection} /> : null}
 
       <div className="rounded-[22px] border border-white/[0.08] bg-black/[0.12] p-2.5">
         <UserCalendarTasks render={(activities, onOpenActivity) => <ZoomCalendar

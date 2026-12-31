@@ -1,13 +1,19 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { BaseModal } from '@/features/modals/BaseModal';
 import { fmtDateTime, INDIVIDUAL_WEEKDAYS, toLocalDateKey, formatIndividualDate, formatIndividualTime } from '../../utils/userPanelPresentation';
-import { INDIVIDUAL_BOOKING_TEXT } from '../../content/bookingLabels';
+import { BOOKING_MENU_TEXT, INDIVIDUAL_BOOKING_TEXT } from '../../content/bookingLabels';
 import { KYIV_TIME_LABEL } from '../../utils/zoomDateTime.utils';
 import { AvailableSessionRow } from './UserSessionPieces';
 import { BattleCallSection } from '../battle/UserBattleSections';
 import type { UserZoomPanelModel } from '../../UserZoomPanel';
 
-export function UserCreateModal({ model }: { model: UserZoomPanelModel }) {
+interface UserCreateModalProps {
+  model: UserZoomPanelModel
+  groupNeedsFocus: boolean
+  onSelectGroup: () => void
+}
+
+export function UserCreateModal({ model, groupNeedsFocus, onSelectGroup }: UserCreateModalProps) {
   const { userId, now, sessions, setInstructionsOpen, createAction, setCreateAction, setRequestedUserSession, individualDate, individualTime, setIndividualTime, individualQuestion, setIndividualQuestion, individualRequestError, setIndividualRequestError, individualCalendarMonth, isCreatingIndividualRequest, individualAvailability, isFetchingIndividualAvailability, isIndividualAvailabilityError, refetchIndividualAvailability, individualAvailabilitySummary, selectedIndividualSlot, hasOnlyBusyIndividualSlots, todayKey, calendarMonthLabel, calendarMonthDays, calendarOffset, individualFreeSlotCount, selectedIndividualDaySummary, individualQuestionValidationError, canSubmitIndividualRequest, bookedSessionIds, displayAvailableSessions, individualCalendarGroupSessions, selectIndividualDate, moveIndividualCalendarMonth, closeCreateModal, handleIndividualRequest } = model;
   const nextFreeDay = (individualAvailabilitySummary ?? []).find((day) => day.date > individualDate && day.availableCount > 0);
   return (
@@ -35,9 +41,9 @@ export function UserCreateModal({ model }: { model: UserZoomPanelModel }) {
                 <div className="mt-5 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
                 {createAction === 'menu' && (
                   <div className="grid gap-2">
-                    <button type="button" onClick={() => setCreateAction('group')} className="rounded-2xl border border-emerald-300/25 bg-emerald-500/10 px-4 py-3 text-left text-sm font-semibold text-emerald-100">ГРУПОВА ПРАКТИКА</button>
-                    <button type="button" onClick={() => setCreateAction('individual')} className="rounded-2xl border border-sky-300/25 bg-sky-500/10 px-4 py-3 text-left text-sm font-semibold text-sky-100">ІНДИВІДУАЛЬНИЙ ЗАПИТ</button>
-                    <button type="button" onClick={() => setCreateAction('battle')} className="rounded-2xl border border-amber-300/25 bg-amber-500/10 px-4 py-3 text-left text-sm font-semibold text-amber-100">ZOOM BATTLE</button>
+                    <button type="button" onClick={onSelectGroup} className="rounded-2xl border border-emerald-300/25 bg-emerald-500/10 px-4 py-3 text-left text-sm font-semibold text-emerald-100">ГРУПОВА ПРАКТИКА<span className="mt-1 block text-xs font-normal text-white/60">{groupNeedsFocus ? BOOKING_MENU_TEXT.groupNeedsFocus : BOOKING_MENU_TEXT.groupIncluded}</span></button>
+                    <button type="button" onClick={() => setCreateAction('individual')} className="rounded-2xl border border-sky-300/25 bg-sky-500/10 px-4 py-3 text-left text-sm font-semibold text-sky-100">ІНДИВІДУАЛЬНИЙ ЗАПИТ<span className="mt-1 block text-xs font-normal text-white/60">{BOOKING_MENU_TEXT.individual}</span></button>
+                    <button type="button" onClick={() => setCreateAction('battle')} className="rounded-2xl border border-amber-300/25 bg-amber-500/10 px-4 py-3 text-left text-sm font-semibold text-amber-100">ZOOM BATTLE<span className="mt-1 block text-xs font-normal text-white/60">{BOOKING_MENU_TEXT.battle}</span></button>
                   </div>
                 )}
 
