@@ -14,7 +14,8 @@ import {
 } from '../commerce/zoom.commerce-request.service.js'
 import { getIndividualAvailabilityForScheduledAt } from '../booking/zoom.availability.service.js'
 import { afterZoomOperation } from '../core/zoom.operations.service.js'
-import { endOfKyivWeek, formatKyivTimeLabel, startOfKyivWeek } from '../shared/zoom.time.utils.js'
+import { getKyivDateKey } from '../shared/zoom.session-selection.js'
+import { endOfKyivWeek, formatKyivTimeLabel, KYIV_TIME_ZONE, startOfKyivWeek } from '../shared/zoom.time.utils.js'
 
 const WEEKLY_LIMIT = 3
 const WEEKLY_PRIVATE_LIMIT_MESSAGE = 'Цього тижня всі слоти зайняті. Запропонувати наступний тиждень?'
@@ -213,25 +214,23 @@ export async function notifyPrivateSessionRequest(input: {
     return
   }
 
-  const zoomCalendarUrl = buildZoomCalendarUrl()
-  const userZoomCalendarUrl =
-    `${zoomCalendarUrl}${zoomCalendarUrl.includes('?') ? '&' : '?'}zoomRole=user`
+  // The calendar opens on the booked day.
+  const userZoomCalendarUrl = buildZoomCalendarUrl({ zoomRole: 'user', date: getKyivDateKey(session.scheduledAt) })
 
   await sendUserTelegramMessage(
     String(userChatId),
     [
-      '✅ ЗАПИС НА СЕСІЮ СТВОРЕНО!',
+      'ЗАПИТ НА ІНДИВІДУАЛЬНУ СЕСІЮ НАДІСЛАНО',
       '',
-      'Твій запит на індивідуальну сесію надіслано коучу.',
+      `${session.scheduledAt.toLocaleDateString('uk-UA', { timeZone: KYIV_TIME_ZONE, day: 'numeric', month: 'long' })}, ${formatKyivTimeLabel(session.scheduledAt)}`,
       '',
-      '⏳ Очікує підтвердження',
-      'Ми повідомимо тебе, коли коуч підтвердить сесію.',
+      'Коуч підтвердить запис. Після підтвердження стане активною оплата, і ми повідомимо тебе.',
     ].join('\n'),
     {
       reply_markup: {
         inline_keyboard: [[
           {
-            text: '📅 ВІДКРИТИ МІЙ КАЛЕНДАР',
+            text: 'ВІДКРИТИ МІЙ КАЛЕНДАР',
             web_app: { url: userZoomCalendarUrl },
           },
         ]],

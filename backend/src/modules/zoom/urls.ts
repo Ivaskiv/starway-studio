@@ -6,6 +6,8 @@ export type ZoomCalendarUrlParams = {
   sessionId?: string | null
   cacheBust?: string | number | null
   zoomRole?: 'user' | 'coach' | 'ops' | null
+  /** Kyiv day (YYYY-MM-DD) the calendar opens expanded. */
+  date?: string | null
 }
 
 export function buildZoomCalendarUrl(params: ZoomCalendarUrlParams = {}): string {
@@ -22,6 +24,11 @@ export function buildZoomCalendarUrl(params: ZoomCalendarUrlParams = {}): string
 
   if (sessionId) {
     search.set('sessionId', sessionId)
+  }
+
+  const date = String(params.date ?? '').trim()
+  if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    search.set('date', date)
   }
 
   if (cacheBust) {
