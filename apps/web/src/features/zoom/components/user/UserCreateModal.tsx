@@ -9,7 +9,7 @@ import type { UserZoomPanelModel } from '../../UserZoomPanel';
 
 export function UserCreateModal({ model }: { model: UserZoomPanelModel }) {
   const { userId, now, sessions, setInstructionsOpen, createAction, setCreateAction, setRequestedUserSession, individualDate, individualTime, setIndividualTime, individualQuestion, setIndividualQuestion, individualRequestError, setIndividualRequestError, individualCalendarMonth, isCreatingIndividualRequest, individualAvailability, isFetchingIndividualAvailability, isIndividualAvailabilityError, refetchIndividualAvailability, individualAvailabilitySummary, selectedIndividualSlot, hasOnlyBusyIndividualSlots, todayKey, calendarMonthLabel, calendarMonthDays, calendarOffset, individualFreeSlotCount, selectedIndividualDaySummary, individualQuestionValidationError, canSubmitIndividualRequest, bookedSessionIds, displayAvailableSessions, individualCalendarGroupSessions, selectIndividualDate, moveIndividualCalendarMonth, closeCreateModal, handleIndividualRequest } = model;
-  const nextFreeDay = individualAvailabilitySummary.find((day) => day.date > individualDate && day.availableCount > 0);
+  const nextFreeDay = (individualAvailabilitySummary ?? []).find((day) => day.date > individualDate && day.availableCount > 0);
   return (
     <>
     {createAction !== null && (
