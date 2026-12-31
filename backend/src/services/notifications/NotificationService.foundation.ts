@@ -103,16 +103,19 @@ export function buildMiniAppStartUrl(startapp: string) {
   return url.toString()
 }
 
+/** `telegramCallback: null` leaves the app as the single place to answer (the morning session). */
 export function buildMentorTelegramActions(input: {
   miniAppUrl: string
-  telegramCallback: string
+  telegramCallback: string | null
 }) {
   return [
-    {
-      text: DAILY_REMINDER_BUTTONS.replyHere,
-      url: input.telegramCallback,
-      mode: 'callback' as const,
-    },
+    ...(input.telegramCallback
+      ? [{
+          text: DAILY_REMINDER_BUTTONS.replyHere,
+          url: input.telegramCallback,
+          mode: 'callback' as const,
+        }]
+      : []),
     {
       text: DAILY_REMINDER_BUTTONS.openApp,
       url: input.miniAppUrl,

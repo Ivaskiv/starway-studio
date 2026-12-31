@@ -46,11 +46,10 @@ describe('notification message copy', () => {
     expect(`${message.title} ${message.body} ${message.ctaText}`).not.toMatch(/\p{Extended_Pictographic}|NEUROGEMS|BITMIND/iu)
   })
 
-  it('keeps the morning callback while removing emoji from the message', async () => {
+  it('has no reply-here callback in the morning reminder and no emoji in the message', async () => {
     const message = await buildNotificationMessage(NotificationEvent.DAILY_MORNING_DUE, recipient)
     expect(`${message.title} ${message.body} ${message.telegramHtml} ${message.ctaActions?.map(action => action.text).join(' ')}`).not.toMatch(/\p{Extended_Pictographic}/u)
-    expect(message.ctaActions).toEqual(expect.arrayContaining([
-      expect.objectContaining({ mode: 'callback', url: 'resume_morning_session' }),
-    ]))
+    expect(message.ctaActions?.some(action => action.url === 'resume_morning_session')).toBe(false)
+    expect(message.ctaActions?.map(action => action.text)).toEqual(['У застосунку', 'Не сьогодні'])
   })
 })

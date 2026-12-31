@@ -16,6 +16,11 @@ describe('evening reply in chat', () => {
     expect(actions[0]).toMatchObject({ mode: 'callback', url: 'resume_evening_session' })
     expect(actions[2]).toMatchObject({ mode: 'callback', url: 'dismiss_task' })
   })
+
+  it('keeps the morning session in the app only', () => {
+    const actions = buildMentorTelegramActions({ miniAppUrl: 'https://app.example/miniapp', telegramCallback: null })
+    expect(actions.map(action => action.text)).toEqual(['У застосунку', 'Не сьогодні'])
+  })
 })
 
 describe('evening reminder keyboard', () => {

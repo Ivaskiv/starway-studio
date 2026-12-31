@@ -408,7 +408,7 @@ export abstract class NotificationServiceScheduler extends NotificationServiceQu
       templateKey: `session_handoff_${input.session}_${dateKey}`,
       ctaActions: buildMentorTelegramActions({
         miniAppUrl,
-        telegramCallback: input.session === 'morning' ? 'resume_morning_session' : 'resume_evening_session',
+        telegramCallback: input.session === 'morning' ? null : 'resume_evening_session',
       }),
       data: {
         session: input.session,

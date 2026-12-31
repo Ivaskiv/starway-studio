@@ -110,7 +110,7 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
           telegramHtml: buildTelegramCard({ title: copy.title, intro: copy.intro }),
           ctaActions: buildMentorTelegramActions({
             miniAppUrl: buildMiniAppStartUrl('ai_morning'),
-            telegramCallback: 'resume_morning_session',
+            telegramCallback: null,
           }),
         }
       }
