@@ -296,7 +296,9 @@ export async function sendCommerceTicket(requestId: string) {
     const question = (context?.payload as { questionText?: string } | undefined)?.questionText?.trim()
     const text = individualTicketText(request, question)
 
-    if (isProductionRuntime()) {
+    const coachChatId = String(process.env.TEST_COACH_MENTOR_TELEGRAM_ID ?? '').trim()
+    // The coach bot is used wherever it is configured (locally and in production); the ops chat stays the backup.
+    if (isProductionRuntime() && !(readCoachBotToken() && coachChatId)) {
       if (!opsChatId) {
         throw new Error(`OPS_CHAT_ID_MISSING requestId=${request.id}`)
       }
@@ -309,7 +311,7 @@ export async function sendCommerceTicket(requestId: string) {
       return true
     }
 
-    const testCoachChatId = String(process.env.TEST_COACH_MENTOR_TELEGRAM_ID ?? '').trim()
+    const testCoachChatId = coachChatId
     if (!readCoachBotToken() || !testCoachChatId) {
       throw new Error(`TEST_COACH_RUNTIME_MISSING requestId=${request.id}`)
     }

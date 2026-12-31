@@ -133,7 +133,13 @@ async function startTelegramBot() {
         console.warn('⚠️ [Telegram] registerStankeyBot failed:', error)
       })
 
-      const coachToken = readCoachBotToken()
+      // Send-only: a local run may use the same coach bot token just to deliver messages,
+      // while the deployed service keeps receiving its updates (no second poller, no webhook reset).
+      const coachSendOnly = process.env.COACH_BOT_SEND_ONLY?.trim() === 'true'
+      const coachToken = coachSendOnly ? '' : readCoachBotToken()
+      if (coachSendOnly) {
+        console.log('🤖 [CoachBot] send-only: updates stay with the deployed service')
+      }
       if (coachToken) {
         registerCoachBotHandlers(coachBot)
         registerCoachContentHandlers(coachBot)

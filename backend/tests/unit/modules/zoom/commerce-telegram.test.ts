@@ -163,6 +163,18 @@ describe('request-scoped commerce dialogue', () => {
     expect(mocks.opsDeliver).not.toHaveBeenCalled()
   })
 
+  it('uses the coach bot in production when its token and the coach chat are configured', async () => {
+    mocks.production = true
+    process.env.TEST_COACH_MENTOR_TELEGRAM_ID = '33'
+    mocks.coach = { id: 'coach-1' }
+    mocks.rows.push({ id: 'zoom-context:individual', payload: { questionText: 'Питання' } })
+
+    await expect(sendCommerceTicket('individual')).resolves.toBe(true)
+
+    expect(mocks.coachDeliver).toHaveBeenCalledTimes(1)
+    expect(mocks.deliver).not.toHaveBeenCalled()
+  })
+
   it('delivers one complete individual ticket to OPS in production without coach or audit delivery', async () => {
     const question = 'Повний точний текст питання'
     mocks.production = true
