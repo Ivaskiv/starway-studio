@@ -232,8 +232,10 @@ it('accepts the existing daysToComplete field from the generator', async () => {
 
 it.each([0, 8, 1.5, '2', null])('does not persist an invalid generated duration %s', async durationDays => {
   db.ai.mockResolvedValue({ tasks: [{ title: 'task', insight: 'why', steps: ['step'], durationDays }], raw: '' })
-  expect(await generateMicroTasksFromEntry('user', 'entry')).toEqual([])
-  expect(db.create).not.toHaveBeenCalled()
+  db.create.mockImplementation(async ({ data }) => ({ ...data, id: 'new', createdAt: new Date(), updatedAt: new Date(), completedAt: null }))
+  const titles = (await generateMicroTasksFromEntry('user', 'entry')).map(item => item.title)
+  expect(titles).not.toContain('task')
+  for (const call of db.create.mock.calls) expect(call[0].data.daysToComplete).toBe(1)
 })
 
 it('uses the Kyiv calendar across the autumn clock change', () => {
@@ -309,12 +311,13 @@ it('does not pass draft web-map data to generation', async () => {
   }))
 })
 
-it.each(['empty', 'error'])('does not substitute templates when generation returns %s', async mode => {
+it.each(['empty', 'error'])('falls back to backup daily actions when generation returns %s', async mode => {
   if (mode === 'error') db.ai.mockRejectedValue(new Error('unavailable'))
   else db.ai.mockResolvedValue({ tasks: [], raw: '' })
-  expect(await generateMicroTasksFromEntry('user', 'entry')).toEqual([])
-  expect(db.transaction).not.toHaveBeenCalled()
-  expect(db.notify).not.toHaveBeenCalled()
+  db.create.mockImplementation(async ({ data }) => ({ ...data, id: 'new', createdAt: new Date(), updatedAt: new Date(), completedAt: null }))
+  const result = await generateMicroTasksFromEntry('user', 'entry')
+  expect(result.length).toBeGreaterThan(0)
+  expect(result.length).toBeLessThanOrEqual(2)
 })
 
 it('rejects a generated copy of an active task while retaining a distinct action', async () => {

@@ -9,6 +9,7 @@ import type { UserZoomPanelModel } from '../../UserZoomPanel';
 
 export function UserCreateModal({ model }: { model: UserZoomPanelModel }) {
   const { userId, now, sessions, setInstructionsOpen, createAction, setCreateAction, setRequestedUserSession, individualDate, individualTime, setIndividualTime, individualQuestion, setIndividualQuestion, individualRequestError, setIndividualRequestError, individualCalendarMonth, isCreatingIndividualRequest, individualAvailability, isFetchingIndividualAvailability, isIndividualAvailabilityError, refetchIndividualAvailability, individualAvailabilitySummary, selectedIndividualSlot, hasOnlyBusyIndividualSlots, todayKey, calendarMonthLabel, calendarMonthDays, calendarOffset, individualFreeSlotCount, selectedIndividualDaySummary, individualQuestionValidationError, canSubmitIndividualRequest, bookedSessionIds, displayAvailableSessions, individualCalendarGroupSessions, selectIndividualDate, moveIndividualCalendarMonth, closeCreateModal, handleIndividualRequest } = model;
+  const nextFreeDay = individualAvailabilitySummary.find((day) => day.date > individualDate && day.availableCount > 0);
   return (
     <>
     {createAction !== null && (
@@ -151,7 +152,12 @@ export function UserCreateModal({ model }: { model: UserZoomPanelModel }) {
                           </div>
                         )}
                         {!isFetchingIndividualAvailability && !isIndividualAvailabilityError && individualAvailability.length === 0 && selectedIndividualDaySummary?.hasIndividualWindow === false && (
-                          <p className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-3 text-sm text-white/55">Коуч ще не відкрив доступні години на цю дату.</p>
+                          <div className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-3 text-sm text-white/55">
+                            <span>Коуч ще не відкрив доступні години на цю дату.</span>
+                            {nextFreeDay && (
+                              <button type="button" onClick={() => selectIndividualDate(nextFreeDay.date)} className="shrink-0 rounded-lg border border-sky-300/30 px-2 py-1 text-xs font-semibold text-sky-100">{INDIVIDUAL_BOOKING_TEXT.nextFreeDay}</button>
+                            )}
+                          </div>
                         )}
                         {!isFetchingIndividualAvailability && !isIndividualAvailabilityError && (hasOnlyBusyIndividualSlots || (selectedIndividualDaySummary?.hasIndividualWindow === true && selectedIndividualDaySummary.availableCount === 0)) && (
                           <p className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-3 text-sm text-white/55">На цю дату всі індивідуальні слоти зайняті.</p>

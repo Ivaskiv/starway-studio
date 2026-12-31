@@ -7,6 +7,7 @@ import {
   generateTasksWithAi,
   clearUnusableTaskGeneration,
 } from './ai.js'
+import { buildFallbackTasks } from './fallbackTasks.js'
 import {
   STATIC_MORNING_QUESTION_KEYS,
   buildDueDate,
@@ -434,6 +435,17 @@ export async function generateMicroTasksFromEntry(
 
   if (!generated.length) {
     await clearUnusableTaskGeneration(promptInput)
+    // Backup path: the user still gets a normal set of actions when the personal suggestion is unavailable.
+    generated = buildFallbackTasks({ userGoal }).filter(task => {
+      const title = normalizeTitle(task.title)
+      if (!title || activeTitles.has(title)) return false
+      activeTitles.add(title)
+      return true
+    }).slice(0, promptSlotsAvailable)
+    console.log('[microTask] generate:fallback-tasks', { userId, entryId, count: generated.length })
+  }
+
+  if (!generated.length) {
     console.log('[microTask] generate:no-tasks-produced', { userId, entryId })
     return []
   }

@@ -15,6 +15,7 @@ export const INDIVIDUAL_BOOKING_TEXT = {
   timeLabel: 'Час за Києвом',
   loadFailed: 'Час не завантажився. Спробуй ще раз.',
   retry: 'Оновити',
+  nextFreeDay: 'Найближчий вільний день',
   createFailed: 'Запит не відправився. Спробуй ще раз.',
   submit: 'Записатися',
   submitting: 'Відправляю…',
