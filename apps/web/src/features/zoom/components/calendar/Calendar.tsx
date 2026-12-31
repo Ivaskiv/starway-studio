@@ -35,6 +35,9 @@ export default function Calendar(
   props: CalendarProps & {
     requestedUserSession?: ZoomCalendarSession | null
     onRequestedUserSessionHandled?: () => void
+    /** Day (YYYY-MM-DD) to open expanded, e.g. right after a booking. */
+    focusDateKey?: string | null
+    onFocusDateHandled?: () => void
     hasFocusAccess?: boolean
     onRestrictedGroupAction?: () => void
     onFindAvailableSlots?: () => void
@@ -159,6 +162,16 @@ export default function Calendar(
     setExpandedUserDayKeys((current) => (current.includes(dayKey) ? current : [...current, dayKey]))
     requestedUserDayFocus.current = dayKey
   }
+
+  const { focusDateKey, onFocusDateHandled } = props
+  useEffect(() => {
+    if (!focusDateKey || mode !== 'user') return
+    const day = parseCalendarDateValue(focusDateKey)
+    if (day) selectUserDay(day)
+    onFocusDateHandled?.()
+    // selectUserDay only touches local state; run once per requested day.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusDateKey])
 
   const toggleUserDay = (dayKey: string) => {
     setExpandedUserDayKeys((current) => current.includes(dayKey)

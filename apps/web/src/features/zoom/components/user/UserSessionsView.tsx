@@ -8,6 +8,7 @@ import { useGetDailyHistoryQuery } from '@/features/daily-cycle/services/daily.a
 
 import ZoomCalendar from '../calendar/Calendar';
 import { UserCreateModal } from './UserCreateModal';
+import { IndividualBookingSuccess } from './IndividualBookingSuccess'
 import { BookingAccessNotice } from './BookingAccessNotice';
 import { BOOKING_FAB_LABEL } from '../../content/bookingLabels';
 import type { UserZoomPanelModel } from '../../UserZoomPanel';
@@ -29,6 +30,10 @@ export function UserSessionsView({ model }: { model: UserZoomPanelModel }) {
     visibleCalendarSessions,
     myCalendarSessions,
     setCreateAction,
+    bookingSuccess,
+    closeBookingSuccess,
+    focusDateKey,
+    setFocusDateKey,
   } = model;
   const navigate = useNavigate()
   // Actions that need a subscription lead to the plans page; they never start a payment on their own.
@@ -73,6 +78,7 @@ export function UserSessionsView({ model }: { model: UserZoomPanelModel }) {
   return (
     <section className="min-w-0 pb-20">
       <UserCreateModal model={model} />
+      {bookingSuccess ? <IndividualBookingSuccess dateLabel={bookingSuccess.dateLabel} timeLabel={bookingSuccess.timeLabel} onClose={closeBookingSuccess} /> : null}
       {accessNoticeOpen ? <BookingAccessNotice expiredAt={zoomAccess?.expiresAt ?? null} onClose={() => setAccessNoticeOpen(false)} onOpenPlans={() => { setAccessNoticeOpen(false); openPlans() }} /> : null}
 
       <div className="rounded-[22px] border border-white/[0.08] bg-black/[0.12] p-2.5">
@@ -83,6 +89,8 @@ export function UserSessionsView({ model }: { model: UserZoomPanelModel }) {
           userId={userId}
           sessionSource={{ from: monthStart, to: monthEnd, sessions: calendarSessions }}
           includeUserHistory={mySessionsFilter !== 'upcoming'}
+          focusDateKey={focusDateKey}
+          onFocusDateHandled={() => setFocusDateKey(null)}
           requestedUserSession={requestedUserSession}
           onRequestedUserSessionHandled={() => setRequestedUserSession(null)}
           hasFocusAccess={canBookVisibleGroupPractice}

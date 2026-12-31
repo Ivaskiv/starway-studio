@@ -20,3 +20,12 @@ export const INDIVIDUAL_BOOKING_TEXT = {
   submit: 'Записатися',
   submitting: 'Відправляю…',
 } as const
+
+/** Shown after an individual request is sent. Draft wording: TODO(coach) to confirm. */
+export const INDIVIDUAL_BOOKING_SUCCESS = {
+  title: 'Запит на індивідуальну сесію надіслано',
+  when: (date: string, time: string) => `${date} · ${time}`,
+  confirmation: 'Коуч підтвердить запис. Після підтвердження стане активною оплата, і ми повідомимо тебе.',
+  showInCalendar: 'Показати в календарі',
+  close: 'Закрити',
+} as const

@@ -153,7 +153,7 @@ export function UserCreateModal({ model }: { model: UserZoomPanelModel }) {
                         )}
                         {!isFetchingIndividualAvailability && !isIndividualAvailabilityError && individualAvailability.length === 0 && selectedIndividualDaySummary?.hasIndividualWindow === false && (
                           <div className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-3 text-sm text-white/55">
-                            <span>Коуч ще не відкрив доступні години на цю дату.</span>
+                            <span>Коуч не відкрив вільні години на цю дату.</span>
                             {nextFreeDay && (
                               <button type="button" onClick={() => selectIndividualDate(nextFreeDay.date)} className="shrink-0 rounded-lg border border-sky-300/30 px-2 py-1 text-xs font-semibold text-sky-100">{INDIVIDUAL_BOOKING_TEXT.nextFreeDay}</button>
                             )}
@@ -214,7 +214,7 @@ export function UserCreateModal({ model }: { model: UserZoomPanelModel }) {
                         <label className="block text-sm text-white/75">Питання або проблема<textarea value={individualQuestion} onChange={(event) => {
                           setIndividualQuestion(event.target.value);
                           setIndividualRequestError(null);
-                        }} rows={4} className="mt-2 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-white" /></label>
+                        }} rows={4} className="mt-2 box-border block w-full max-w-full resize-none rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-white outline-none focus:border-sky-300/60" /></label>
                         {(individualRequestError ?? individualQuestionValidationError) && (
                           <p className="text-sm text-amber-300">
                             {individualRequestError ?? individualQuestionValidationError}

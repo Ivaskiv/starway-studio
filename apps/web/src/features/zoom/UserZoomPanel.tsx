@@ -7,7 +7,7 @@ import { useGetMySessionsQuery } from './services/zoom.api';
 import { isUserOperationalCalendarSession } from './zoom.utils';
 import type { LeaderboardEntry, ZoomCalendarSession } from './zoom.types';
 import { normalizeZoomHubSession } from './utils/zoomCalendar.utils';
-import { validateIndividualRequestContext, toLocalDateKey, parseLocalDate, getMySessionsFilterPresentation, filterUserCalendarSessions, mergeUserSessionHistoryEntries } from './utils/userPanelPresentation';
+import { formatIndividualDate, formatIndividualTime, validateIndividualRequestContext, toLocalDateKey, parseLocalDate, getMySessionsFilterPresentation, filterUserCalendarSessions, mergeUserSessionHistoryEntries } from './utils/userPanelPresentation';
 import type { MySessionsFilter, UserCalendarFilter, UserSessionsTab } from './utils/userPanelPresentation';
 import { INDIVIDUAL_BOOKING_TEXT } from './content/bookingLabels';
 import { UserZoomPanelView } from './components/user/UserZoomPanelView';
@@ -96,6 +96,13 @@ function useUserZoomPanelModel({ userId, targetSessionId }: UserZoomPanelProps) 
   const [individualDate, setIndividualDate] = useState('');
   const [individualTime, setIndividualTime] = useState('');
   const [individualQuestion, setIndividualQuestion] = useState('');
+  const [bookingSuccess, setBookingSuccess] = useState<{ dateLabel: string; timeLabel: string; dateKey: string } | null>(null);
+  // Day the calendar opens on: the booked day after a request, or ?date= from a deep link.
+  const [focusDateKey, setFocusDateKey] = useState<string | null>(() => searchParams.get('date'));
+  const closeBookingSuccess = () => {
+    if (bookingSuccess) setFocusDateKey(bookingSuccess.dateKey);
+    setBookingSuccess(null);
+  };
   const [individualRequestError, setIndividualRequestError] = useState<string | null>(null);
   const [individualCalendarMonth, setIndividualCalendarMonth] = useState(
     () => new Date(now.getFullYear(), now.getMonth(), 1),
@@ -352,6 +359,11 @@ function useUserZoomPanelModel({ userId, targetSessionId }: UserZoomPanelProps) 
         scheduledAt: dateTime.toISOString(),
         questionText: individualQuestion.trim(),
       }).unwrap();
+      setBookingSuccess({
+        dateLabel: formatIndividualDate(individualDate),
+        timeLabel: formatIndividualTime(dateTime.toISOString()),
+        dateKey: individualDate,
+      });
       setIndividualDate('');
       setIndividualTime('');
       setIndividualQuestion('');
@@ -385,7 +397,7 @@ function useUserZoomPanelModel({ userId, targetSessionId }: UserZoomPanelProps) 
   };
 
   return {
-    userId, user, getModuleAccess, isAccessLoading, isAccessError, accessState, zoomAccess, searchParams, setSearchParams, panel, activeTab, activeProgressTab, setActiveProgressTab, activeSessionsTab, setActiveSessionsTab, mySessionsFilter, setMySessionsFilter, accessMessage, setAccessMessage, now, monthStart, calendarMonthEnd, nextMondayWindowEnd, monthEnd, sessions, refetchCalendar, mySessionsResponse, refetchMySessions, leaderboard, logProgress, acceptBattle, declineBattle, pendingSwaps, acceptSwap, declineSwap, instructionsOpen, setInstructionsOpen, createAction, setCreateAction, requestedUserSession, setRequestedUserSession, individualDate, setIndividualDate, individualTime, setIndividualTime, individualQuestion, setIndividualQuestion, individualRequestError, setIndividualRequestError, individualCalendarMonth, setIndividualCalendarMonth, individualCalendarFirstDate, individualCalendarStart, individualCalendarEnd, createIndividualRequest, isCreatingIndividualRequest, individualAvailability, isFetchingIndividualAvailability, isIndividualAvailabilityError, refetchIndividualAvailability, individualAvailabilitySummary, selectedIndividualSlot, hasOnlyBusyIndividualSlots, todayKey, calendarMonthLabel, calendarMonthDays, calendarOffset, individualFreeSlotCount, selectedIndividualDaySummary, individualQuestionValidationError, canSubmitIndividualRequest, activeBattle, bookedSessionIds, availableSessions, displayMySessions, displayAvailableSessions, individualCalendarGroupSessions, visibleCalendarSessions, mySessionsPresentation, myCalendarSessions, displayActiveBattle, displayLeaderboard, myStats, weekStart, dayFromMonday, weekEnd, completedThisWeek, weeklyZoomPractices, weeklyIndividualSessions, weeklyCompletedBattles, materialSessions, handleLogProgress, handleAcceptBattle, handleDeclineBattle, profileName, profileInitials, hasAiMentorAccess, ownedProducts, subscribedProducts, setActiveTab, selectIndividualDate, moveIndividualCalendarMonth, closeCreateModal, handleIndividualRequest
+    userId, user, getModuleAccess, isAccessLoading, isAccessError, accessState, zoomAccess, searchParams, setSearchParams, panel, activeTab, activeProgressTab, setActiveProgressTab, activeSessionsTab, setActiveSessionsTab, mySessionsFilter, setMySessionsFilter, accessMessage, setAccessMessage, now, monthStart, calendarMonthEnd, nextMondayWindowEnd, monthEnd, sessions, refetchCalendar, mySessionsResponse, refetchMySessions, leaderboard, logProgress, acceptBattle, declineBattle, pendingSwaps, acceptSwap, declineSwap, instructionsOpen, setInstructionsOpen, createAction, setCreateAction, requestedUserSession, setRequestedUserSession, individualDate, setIndividualDate, individualTime, setIndividualTime, individualQuestion, setIndividualQuestion, individualRequestError, setIndividualRequestError, individualCalendarMonth, setIndividualCalendarMonth, individualCalendarFirstDate, individualCalendarStart, individualCalendarEnd, createIndividualRequest, isCreatingIndividualRequest, individualAvailability, isFetchingIndividualAvailability, isIndividualAvailabilityError, refetchIndividualAvailability, individualAvailabilitySummary, selectedIndividualSlot, hasOnlyBusyIndividualSlots, todayKey, calendarMonthLabel, calendarMonthDays, calendarOffset, individualFreeSlotCount, selectedIndividualDaySummary, individualQuestionValidationError, canSubmitIndividualRequest, activeBattle, bookedSessionIds, availableSessions, displayMySessions, displayAvailableSessions, individualCalendarGroupSessions, visibleCalendarSessions, mySessionsPresentation, myCalendarSessions, displayActiveBattle, displayLeaderboard, myStats, weekStart, dayFromMonday, weekEnd, completedThisWeek, weeklyZoomPractices, weeklyIndividualSessions, weeklyCompletedBattles, materialSessions, handleLogProgress, handleAcceptBattle, handleDeclineBattle, profileName, profileInitials, hasAiMentorAccess, ownedProducts, subscribedProducts, setActiveTab, selectIndividualDate, moveIndividualCalendarMonth, closeCreateModal, handleIndividualRequest, bookingSuccess, closeBookingSuccess, focusDateKey, setFocusDateKey
   };
 }
 

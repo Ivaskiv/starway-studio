@@ -655,7 +655,7 @@ describe('UserZoomPanel', () => {
     expect(modelSource).toContain('hasOnlyBusyIndividualSlots')
     expect(modelSource).toContain('individualAvailability.length > 0')
     expect(modelSource).toContain('individualAvailability.every((slot) => !slot.available)')
-    expect(individualModal).toContain('Коуч ще не відкрив доступні години на цю дату.')
+    expect(individualModal).toContain('Коуч не відкрив вільні години на цю дату.')
     expect(individualModal).toContain('На цю дату всі індивідуальні слоти зайняті.')
     expect(individualModal).toContain('INDIVIDUAL_BOOKING_TEXT.loadFailed')
     expect(individualModal).toContain('INDIVIDUAL_BOOKING_TEXT.retry')

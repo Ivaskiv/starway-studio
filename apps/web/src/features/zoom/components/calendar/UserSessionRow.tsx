@@ -2,6 +2,7 @@ import { getNormalizedSessionType, getSessionMeta, getUserZoomCommercePresentati
 import type { ZoomCalendarSession } from '../../zoom.types'
 import { fmtDateTime } from '../../utils/userPanelPresentation'
 
+import { STATUS_HINTS } from '../../content/statusHints'
 import { CommerceStatusLabel, hasCommerceIcon } from './CommerceStatusLabel'
 import {
   getUserDayIndicatorTone,
@@ -26,6 +27,11 @@ export function UserSessionRow({ session, onOpen }: UserSessionRowProps) {
   const SessionIcon = getUserWeekSessionIcon(session)
   const isDisabledReservation = isExpiredIndividualReservation(session)
   const commerceLabel = getUserZoomCommercePresentation(session).label
+  const sessionTitle = session.topic || getUserWeekSessionTitle(session)
+  const sessionMeta = getSessionMeta({ type: session.type })
+  // The type caption is dropped when the title already says it ("Індивідуальна" above "Індивідуальна сесія").
+  const showMeta = !sessionTitle.toLowerCase().startsWith(sessionMeta.toLowerCase())
+  const pendingCoachHint = commerceLabel === 'ОЧІКУЄ ДІЇ КОУЧА' ? STATUS_HINTS[commerceLabel] : null
   const [startTime, endTime] = getUserWeekSessionTime(session).split(' – ')
   const isRescheduledGroupPractice = Boolean(
     session.previousScheduledAt
@@ -59,15 +65,16 @@ export function UserSessionRow({ session, onOpen }: UserSessionRowProps) {
           </span>
           <span className="min-w-0 flex-1">
             <span className="flex flex-nowrap items-start justify-between gap-1.5" data-user-session-meta="true">
-              <span className="min-w-0 text-[10px] font-medium leading-4 text-white/60">{getSessionMeta({ type: session.type })}</span>
+              <span className="min-w-0 text-[10px] font-medium leading-4 text-white/60">{showMeta ? sessionMeta : null}</span>
               {!hasCommerceIcon(commerceLabel) && (
                 <span className={`inline-flex max-w-[60%] shrink-0 rounded-full px-2 py-0.5 text-right text-[9px] font-semibold leading-tight ${getUserWeekStatusClass(session, statusVariant.badgeClass)}`}>
                   <CommerceStatusLabel label={commerceLabel} />
                 </span>
               )}
             </span>
-            <span className="mt-0.5 block break-words text-[12px] font-semibold leading-4 text-white">{session.topic || getUserWeekSessionTitle(session)}</span>
+            <span className="mt-0.5 block break-words text-[12px] font-semibold leading-4 text-white">{sessionTitle}</span>
             {details.length > 0 && <span className="mt-0.5 block break-words text-[10px] leading-4 text-white/55">{details.join(' · ')}</span>}
+            {pendingCoachHint && <span className="mt-1 block break-words text-[10px] leading-4 text-amber-200/90">{pendingCoachHint}</span>}
             {isRescheduledGroupPractice && <span className="mt-1 block break-words text-[10px] font-semibold leading-4 text-sky-200">ПЕРЕНЕСЕНО · Було: {fmtDateTime(session.previousScheduledAt!)}</span>}
           </span>
           {hasCommerceIcon(commerceLabel)
