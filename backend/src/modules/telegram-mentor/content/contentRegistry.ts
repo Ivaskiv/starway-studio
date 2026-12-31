@@ -40,7 +40,7 @@ export const telegramContentRegistry = {
     unknownIntent: 'Здається, я не до кінця зрозумів. Можеш переформулювати?',
     trialZoomCheckout:
       'Пробний Zoom — 1 грн.\n\nПісля підтвердженої оплати ти зможеш обрати одну групову Zoom-практику.',
-    trialZoomAlreadyUsed: 'Ти вже використала пробний Zoom.',
+    trialZoomAlreadyUsed: 'Пробний Zoom ти вже використала. Далі можна продовжити з ФОКУСОМ.',
     trialZoomCheckoutUnavailable:
       BOT_FALLBACK.trialPayment,
   },

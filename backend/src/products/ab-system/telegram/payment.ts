@@ -15,6 +15,7 @@ import {
   AB_TEST_FOCUS_PAYMENT_CTA_1M,
   AB_TEST_FOCUS_PAYMENT_CTA_3M,
   AB_TEST_FOCUS_PAYMENT_CTA_1Y,
+  AB_TEST_FOCUS_CTA_TEXT,
   AB_TEST_FOCUS_PRICE_1M,
   AB_TEST_FOCUS_PRICE_3M,
   AB_TEST_FOCUS_PRICE_1Y,
@@ -62,6 +63,7 @@ import {
 import { getDevTestPaymentButton } from '../../../modules/telegram-mentor/keyboards.js'
 import { planMessage } from '../../../modules/telegram-mentor/conversation/delivery/planDelivery.js'
 import { telegramContentRegistry } from '../../../modules/telegram-mentor/content/contentRegistry.js'
+import { GUIDE_WHATS_HERE } from '@/products/absystem/config/guide.js'
 import { BOT_FALLBACK } from '@/products/absystem/config/botFallbacks.js'
 
 const FOCUS_PAYMENT_EVIDENCE_ACK_MSG =
@@ -184,6 +186,7 @@ export async function handleTrialZoomPaymentAction(
       'ctx.reply',
       'trial_zoom_checkout_missing_user',
       telegramContentRegistry.replies.trialZoomCheckoutUnavailable,
+      { inline_keyboard: [[{ text: GUIDE_WHATS_HERE.buttons.menu, callback_data: 'return_main_menu' }]] },
     )
     return true
   }
@@ -214,7 +217,13 @@ export async function handleTrialZoomPaymentAction(
       ? telegramContentRegistry.replies.trialZoomAlreadyUsed
       : telegramContentRegistry.replies.trialZoomCheckoutUnavailable
 
-    await planMessage(ctx, 'ctx.reply', 'trial_zoom_checkout_unavailable', reply)
+    const alreadyUsed = message === 'TRIAL_ZOOM_ALREADY_USED'
+    await planMessage(ctx, 'ctx.reply', 'trial_zoom_checkout_unavailable', reply, {
+      inline_keyboard: [
+        ...(alreadyUsed ? [[{ text: AB_TEST_FOCUS_CTA_TEXT, callback_data: 'open_focus_payment' }]] : []),
+        [{ text: GUIDE_WHATS_HERE.buttons.menu, callback_data: 'return_main_menu' }],
+      ],
+    })
   }
 
   return true
