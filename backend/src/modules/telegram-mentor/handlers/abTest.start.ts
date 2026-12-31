@@ -8,7 +8,7 @@ import {
   AB_TEST_TRIAL_ZOOM_SUCCESS_CTA_TEXT,
 } from '@/products/ab-system/content/abTest.shared.js'
 import { AB_TEST_ACTIONS } from '@/packages/abTestActions.js'
-import { buildAbsystemAiUpgradeCheckoutUrl, buildEcosystemPaymentCheckoutSession } from '@/modules/subscriptions/payments/business/checkout.js'
+import { buildAbsystemAiUpgradeCheckoutUrl } from '@/modules/subscriptions/payments/business/checkout.js'
 import { prisma } from '@/db/client.js'
 import { getUserAccessState } from '@/modules/subscriptions/payments/focus-access.js'
 import { getUpcomingZoomBookingView } from '@/modules/zoom/service.js'
@@ -237,15 +237,8 @@ export async function buildFocusActionButtons(
   const accessState = await getUserAccessState(userId)
   const hasActiveSubscription = accessState.isActive
   if (!hasActiveSubscription) {
-    const [monthlyCheckout, quarterlyCheckout] = await Promise.all([
-      buildEcosystemPaymentCheckoutSession('focus', '1month', userId, 'telegram'),
-      buildEcosystemPaymentCheckoutSession('focus', '3month', userId, 'telegram'),
-    ])
-
-    return [
-      [{ text: 'ПРОДОВЖИТИ ПІДПИСКУ НА 1 МІСЯЦЬ', url: monthlyCheckout.checkoutUrl }],
-      [{ text: 'ПРОДОВЖИТИ ПІДПИСКУ НА 3 МІСЯЦІ', url: quarterlyCheckout.checkoutUrl }],
-    ]
+    // Checkout is created only when the user taps the button (open_focus_payment), never while rendering a screen.
+    return [[{ text: 'ПРОДОВЖИТИ ПІДПИСКУ', callback_data: 'open_focus_payment' }]]
   }
 
   const upcomingZoom = await getUpcomingZoomBookingView(userId)

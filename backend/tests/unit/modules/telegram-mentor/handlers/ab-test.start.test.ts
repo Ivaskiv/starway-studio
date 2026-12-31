@@ -30,6 +30,7 @@ vi.mock('@/config/webapp.ts', () => ({
 
 import { getUserAccessState } from '@/modules/subscriptions/payments/focus-access.js'
 import { getUpcomingZoomBookingView } from '@/modules/zoom/service.js'
+import { buildEcosystemPaymentCheckoutSession } from '@/modules/subscriptions/payments/business/checkout.js'
 import { buildFocusActionButtons, zoomSection, postZoomAbsystemCtaMessage } from '@/modules/telegram-mentor/handlers/abTest.start.js'
 
 describe('Focus home CTA matrix', () => {
@@ -120,8 +121,8 @@ describe('Focus home CTA matrix', () => {
 
     const buttons = await buildFocusActionButtons('user-5')
 
-    expect(buttons[0]?.[0]?.text).toBe('ПРОДОВЖИТИ ПІДПИСКУ НА 1 МІСЯЦЬ')
-    expect(buttons[1]?.[0]?.text).toBe('ПРОДОВЖИТИ ПІДПИСКУ НА 3 МІСЯЦІ')
+    expect(buttons).toEqual([[{ text: 'ПРОДОВЖИТИ ПІДПИСКУ', callback_data: 'open_focus_payment' }]])
+    expect(buildEcosystemPaymentCheckoutSession).not.toHaveBeenCalled()
   })
 
   it('focus copy uses only Focus language and state-specific CTA without emoji', async () => {
