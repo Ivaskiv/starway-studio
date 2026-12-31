@@ -1,3 +1,4 @@
+import { BOT_FALLBACK } from '@/products/absystem/config/botFallbacks.js'
 export const PROGRAM_INFO_CTA_LABEL = 'ПРО ПРОГРАМУ' as const
 
 //backend/src/products/ab-system/content/abTest.shared.ts
@@ -93,7 +94,7 @@ export const abTestContent = {
       'Дякую, бачу твою дію.',
       'Повертаю нас до поточного запитання.',
     ],
-    invalid: ['Не вдалося розпізнати дію.', 'Повертаюсь до поточного кроку.'],
+    invalid: [...BOT_FALLBACK.unknownAction],
     retry: ['Спробуй ще раз за кілька секунд.', 'Прогрес уже збережений.'],
   },
   menu: {

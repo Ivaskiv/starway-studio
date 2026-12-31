@@ -62,6 +62,7 @@ import {
 import { getDevTestPaymentButton } from '../../../modules/telegram-mentor/keyboards.js'
 import { planMessage } from '../../../modules/telegram-mentor/conversation/delivery/planDelivery.js'
 import { telegramContentRegistry } from '../../../modules/telegram-mentor/content/contentRegistry.js'
+import { BOT_FALLBACK } from '@/products/absystem/config/botFallbacks.js'
 
 const FOCUS_PAYMENT_EVIDENCE_ACK_MSG =
   'Дякую. Чек і деталі платежу передано в STARWAY OPS.\n\nПовернемося з відповіддю після перевірки транзакції.'
@@ -243,7 +244,7 @@ export async function handleFocusPaymentAction(
 
   if (!resolvedUserId) {
     console.error('[FOCUS_PAY] missing_user_id_for_checkout')
-    await ctx.answerCbQuery('Не вдалося відкрити ФОКУС. Спробуй ще раз.').catch(() => null)
+    await ctx.answerCbQuery(BOT_FALLBACK.toast).catch(() => null)
     return true
   }
 
@@ -271,7 +272,7 @@ export async function handleFocusPaymentAction(
     trialZoomUrl = trialZoomSession?.checkoutUrl ?? null
   } catch (error) {
     console.error('[FOCUS_PAY] dynamic_checkout_failed', error)
-    await ctx.answerCbQuery('Не вдалося відкрити ФОКУС. Спробуй ще раз.').catch(() => null)
+    await ctx.answerCbQuery(BOT_FALLBACK.toast).catch(() => null)
     return true
   }
   const cta1m = (BLOCK10_FOCUS?.cta_1m ?? AB_TEST_FOCUS_PAYMENT_CTA_1M).replace(/\s+—.*$/, '')

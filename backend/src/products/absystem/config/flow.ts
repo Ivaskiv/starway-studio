@@ -1,6 +1,7 @@
 //backend/src/products/absystem/config/content.ts
 import type { RelationshipMemoryProfile, RelationshipTrustProgression } from '../../../core/memory/relationshipMemory.js'
 import { buildBehavioralNarrative } from '../../../core/behavioral/behavioralNarrative.js'
+import { BOT_FALLBACK } from '@/products/absystem/config/botFallbacks.js'
 
 export const AB_TEST_START_INTRO = [
   'Привіт.',
@@ -455,14 +456,14 @@ meta: {
     },
     taskPrefix: 'Крок',
     completed: 'Завдання виконано. Я підхопив наступний крок.',
-    retry: 'Не вдалося зберегти зараз. Спробуй ще раз за мить.',
+    retry: BOT_FALLBACK.retry,
     backToRhythm: 'Повернутись до руху',
     rhythmCheck: 'Перевірити 7 днів',
     myStatus: 'Мій стан',
   },
   fallback: {
-    morningFailed: 'Не вдалося запустити ранкову сесію.',
-    eveningFailed: 'Не вдалося запустити вечірню сесію.',
+    morningFailed: BOT_FALLBACK.morningSession,
+    eveningFailed: BOT_FALLBACK.eveningSession,
   },
   subscription: {
     title: 'Доступ і рух',

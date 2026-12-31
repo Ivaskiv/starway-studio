@@ -34,6 +34,7 @@ import { handleVoice } from '../handlers/voice.js'
 import { renderTelegram } from '../renderers/decisionTelegram.js'
 import { resolveTelegramTextRoute, routeTelegramTextMessage } from '../router/messageRouter.js'
 import { handleShowResult } from '../../../products/ab-system/telegram/handler.js'
+import { BOT_FALLBACK } from '@/products/absystem/config/botFallbacks.js'
 
 export async function handleUserHomeMessage(ctx: Context, text: string, userId: string | null): Promise<boolean> {
   const menuText = text.toLocaleUpperCase('uk-UA').replace(/^(?:📅|🗓|💬)\uFE0F?\s*/u, '')
@@ -55,7 +56,7 @@ export async function handleUserHomeMessage(ctx: Context, text: string, userId: 
   }
   const linkedUserId = userId ?? await resolveLinkedUserIdFromContext(ctx)
   if (!linkedUserId) {
-    await planMessage(ctx, 'ctx.reply', 'user_home_sessions_no_user', 'Не вдалося визначити користувача. Відкрий меню через /start.')
+    await planMessage(ctx, 'ctx.reply', 'user_home_sessions_no_user', BOT_FALLBACK.noAccount)
     return true
   }
   const payload = await buildUserSessionsMessage(linkedUserId)
@@ -179,7 +180,7 @@ async function handleTextMessage(ctx: Context) {
  if (linkedUserId) {
  await handleShowResult(ctx, linkedUserId)
  } else {
- await planMessage(ctx, 'ctx.reply', 'user_home_results_no_user', 'Не вдалося визначити користувача. Відкрий меню через /start.')
+ await planMessage(ctx, 'ctx.reply', 'user_home_results_no_user', BOT_FALLBACK.noAccount)
  }
  return
  }
@@ -240,7 +241,7 @@ async function handleTextMessage(ctx: Context) {
    }
    await planMessage(ctx, 'ctx.reply', 'support_delivery', sent
      ? 'Твоє повідомлення передано підтримці.'
-     : 'Не вдалося передати повідомлення. Спробуй надіслати його ще раз.')
+     : BOT_FALLBACK.messageNotSent)
    return
  }
 
@@ -326,7 +327,7 @@ export function registerMessageHandlers(): void {
           ctx,
           'ctx.reply',
           'telegram_text_error',
-          'Не вдалося обробити повідомлення.',
+          BOT_FALLBACK.messageUnread,
           replyMarkup
         )
       }
@@ -341,7 +342,7 @@ export function registerMessageHandlers(): void {
           ctx,
           'ctx.reply',
           'telegram_voice_error',
-          'Не вдалося обробити голосове повідомлення.',
+          BOT_FALLBACK.voice,
           replyMarkup
         )
       }
@@ -372,7 +373,7 @@ export function registerMessageHandlers(): void {
           ctx,
           'ctx.reply',
           'telegram_attachment_error',
-          'Не вдалося обробити файл. Спробуй надіслати чек ще раз або напиши дані платежу текстом.',
+          BOT_FALLBACK.file,
           replyMarkup
         )
       }

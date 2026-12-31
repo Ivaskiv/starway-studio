@@ -98,6 +98,7 @@ export {
   markAbTestZoomRegistered,
   validateAbTestRuntime,
 } from './markers.js'
+import { BOT_FALLBACK } from '@/products/absystem/config/botFallbacks.js'
 export { resolveAiSellerMode } from './ai-seller.js'
 export type { AbTestCallbackAction }
 
@@ -275,16 +276,7 @@ export async function handleAbTestCallback(
       action.startsWith('open_focus_payment:') ||
       (action === 'trial_zoom' && !isProductionRuntime())
     ) {
-      const errorText =
-      action === 'ab_test:show_result'
-          ? 'Не вдалося відкрити результат. Спробуй ще раз.'
-          : action.startsWith('show_inside_')
-            ? 'Не вдалося відкрити практику. Спробуй ще раз.'
-          : action === 'ab_test:test_drive'
-            ? 'Не вдалося відкрити практику. Спробуй ще раз.'
-          : action === 'trial_zoom'
-            ? 'Не вдалося відкрити пробний Zoom. Спробуй ще раз.'
-            : 'Не вдалося відкрити ФОКУС. Спробуй ще раз.'
+      const errorText = BOT_FALLBACK.toast
       await ctx.answerCbQuery(errorText).catch(() => null)
       console.error('[AB_TEST_CALLBACK_MISSING_USER_ID]', {
         action,

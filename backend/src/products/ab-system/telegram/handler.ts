@@ -55,6 +55,7 @@ import { sendTelegramMessage } from '../../../lib/telegram/messageFormatter.js'
 import { buildHomeScreen } from '../../../modules/telegram-mentor/handlers/homeScreen.builder.js'
 import { sendStateMenu } from '../../../modules/telegram-mentor/handlers/start.menu.js'
 import { getUserAccessState } from '../../../modules/subscriptions/payments/focus-access.js'
+import { BOT_FALLBACK } from '@/products/absystem/config/botFallbacks.js'
 
 // ============================================================================
 // ANSWER HANDLER (MAIN LOGIC)
@@ -773,7 +774,7 @@ export async function handleTestDrive(
       ctx,
       'ctx.answerCbQuery',
       'ab_test_test_drive_missing_result',
-      'Не вдалося відкрити практику. Спробуй ще раз.'
+      BOT_FALLBACK.toast
     ).catch(() => undefined)
     return true
   }

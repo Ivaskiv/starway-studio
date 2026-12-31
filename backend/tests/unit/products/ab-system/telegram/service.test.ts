@@ -132,6 +132,7 @@ vi.mock('../../../../../src/products/ab-system/content/abTest.results.ts', () =>
   BLOCK9_POST_RESULT: {},
 }))
 
+import { BOT_FALLBACK } from '@/products/absystem/config/botFallbacks.js'
 import { handleAbTestCallback } from '../../../../../src/products/ab-system/telegram/service.ts'
 
 function createCtx(userId: string | null = null) {
@@ -191,7 +192,7 @@ describe('handleAbTestCallback show_result user recovery', () => {
     expect(handled).toBe(true)
     expect(handleShowResultMock).not.toHaveBeenCalled()
     expect(ctx.answerCbQuery).toHaveBeenCalledTimes(1)
-    expect(ctx.answerCbQuery).toHaveBeenCalledWith('Не вдалося відкрити результат. Спробуй ще раз.')
+    expect(ctx.answerCbQuery).toHaveBeenCalledWith(BOT_FALLBACK.toast)
     expect(consoleErrorSpy).toHaveBeenCalledWith('[AB_TEST_CALLBACK_MISSING_USER_ID]', {
       action: 'ab_test:show_result',
       chatId: '42',
@@ -229,7 +230,7 @@ describe('handleAbTestCallback focus payment user recovery', () => {
 
     expect(handled).toBe(true)
     expect(ctx.answerCbQuery).toHaveBeenCalledTimes(1)
-    expect(ctx.answerCbQuery).toHaveBeenCalledWith('Не вдалося відкрити ФОКУС. Спробуй ще раз.')
+    expect(ctx.answerCbQuery).toHaveBeenCalledWith(BOT_FALLBACK.toast)
     expect(consoleErrorSpy).toHaveBeenCalledWith('[AB_TEST_CALLBACK_MISSING_USER_ID]', {
       action: 'open_focus_payment',
       chatId: '42',

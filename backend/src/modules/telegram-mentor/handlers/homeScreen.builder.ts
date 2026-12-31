@@ -37,6 +37,7 @@ import {
   zoomSection,
   zoomMemberMessage,
 } from './abTest.start.js'
+import { BOT_FALLBACK } from '@/products/absystem/config/botFallbacks.js'
 
 const KYIV_TIMEZONE = 'Europe/Kyiv'
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -534,7 +535,7 @@ async function resolveCompletedUserHome(
     if (!paymentContext || confirmedAwaitingActivation || paymentUnsettled || expiredPurchase) {
       const journeyUrl = getTelegramAppUrl('/miniapp/profile?panel=journey')
       const message = !paymentContext
-        ? 'Зараз не вдалося перевірити стан доступу.'
+        ? BOT_FALLBACK.accessCheck
         : confirmedAwaitingActivation
           ? 'Оплату підтверджено. Доступ ще активується.'
           : paymentUnsettled

@@ -17,6 +17,7 @@ import type { TelegramTextRoute } from '../router/messageRouter.js'
 import { routeTelegramTextMessage } from '../router/messageRouter.js'
 import { dispatchTelegramCallbackEvent } from '../services/delivery/event-bus/index.js'
 import { recordTelegramCtaInteraction } from '../services/engagement/cta.js'
+import { BOT_FALLBACK } from '@/products/absystem/config/botFallbacks.js'
 
 const ASSISTANT_CALLBACK_MESSAGES: Record<
   string,
@@ -137,7 +138,7 @@ export function registerCallbackHandler(): void {
             !operatorTelegramUserId ||
             !/^-?\d+$/.test(targetChatId)
           ) {
-            await ctx.answerCbQuery('Не вдалося визначити звернення').catch(() => undefined)
+            await ctx.answerCbQuery(BOT_FALLBACK.toast).catch(() => undefined)
             return
           }
 
@@ -222,7 +223,7 @@ export function registerCallbackHandler(): void {
               ctx,
               'ctx.reply',
               'assistant_callback_fallback',
-              'Не вдалося продовжити розмову. Напиши мені повідомленням, що тобі потрібно зараз.',
+              BOT_FALLBACK.continueChat,
             ).catch(() => undefined)
           }
 
@@ -412,7 +413,7 @@ export function registerCallbackHandler(): void {
           ctx,
           'ctx.answerCbQuery',
           'telegram_callback_restore_failed',
-          'Не вдалося відновити сесію'
+          BOT_FALLBACK.toast
         ).catch(() => undefined)
       }
     })

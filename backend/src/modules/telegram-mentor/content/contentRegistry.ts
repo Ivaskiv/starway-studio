@@ -1,3 +1,4 @@
+import { BOT_FALLBACK } from '@/products/absystem/config/botFallbacks.js'
 export const telegramContentRegistry = {
   routes: {
     startTestTriggers: ['почати тест', 'продовжити тут', 'пройти тест'],
@@ -41,7 +42,7 @@ export const telegramContentRegistry = {
       'Пробний Zoom — 1 грн.\n\nПісля підтвердженої оплати ти зможеш обрати одну групову Zoom-практику.',
     trialZoomAlreadyUsed: 'Ти вже використала пробний Zoom.',
     trialZoomCheckoutUnavailable:
-      'Не вдалося відкрити оплату пробного Zoom. Спробуй ще раз.',
+      BOT_FALLBACK.trialPayment,
   },
   buttons: {
     openStarway: 'ВІДКРИТИ STARWAY',

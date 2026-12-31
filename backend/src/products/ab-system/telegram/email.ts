@@ -30,6 +30,7 @@ import {
 } from '../../../modules/telegram-mentor/session.js'
 import { zoomSection } from '../../../modules/telegram-mentor/handlers/abTest.start.js'
 import { savePracticeConclusion } from '../../../modules/zoom/attendance/zoom.practice-conclusion.js'
+import { BOT_FALLBACK } from '@/products/absystem/config/botFallbacks.js'
 
 export async function handleAbTestEmailCaptureText(
   ctx: Context,
@@ -196,7 +197,7 @@ export async function handleAbTestEmailCaptureText(
       ctx,
       'ctx.reply',
       'ab_test_email_retry',
-      'Не вдалося зберегти email. Спробуйте ще раз.'
+      BOT_FALLBACK.email
     )
     return true
   }

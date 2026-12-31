@@ -31,6 +31,7 @@ import { logger } from '../../../utils/logger.js'
 import { formatTelegramMessage, sendTelegramMessage } from '../../../lib/telegram/messageFormatter.js'
 import { sendTelegramPhoto } from '../../../lib/telegram/media.js'
 import { removeTelegramReplyKeyboard } from '../../../lib/telegram/send.js'
+import { BOT_FALLBACK } from '@/products/absystem/config/botFallbacks.js'
 
 export * from './start.shared.js'
 
@@ -528,7 +529,7 @@ export async function handlePendingTelegramIdentityText(ctx: StartContext, text:
         ctx,
         'ctx.reply',
         'telegram_identity_email_after_test_missing_user',
-        'Не вдалося знайти прив’язаний акаунт. Натисни /start і спробуй ще раз.',
+        BOT_FALLBACK.noAccount,
       )
       return true
     }
@@ -699,7 +700,7 @@ export async function handleStart(ctx: StartContext) {
         ctx,
         'ctx.reply',
         'telegram_identity_resolution_failed',
-        'Не вдалося знайти прив’язаний акаунт. Натисни /start і спробуй ще раз.',
+        BOT_FALLBACK.noAccount,
       )
       startMessageSent = true
       return

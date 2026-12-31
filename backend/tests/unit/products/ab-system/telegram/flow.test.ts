@@ -236,6 +236,7 @@ vi.mock('@/modules/zoom/urls.js', () => ({
   buildZoomCalendarUrl: buildZoomCalendarUrlMock,
 }))
 
+import { BOT_FALLBACK } from '@/products/absystem/config/botFallbacks.js'
 import { prisma } from '@/db/client.js'
 import { clearSession, getSession, updateSession } from '@/modules/telegram-mentor/session.js'
 import {
@@ -351,7 +352,7 @@ describe('legacy focus callbacks for active users', () => {
     const handled = await handleFocusPaymentAction(ctx as never, null, 42)
 
     expect(handled).toBe(true)
-    expect(ctx.answerCbQuery).toHaveBeenCalledWith('Не вдалося відкрити ФОКУС. Спробуй ще раз.')
+    expect(ctx.answerCbQuery).toHaveBeenCalledWith(BOT_FALLBACK.toast)
     expect(consoleErrorSpy).toHaveBeenCalledWith('[FOCUS_PAY] missing_user_id_for_checkout')
     expect(buildCheckoutSessionMock).not.toHaveBeenCalled()
 

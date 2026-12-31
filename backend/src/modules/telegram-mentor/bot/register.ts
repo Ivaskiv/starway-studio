@@ -45,6 +45,7 @@ import { registerMessageHandlers } from './messages.js'
 import { buildTelegramDebugStateMessages } from '../runtime/parity.js'
 import { registerZoomAdminHandlers } from './zoom-admin.js'
 import { registerZoomMenuAfterHandlerEnforcement } from '../../../interactive/telegramConsumerStartup.js'
+import { BOT_FALLBACK } from '@/products/absystem/config/botFallbacks.js'
 
 let mentorBotRegistered = false
 const processedUpdates = new Set<number>()
@@ -297,7 +298,7 @@ export async function registerMentorBot(
    )
    if (!resent) {
    await replyWithTelegramMessage(ctx,
-   'Не вдалося повторно надіслати Block 12. Спробуй через меню «Я вже оплатив / оплатила».'
+   BOT_FALLBACK.paymentDetailsResend
    )
    return
    }
@@ -328,7 +329,7 @@ export async function registerMentorBot(
           ctx,
           'ctx.reply',
           'telegram_global_catch',
-          'Не вдалося виконати дію. Напиши ще раз.',
+          BOT_FALLBACK.action,
           replyMarkup
         ).catch(() => undefined)
       })()

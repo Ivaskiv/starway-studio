@@ -25,6 +25,7 @@ import { renderDecisionForContext } from './render.js'
 import { handleRoomAction } from './room.js'
 import { resolveTelegramCallbackEvent,type TelegramCallbackEvent } from './types.js'
 import { handleZoomCallback } from './zoom.js'
+import { BOT_FALLBACK } from '@/products/absystem/config/botFallbacks.js'
 
 
 const CALLBACK_IDEMPOTENCY_TTL_MS = 5_000
@@ -360,7 +361,7 @@ export async function dispatchTelegramCallbackEvent(ctx: Context, action: string
         if (taskId) {
           await handleTaskDone(ctx, taskId)
         } else {
-          await planAck(ctx, 'ctx.answerCbQuery', 'callback_done_task_missing_id', 'Не вдалося визначити завдання').catch(() => undefined)
+          await planAck(ctx, 'ctx.answerCbQuery', 'callback_done_task_missing_id', BOT_FALLBACK.toast).catch(() => undefined)
         }
         return duplicateFence
       }
@@ -486,7 +487,7 @@ export async function dispatchTelegramCallbackEvent(ctx: Context, action: string
     return true
   } catch (error) {
     logger.error('[telegram-event-bus:callback]', error)
-    await planAck(ctx, 'ctx.answerCbQuery', 'callback_error', 'Не вдалося відновити сесію').catch(() => undefined)
+    await planAck(ctx, 'ctx.answerCbQuery', 'callback_error', BOT_FALLBACK.toast).catch(() => undefined)
     return false
   }
 }

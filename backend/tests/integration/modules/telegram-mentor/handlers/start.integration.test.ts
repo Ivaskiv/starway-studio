@@ -114,6 +114,7 @@ vi.mock('@/products/ab-system/telegram/views.js', async (importOriginal) => {
   }
 })
 
+import { BOT_FALLBACK } from '@/products/absystem/config/botFallbacks.js'
 import { handleStart } from '../../../../../src/modules/telegram-mentor/handlers/start.ts'
 import { resolveOrCreateUser } from '../../../../../src/modules/user/resolveOrCreateUser.ts'
 import { generateMagicLink } from '../../../../../src/modules/deeplinks/service.ts'
@@ -479,7 +480,7 @@ describe('handleStart — targeted home screen routing', () => {
     const { ctx } = makeFakeCtx({ chatId: 809, fromId: 809, updateId: 8809 })
     await handleStart(ctx)
     const [, , , text, markup] = mockPlanMessage.mock.calls[0]
-    expect(text).toContain('Зараз не вдалося перевірити стан доступу.')
+    expect(text).toContain(BOT_FALLBACK.accessCheck)
     expect(JSON.stringify(markup)).not.toContain('open_focus_payment')
   })
 
