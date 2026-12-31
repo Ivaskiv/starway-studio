@@ -9,6 +9,7 @@ import type { LeaderboardEntry, ZoomCalendarSession } from './zoom.types';
 import { normalizeZoomHubSession } from './utils/zoomCalendar.utils';
 import { validateIndividualRequestContext, toLocalDateKey, parseLocalDate, getMySessionsFilterPresentation, filterUserCalendarSessions, mergeUserSessionHistoryEntries } from './utils/userPanelPresentation';
 import type { MySessionsFilter, UserCalendarFilter, UserSessionsTab } from './utils/userPanelPresentation';
+import { INDIVIDUAL_BOOKING_TEXT } from './content/bookingLabels';
 import { UserZoomPanelView } from './components/user/UserZoomPanelView';
 
 type UserCalendarQueryWindow = {
@@ -312,6 +313,15 @@ function useUserZoomPanelModel({ userId, targetSessionId }: UserZoomPanelProps) 
     setCreateAction(null);
     setIndividualRequestError(null);
   };
+  // Opens on the nearest day that still has free hours, so the time row is visible immediately.
+  useEffect(() => {
+    if (createAction !== 'individual' || individualDate) return;
+    const firstFreeDay = individualAvailabilitySummary.find(
+      (day) => day.date >= todayKey && day.availableCount > 0,
+    );
+    if (firstFreeDay) selectIndividualDate(firstFreeDay.date);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [createAction, individualDate, individualAvailabilitySummary, todayKey]);
   const handleIndividualRequest = async () => {
     const dateTime = new Date(individualTime);
 
@@ -369,7 +379,7 @@ function useUserZoomPanelModel({ userId, targetSessionId }: UserZoomPanelProps) 
         setIndividualTime('');
         void refetchIndividualAvailability();
       } else {
-        setIndividualRequestError('Не вдалося створити запит. Спробуй ще раз.');
+        setIndividualRequestError(INDIVIDUAL_BOOKING_TEXT.createFailed);
       }
     }
   };

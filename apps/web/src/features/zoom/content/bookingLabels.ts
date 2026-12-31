@@ -9,3 +9,13 @@ export const BOOKING_ACCESS_NOTICE = {
   plans: 'Подивитись тарифи',
   close: 'Закрити',
 } as const
+
+/** Individual request form. Draft wording: TODO(coach) to confirm. */
+export const INDIVIDUAL_BOOKING_TEXT = {
+  timeLabel: 'Час за Києвом',
+  loadFailed: 'Час не завантажився. Спробуй ще раз.',
+  retry: 'Оновити',
+  createFailed: 'Запит не відправився. Спробуй ще раз.',
+  submit: 'Записатися',
+  submitting: 'Відправляю…',
+} as const

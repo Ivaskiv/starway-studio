@@ -88,7 +88,7 @@ describe('USER Zoom action recovery', () => {
     expect(createModal).toContain("setCreateAction('individual')")
     expect(createModal).toContain("setCreateAction('battle')")
     expect(panel).toContain('createIndividualRequest({')
-    expect(createModal).toContain("'Продовжити'")
+    expect(createModal).toContain('INDIVIDUAL_BOOKING_TEXT.submit')
     expect(calendar).toContain('openUserSession(props.requestedUserSession)')
     expect(calendarHook).toContain('await bookPrivateSlot({ sessionId: bookingQuestionSession.id, questionText: normalizedQuestionText }).unwrap()')
     expect(calendarHook).toContain("errorCode === 'NO_ACTIVE_SUBSCRIPTION'")

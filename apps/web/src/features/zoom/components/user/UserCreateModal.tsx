@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { BaseModal } from '@/features/modals/BaseModal';
 import { fmtDateTime, INDIVIDUAL_WEEKDAYS, toLocalDateKey, formatIndividualDate, formatIndividualTime } from '../../utils/userPanelPresentation';
+import { INDIVIDUAL_BOOKING_TEXT } from '../../content/bookingLabels';
 import { KYIV_TIME_LABEL } from '../../utils/zoomDateTime.utils';
 import { AvailableSessionRow } from './UserSessionPieces';
 import { BattleCallSection } from '../battle/UserBattleSections';
@@ -139,14 +140,14 @@ export function UserCreateModal({ model }: { model: UserZoomPanelModel }) {
                         </div>
 
                         {isFetchingIndividualAvailability && (
-                          <div className="grid grid-cols-2 gap-2" aria-label="Завантажуємо доступний час">
-                            {[0, 1, 2, 3].map((index) => <span key={index} className="h-14 animate-pulse rounded-xl bg-white/[0.06]" />)}
+                          <div className="flex gap-2" aria-label="Завантажуємо доступний час">
+                            {[0, 1, 2, 3].map((index) => <span key={index} className="h-11 w-20 shrink-0 animate-pulse rounded-xl bg-white/[0.06]" />)}
                           </div>
                         )}
                         {isIndividualAvailabilityError && (
                           <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-300/20 bg-amber-400/10 px-3 py-2 text-sm text-amber-100">
-                            <span>Не вдалося завантажити доступний час.</span>
-                            <button type="button" onClick={() => void refetchIndividualAvailability()} className="rounded-lg border border-amber-200/25 px-2 py-1 text-xs font-semibold">Повторити</button>
+                            <span>{INDIVIDUAL_BOOKING_TEXT.loadFailed}</span>
+                            <button type="button" onClick={() => void refetchIndividualAvailability()} className="rounded-lg border border-amber-200/25 px-2 py-1 text-xs font-semibold">{INDIVIDUAL_BOOKING_TEXT.retry}</button>
                           </div>
                         )}
                         {!isFetchingIndividualAvailability && !isIndividualAvailabilityError && individualAvailability.length === 0 && selectedIndividualDaySummary?.hasIndividualWindow === false && (
@@ -155,32 +156,27 @@ export function UserCreateModal({ model }: { model: UserZoomPanelModel }) {
                         {!isFetchingIndividualAvailability && !isIndividualAvailabilityError && (hasOnlyBusyIndividualSlots || (selectedIndividualDaySummary?.hasIndividualWindow === true && selectedIndividualDaySummary.availableCount === 0)) && (
                           <p className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-3 text-sm text-white/55">На цю дату всі індивідуальні слоти зайняті.</p>
                         )}
-                        {!isFetchingIndividualAvailability && !isIndividualAvailabilityError && individualAvailability.length > 0 && (
-                          <div className="grid grid-cols-2 gap-2" aria-label="Доступний час">
-                            {individualAvailability.map((slot) => {
+                        {!isFetchingIndividualAvailability && !isIndividualAvailabilityError && individualFreeSlotCount > 0 && (
+                          <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" aria-label="Доступний час">
+                            {individualAvailability.filter((slot) => slot.available).map((slot) => {
                               const selected = individualTime === slot.scheduledAt;
                               return (
                                 <button
                                   key={slot.scheduledAt}
                                   type="button"
-                                  disabled={!slot.available}
+                                  aria-pressed={selected}
                                   onClick={() => {
                                     setIndividualTime(slot.scheduledAt);
                                     setIndividualRequestError(null);
                                   }}
                                   className={[
-                                    'min-h-14 rounded-xl border px-3 py-2 text-left text-sm font-semibold transition-colors',
+                                    'h-11 shrink-0 rounded-xl border px-4 text-sm font-semibold transition-colors',
                                     selected
                                       ? 'border-sky-200 bg-slate-800 text-white'
-                                      : slot.available
-                                        ? 'border-sky-300/25 bg-sky-500/10 text-sky-100 hover:bg-sky-500/20'
-                                        : 'cursor-not-allowed border-white/10 bg-white/[0.03] text-white/45',
+                                      : 'border-sky-300/25 bg-sky-500/10 text-sky-100 hover:bg-sky-500/20',
                                   ].join(' ')}
                                 >
-                                  <span className="block">{formatIndividualTime(slot.scheduledAt)}</span>
-                                  <span className="mt-0.5 block text-[10px] font-medium text-inherit opacity-70">
-                                    {slot.available ? 'Вільно' : 'Зайнято'}
-                                  </span>
+                                  {formatIndividualTime(slot.scheduledAt)}
                                 </button>
                               );
                             })}
@@ -205,14 +201,10 @@ export function UserCreateModal({ model }: { model: UserZoomPanelModel }) {
 
                     {selectedIndividualSlot?.available && (
                       <>
-                        <section className="rounded-2xl border border-sky-300/25 bg-sky-500/10 p-3">
-                          <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-sky-200">ЗАПИС НА ІНДИВІДУАЛЬНУ СЕСІЮ</p>
-                          <p className="mt-1 text-sm font-semibold capitalize text-white">{formatIndividualDate(individualDate)}</p>
-                          <p className="mt-1 text-lg font-semibold text-sky-100">
-                            {formatIndividualTime(selectedIndividualSlot.scheduledAt)}–{formatIndividualTime(new Date(new Date(selectedIndividualSlot.scheduledAt).getTime() + 60 * 60 * 1000).toISOString())}
-                          </p>
-                          <p className="text-xs text-white/60">60 хв · {KYIV_TIME_LABEL}</p>
-                        </section>
+                        <p className="text-sm font-semibold text-sky-100">
+                          {formatIndividualDate(individualDate)} · {formatIndividualTime(selectedIndividualSlot.scheduledAt)}–{formatIndividualTime(new Date(new Date(selectedIndividualSlot.scheduledAt).getTime() + 60 * 60 * 1000).toISOString())}
+                          <span className="ml-2 text-xs font-normal text-white/60">60 хв · {KYIV_TIME_LABEL}</span>
+                        </p>
                         <label className="block text-sm text-white/75">Питання або проблема<textarea value={individualQuestion} onChange={(event) => {
                           setIndividualQuestion(event.target.value);
                           setIndividualRequestError(null);
@@ -222,7 +214,7 @@ export function UserCreateModal({ model }: { model: UserZoomPanelModel }) {
                             {individualRequestError ?? individualQuestionValidationError}
                           </p>
                         )}
-                        <button type="button" onClick={() => void handleIndividualRequest()} disabled={!canSubmitIndividualRequest || isCreatingIndividualRequest} className="btn-liquid-primary sticky bottom-0 z-10 w-full rounded-2xl px-4 py-3 text-sm font-semibold disabled:opacity-50">{isCreatingIndividualRequest ? 'Створюємо…' : 'Продовжити'}</button>
+                        <button type="button" onClick={() => void handleIndividualRequest()} disabled={!canSubmitIndividualRequest || isCreatingIndividualRequest} className="btn-liquid-primary sticky bottom-0 z-10 w-full rounded-2xl px-4 py-3 text-sm font-semibold disabled:opacity-50">{isCreatingIndividualRequest ? INDIVIDUAL_BOOKING_TEXT.submitting : INDIVIDUAL_BOOKING_TEXT.submit}</button>
                       </>
                     )}
                   </div>
