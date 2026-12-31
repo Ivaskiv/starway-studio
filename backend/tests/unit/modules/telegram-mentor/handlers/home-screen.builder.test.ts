@@ -359,6 +359,23 @@ describe('buildHomeScreen — /start funnel regression', () => {
     expect(JSON.stringify(screen.reply_markup)).not.toContain('open_focus_payment')
   })
 
+  it('FOCUS_PAID with internal test Focus access shows active Focus instead of NO_ACCESS copy', async () => {
+    mockLoadAbTestProgress.mockResolvedValue({ status: 'completed', result_key: 'state' })
+    mockGetUserAccessState.mockResolvedValue({
+      state: 'TEST_FOCUS_ACTIVE',
+      isActive: true,
+      hasFocus: true,
+      expiresAt: null,
+    })
+
+    const screen = await buildHomeScreen(makeSnapshot({ lifecycleState: 'FOCUS_PAID' }), fakeCtx)
+
+    expect(screen.text).toContain('Зараз у тебе активна підписка ФОКУС.')
+    expect(screen.text).not.toContain('активного доступу до Zoom-практик немає')
+    expect(JSON.stringify(screen.reply_markup)).toContain('ВІДКРИТИ РОЗКЛАД ZOOM')
+    expect(JSON.stringify(screen.reply_markup)).not.toContain('open_focus_payment')
+  })
+
   it('FOCUS_PAID with PREMIUM trial access keeps trial semantics instead of active Focus copy', async () => {
     mockLoadAbTestProgress.mockResolvedValue({
       status: 'completed',

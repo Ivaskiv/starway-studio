@@ -172,6 +172,7 @@ function resolveAccessStatusText(input: {
         : 'Зараз у тебе активний пробний доступ до Zoom.'
 
     case 'FOCUS_ACTIVE':
+    case 'TEST_FOCUS_ACTIVE':
       return expiresAt
         ? `Зараз у тебе активна підписка ФОКУС до ${expiresAt}.`
         : 'Зараз у тебе активна підписка ФОКУС.'
@@ -496,6 +497,7 @@ async function resolveCompletedUserHome(
   const hasZoomAccess =
     resolvedAccessState?.state === 'PREMIUM'
     || resolvedAccessState?.state === 'FOCUS_ACTIVE'
+    || resolvedAccessState?.state === 'TEST_FOCUS_ACTIVE'
     || resolvedAccessState?.state === 'FREE_WEEK1'
 
   const previewZoomCalendarButtons = buildPreviewZoomCalendarButtons({

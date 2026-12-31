@@ -387,7 +387,7 @@ function buildProductBlock(params: {
 }
 
 function resolveCanonicalFocusRoomState(accessState: UserAccessState): ProductState {
-  if (accessState.state === 'FOCUS_ACTIVE') {
+  if (accessState.state === 'FOCUS_ACTIVE' || accessState.state === 'TEST_FOCUS_ACTIVE') {
     return 'active'
   }
 
