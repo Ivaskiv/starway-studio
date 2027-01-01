@@ -384,12 +384,13 @@ describe('UserZoomPanel', () => {
   })
 
   it('derives My sessions counts and a tab-specific empty state from the selected filter', async () => {
-    const { getMySessionsFilterPresentation } = await import('@/features/zoom/UserZoomPanel')
+    const { getMySessionsFilterPresentation, filterUserCalendarSessions } = await import('@/features/zoom/UserZoomPanel')
     const now = new Date('2026-10-03T12:00:00.000Z')
     const sessions = [
       { id: 'upcoming', scheduledAt: '2026-10-04T12:00:00.000Z', isMyBooking: true },
       { id: 'past', scheduledAt: '2026-10-02T12:00:00.000Z', isMyPendingPayment: true },
       { id: 'cancelled', scheduledAt: '2026-10-04T12:00:00.000Z', commerceRequestId: 'cancelled-request', commerceStatus: 'CANCELLED' },
+      { id: 'rejected', scheduledAt: '2026-10-04T12:00:00.000Z', commerceRequestId: 'rejected-request', commerceStatus: 'REJECTED' },
       { id: 'expired-slot-cancelled-later', scheduledAt: '2026-10-02T12:00:00.000Z', status: 'CANCELLED', commerceRequestId: 'expired-request', commerceStatus: 'EXPIRED' },
       { id: 'free-future', type: 'individual', scheduledAt: '2026-10-04T12:00:00.000Z' },
       { id: 'free-past', type: 'individual', scheduledAt: '2026-10-02T12:00:00.000Z' },
@@ -399,10 +400,11 @@ describe('UserZoomPanel', () => {
     const past = getMySessionsFilterPresentation(sessions, 'past', now)
     const cancelled = getMySessionsFilterPresentation(sessions, 'cancelled', now)
 
-    expect(upcoming.counts).toEqual({ upcoming: 1, past: 2, cancelled: 1 })
+    expect(upcoming.counts).toEqual({ upcoming: 1, past: 1, cancelled: 3 })
     expect(upcoming.sessions.map(({ id }) => id)).toEqual(['upcoming'])
-    expect(past.sessions.map(({ id }) => id)).toEqual(['past', 'expired-slot-cancelled-later'])
-    expect(cancelled.sessions.map(({ id }) => id)).toEqual(['cancelled'])
+    expect(past.sessions.map(({ id }) => id)).toEqual(['past'])
+    expect(cancelled.sessions.map(({ id }) => id)).toEqual(['cancelled', 'rejected', 'expired-slot-cancelled-later'])
+    expect(filterUserCalendarSessions(sessions.map(session => ({ type: 'individual', ...session })) as ZoomCalendarSession[], 'all').map(({ id }) => id)).not.toEqual(expect.arrayContaining(['rejected']))
   })
 
   it('keeps an enrolled future rescheduled Group Practice in the one USER calendar source', async () => {

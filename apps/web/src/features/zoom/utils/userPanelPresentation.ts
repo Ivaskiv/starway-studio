@@ -1,4 +1,4 @@
-import { getNormalizedSessionType, hasUserZoomCommitment, isUserOperationalCalendarSession } from '../zoom.utils';
+import { getNormalizedSessionType, hasUserZoomCommitment, isClosedCommerceRequest, isUserOperationalCalendarSession } from '../zoom.utils';
 import type { ZoomCalendarSession } from '../zoom.types';
 import type { ZoomSessionWithAttendance } from '../types/zoom.types';
 import { normalizeZoomHubSession } from './zoomCalendar.utils';
@@ -69,13 +69,9 @@ function getMySessionHistoryCategory(
   session: ZoomCalendarSession,
   now: Date,
 ): MySessionsFilter {
-  // Commerce belongs to this USER. An expired request remains historical, even
-  // if its inventory slot was later cancelled, whereas a cancelled request is
-  // a cancelled history item.
-  if (session.commerceStatus === 'CANCELLED') return 'cancelled'
-  if (session.commerceStatus === 'EXPIRED') {
-    return new Date(session.scheduledAt) < now ? 'past' : 'upcoming'
-  }
+  // Commerce belongs to this USER. A closed request never took place, so it goes
+  // to the archive whatever happens to its slot later.
+  if (isClosedCommerceRequest(session)) return 'cancelled'
   if (session.status === 'CANCELLED') return 'cancelled'
   return session.status === 'COMPLETED' || new Date(session.scheduledAt) < now
     ? 'past'

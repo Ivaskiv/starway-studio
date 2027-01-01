@@ -336,10 +336,15 @@ export function isUserCalendarSession(session: SessionLike): boolean {
 }
 
 /** The operational calendar never renders terminal/cancelled noise. */
+/** The request is over for the client: cancelled, declined by the coach, or the payment time ran out. */
+export function isClosedCommerceRequest(session: SessionLike): boolean {
+  return ['CANCELLED', 'REJECTED', 'EXPIRED'].includes(session.commerceStatus ?? '')
+}
+
 export function isUserOperationalCalendarSession(session: SessionLike): boolean {
   return isUserCalendarSession(session)
     && session.status !== 'CANCELLED'
-    && session.commerceStatus !== 'CANCELLED'
+    && !isClosedCommerceRequest(session)
 }
 
 function getSessionParticipantCount(session: SessionLike): number | null {
