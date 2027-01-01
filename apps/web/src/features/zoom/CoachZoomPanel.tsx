@@ -2,7 +2,7 @@ import { formatCoachSessionRange } from './components/coach/coachPanelPresentati
 import { CheckCircle2 } from 'lucide-react'
 // apps/web/src/features/zoom/CoachZoomPanel.tsx
 
-import { SectionLabel, buildCoachWeekDays } from './components/coach/coachPanelPresentation'
+import { SectionLabel, buildCoachWeekDays, isArchivedCoachSession } from './components/coach/coachPanelPresentation'
 import type { BattleSession, BattleOutcome } from './components/coach/coachPanelPresentation'
 import { CoachSessionActions } from './components/coach/CoachSessionActions'
 import { CoachActionModal } from './components/coach/CoachActionModal'
@@ -286,7 +286,7 @@ export function CoachZoomPanel({
   // Free individual inventory stays visible so a coach can use the dedicated
   // reschedule command. The server remains the final safety authority.
   const operationalSessions = sessions
-  const weekDays = buildCoachWeekDays(operationalSessions, weekRange.from, effectiveAvailability)
+  const weekDays = buildCoachWeekDays(operationalSessions.filter((session) => !isArchivedCoachSession(session)), weekRange.from, effectiveAvailability)
   const activeBattles = sessions.filter(
     (session) =>
       getNormalizedSessionType(session) === 'battle_review' &&
@@ -546,6 +546,7 @@ export function CoachZoomPanel({
       )}
       {activeCoachScreen === 'calendar' && <CoachWeeklyDiaryComponent
         days={weekDays}
+        archivedSessions={operationalSessions.filter(isArchivedCoachSession)}
         onSelectSession={(session) => {
           setSelectedSession(session)
           setSelectedSessionView('actions')

@@ -148,8 +148,10 @@ function CoachWeekSessionCard({ session, onSelect, onDeleteSlot, onDragStart, on
   )
 }
 
-export function CoachWeeklyDiary({ days, onSelectSession, onCreateSession, onDeleteSlot, onProposeReschedule, canManageZoom }: {
+export function CoachWeeklyDiary({ days, archivedSessions = [], onSelectSession, onCreateSession, onDeleteSlot, onProposeReschedule, canManageZoom }: {
   days: CoachWeekDay[]
+  /** Cancelled, rejected and expired: kept for history, folded by default. */
+  archivedSessions?: ZoomCalendarSession[]
   onSelectSession: (session: ZoomCalendarSession) => void
   onCreateSession: (date: Date) => void
   onDeleteSlot: (session: ZoomCalendarSession) => void
@@ -263,6 +265,22 @@ export function CoachWeeklyDiary({ days, onSelectSession, onCreateSession, onDel
         </section>
         )
       })}
+      {viewMode !== 'day' && archivedSessions.length > 0 && (
+        <details className="group rounded-xl border border-white/10 bg-white/[0.02]" data-coach-archive="true">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 text-xs font-semibold text-white/60">
+            <span>Архів тижня · {archivedSessions.length}</span>
+            <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden="true" />
+          </summary>
+          <div className="space-y-2 px-2 pb-3">
+            {archivedSessions.map((session) => (
+              <div key={session.id}>
+                <p className="px-1 pb-1 text-[11px] text-white/50">{new Intl.DateTimeFormat('uk-UA', { timeZone: KYIV_TIMEZONE, weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(session.scheduledAt))}</p>
+                {renderSession(session)}
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
     </div>
   )
 }

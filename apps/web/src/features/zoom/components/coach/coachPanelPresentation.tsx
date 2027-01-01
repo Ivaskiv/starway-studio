@@ -261,6 +261,12 @@ export function getSessionIcon(session: ZoomCalendarSession): ReactNode {
   return SESSION_ICON[getNormalizedSessionType(session)] ?? <CalendarDays className="h-3.5 w-3.5" />
 }
 
+/** Nothing is left to do with these: they belong to the archive, never next to live bookings. */
+export function isArchivedCoachSession(session: ZoomCalendarSession): boolean {
+  return session.status === 'CANCELLED'
+    || ['CANCELLED', 'REJECTED', 'EXPIRED'].includes(session.commerceStatus ?? '')
+}
+
 export function buildCoachWeekDays(
   sessions: ZoomCalendarSession[],
   weekFrom: string,

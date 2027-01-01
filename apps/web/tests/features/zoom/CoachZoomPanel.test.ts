@@ -297,7 +297,7 @@ describe('CoachZoomPanel', () => {
       status: 'SCHEDULED' as const, type: 'individual', zoomLink: '', canEdit: true,
     }, {
       id: 'monday-attention', scheduledAt: '2026-09-07T12:00:00.000Z', topic: 'Потребує уваги',
-      status: 'SCHEDULED' as const, type: 'individual', zoomLink: '', canEdit: true, commerceStatus: 'EXPIRED' as const,
+      status: 'SCHEDULED' as const, type: 'individual', zoomLink: '', canEdit: true, commerceStatus: 'REQUESTED' as const,
     }]
     const scrollIntoView = vi.fn()
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView })
