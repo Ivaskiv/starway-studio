@@ -17,3 +17,14 @@ export const STATUS_HINTS: Readonly<Record<string, string>> = {
   'СКАСОВАНО': 'Запит скасовано.',
   'ВІДХИЛЕНО': 'Коуч відхилив запит на цей час. Можна обрати інший.',
 }
+
+/** Shown on the card itself while a confirmed session waits for payment. Draft wording: TODO(coach) to confirm. */
+export const PENDING_PAYMENT_TEXT = {
+  title: 'Коуч підтвердив. Очікується оплата',
+  until: (time: string) => `Час за тобою до ${time} за Києвом`,
+  pay: (amount: string | null) => amount ? `Оплатити ${amount}` : 'Перейти до оплати',
+  late: 'Час на оплату минув. Обери інший час для сесії.',
+} as const
+
+/** Short line for the card; the full explanation stays behind the status icon. */
+export const PENDING_COACH_TEXT = 'Чекаємо на підтвердження коуча'

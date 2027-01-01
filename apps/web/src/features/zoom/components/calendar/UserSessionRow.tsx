@@ -2,8 +2,9 @@ import { getNormalizedSessionType, getSessionMeta, getUserZoomCommercePresentati
 import type { ZoomCalendarSession } from '../../zoom.types'
 import { fmtDateTime } from '../../utils/userPanelPresentation'
 
-import { STATUS_HINTS } from '../../content/statusHints'
+import { PENDING_COACH_TEXT } from '../../content/statusHints'
 import { CommerceStatusLabel, hasCommerceIcon } from './CommerceStatusLabel'
+import { PendingPaymentAction } from './PendingPaymentAction'
 import {
   getUserDayIndicatorTone,
   getUserWeekSessionIcon,
@@ -31,7 +32,7 @@ export function UserSessionRow({ session, onOpen }: UserSessionRowProps) {
   const sessionMeta = getSessionMeta({ type: session.type })
   // The type caption is dropped when the title already says it ("Індивідуальна" above "Індивідуальна сесія").
   const showMeta = !sessionTitle.toLowerCase().startsWith(sessionMeta.toLowerCase())
-  const pendingCoachHint = commerceLabel === 'ОЧІКУЄ ДІЇ КОУЧА' ? STATUS_HINTS[commerceLabel] : null
+  const pendingCoachHint = commerceLabel === 'ОЧІКУЄ ДІЇ КОУЧА' ? PENDING_COACH_TEXT : null
   const [startTime, endTime] = getUserWeekSessionTime(session).split(' – ')
   const isRescheduledGroupPractice = Boolean(
     session.previousScheduledAt
@@ -48,13 +49,14 @@ export function UserSessionRow({ session, onOpen }: UserSessionRowProps) {
         {endTime && <span className="mt-1 text-xs font-medium leading-4 text-sky-100/60">{endTime}</span>}
         <span className={['absolute -right-1 top-4 h-2 w-2 rounded-full ring-4 ring-slate-950', getUserDayIndicatorTone([session])].join(' ')} aria-hidden="true" />
       </div>
+      <div className="min-w-0">
       <button
         type="button"
         disabled={isDisabledReservation}
         onClick={isDisabledReservation ? undefined : () => onOpen(session)}
         aria-label={`Деталі сесії: ${session.topic}`}
         className={[
-          'min-w-0 rounded-xl border border-l-[3px] px-3 py-2 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.035)] transition-colors',
+          'w-full min-w-0 rounded-xl border border-l-[3px] px-3 py-2 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.035)] transition-colors',
           isDisabledReservation ? 'cursor-not-allowed' : 'group hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400',
           getUserWeekSessionSurface(session),
         ].join(' ')}
@@ -82,6 +84,8 @@ export function UserSessionRow({ session, onOpen }: UserSessionRowProps) {
             : !isDisabledReservation && <span className="mt-1 shrink-0 text-sm leading-none text-white/35 transition-colors group-hover:text-white/70" aria-hidden="true">›</span>}
         </span>
       </button>
+      <PendingPaymentAction session={session} />
+      </div>
     </article>
   )
 }
