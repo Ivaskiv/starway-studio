@@ -1,7 +1,7 @@
 import type { Prisma, UserBalanceEntry } from '@starway/db/prisma-client'
 import { prisma } from '../../db/client.js'
 import { createWheelPDF } from './pdf.js'
-import { describeWheel } from './insights.js'
+import { describeWheel, type PreviousWheel } from './insights.js'
 import { sendWheelNotification } from './telegram.js'
 import { rewardEngine } from '../gamification/reward.engine.js'
 import { getProfile, getStreakSummary, getLevelState } from '../gamification/service.js'
@@ -169,6 +169,16 @@ export function getLatestWheel(userId: string): Promise<UserBalanceEntry | null>
     where: { userId },
     orderBy: { createdAt: 'desc' },
   })
+}
+
+/** The wheel filled in before the given one, for comparing the two. */
+export async function getPreviousWheel(userId: string, before: Date): Promise<PreviousWheel | null> {
+  const entry = await prisma.userBalanceEntry.findFirst({
+    where: { userId, createdAt: { lt: before } },
+    orderBy: { createdAt: 'desc' },
+    select: { scores: true, createdAt: true },
+  })
+  return entry ? { scores: scoresFromMap(entry.scores), createdAt: entry.createdAt } : null
 }
 
 export function getWheelHistory(userId: string, limit = 10) {

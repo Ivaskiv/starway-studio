@@ -8,12 +8,13 @@ import {
   findFocus,
   findWeakest,
   getLatestWheel,
+  getPreviousWheel,
   getWheelAnalytics,
   getWheelCooldown,
   getWheelHistory,
   scoresFromMap,
 } from './service.js'
-import { describeWheel } from './insights.js'
+import { analyzeWheelScores, describeWheel } from './insights.js'
 import { sendWheelNotification } from './telegram.js'
 import { bot } from '../../lib/telegram.js'
 import { verifyTelegramInitData } from '../auth/telegram.js'
@@ -302,7 +303,7 @@ export async function getLatestWheelHandler(req: AuthenticatedRequest, res: Resp
     if (!userId) return res.status(401).json({ error: 'unauthorized' })
     const wheel = await getLatestWheel(userId)
     const state = await resolveUserState(userId).catch(() => null)
-    await trackEvent({
+    void trackEvent({
       userId,
       type: 'web_wheel_latest_viewed',
       source: 'web',
@@ -310,8 +311,10 @@ export async function getLatestWheelHandler(req: AuthenticatedRequest, res: Resp
       payload: {
         hasWheel: Boolean(wheel),
       },
-    })
-    return res.json({ success: true, wheel: wheel ?? null })
+    }).catch(error => console.warn('[wheel] view event was not saved', error))
+    if (!wheel) return res.json({ success: true, wheel: null })
+    const previous = await getPreviousWheel(userId, wheel.createdAt)
+    return res.json({ success: true, wheel, analysis: analyzeWheelScores(scoresFromMap(wheel.scores), previous) })
   } catch (error) {
     console.error('❌ getLatestWheel', error)
     return res.status(500).json({ error: 'server_error' })
@@ -350,7 +353,7 @@ async function buildOwnedWheelPdf(userId: string, id: string) {
     const scores = scoresFromMap(entry.scores)
     const weakest = findWeakest(scores)
     const focus = findFocus(scores, weakest)
-    const insights = describeWheel(scores, weakest, focus)
+    const insights = describeWheel(scores, weakest, focus, await getPreviousWheel(userId, entry.createdAt))
 
     const pdfData: WheelPDFData = {
       userName: entry.user.firstName ?? entry.user.email ?? 'Користувач',
@@ -371,7 +374,8 @@ export async function generateWheelPDFHandler(req: AuthenticatedRequest, res: Re
     const buffer = await buildOwnedWheelPdf(userId, id)
     if (!buffer) return res.status(404).json({ error: 'Колесо не знайдено' })
     const state = await resolveUserState(userId).catch(() => null)
-    await trackEvent({
+    // Analytics must never cost the person the report that is already built.
+    void trackEvent({
       userId,
       type: 'web_wheel_pdf_generated',
       source: 'web',
@@ -379,7 +383,7 @@ export async function generateWheelPDFHandler(req: AuthenticatedRequest, res: Re
       payload: {
         wheelId: id,
       },
-    })
+    }).catch(error => console.warn('[wheel] report event was not saved', error))
     res.setHeader('Content-Type', 'application/pdf')
     res.setHeader('Content-Disposition', `attachment; filename="wheel-${id}.pdf"`)
     return res.send(buffer)
@@ -409,7 +413,9 @@ export async function sendWheelPdfToTelegramHandler(req: AuthenticatedRequest, r
     const message = await bot.telegram.sendDocument(telegramUser.id, { source: buffer, filename: 'wheel-report.pdf' } as never)
     const username = message.from?.is_bot && /^[A-Za-z0-9_]{5,32}$/.test(message.from.username ?? '') ? message.from.username : undefined
     return res.json({ success: true, ...(username ? { botUsername: username } : {}) })
-  } catch {
+  } catch (error) {
+    const code = (error as { response?: { error_code?: unknown } } | null)?.response?.error_code
+    console.error('[wheel] report delivery to Telegram failed', { errorCode: typeof code === 'number' ? code : null, reason: typeof code === 'number' ? null : error instanceof Error ? error.message : 'unknown' })
     return res.status(502).json({ error: 'telegram_delivery_failed' })
   }
 }

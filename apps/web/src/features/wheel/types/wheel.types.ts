@@ -65,6 +65,24 @@ export interface WheelScore {
   emoji?: string
 }
 
+export interface WheelAnalysisPart {
+  title: string
+  text: string
+  question?: string
+}
+
+export function readWheelAnalysis(value: unknown): WheelAnalysisPart[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item: unknown) => {
+    if (typeof item !== 'object' || item === null) return []
+    const title: unknown = Reflect.get(item, 'title')
+    const text: unknown = Reflect.get(item, 'text')
+    const question: unknown = Reflect.get(item, 'question')
+    if (typeof title !== 'string' || typeof text !== 'string') return []
+    return [{ title, text, ...(typeof question === 'string' && { question }) }]
+  })
+}
+
 export interface WheelAssessment {
   id: string
   userId: string
@@ -76,6 +94,8 @@ export interface WheelAssessment {
   createdAt: string
   completedAt?: string
   notes?: string
+  /** Written reading of the scores, prepared by the server and shared with the PDF. */
+  analysis?: WheelAnalysisPart[]
 }
 
 export interface WheelAnalysis {

@@ -101,12 +101,73 @@
       }
     }
 
+    // Telegram keeps a Mini App window open for hours, so an old release would stay on screen.
+    // Compare the released bundle with the loaded one and reload, but never while the person is busy.
+    function watchForNewRelease(loadedTag) {
+      if (!loadedTag) return;
+      var RELOADED_KEY = 'starway_reloaded_for_release';
+      var CHECK_EVERY_MS = 3 * 60 * 1000;
+      var IDLE_MS = 30 * 1000;
+      var lastActivity = Date.now();
+      var lastCheck = Date.now();
+      var outdated = false;
+
+      function isBusy() {
+        if (Date.now() - lastActivity < IDLE_MS) return true;
+        if (document.querySelector('[role="dialog"]')) return true;
+        return Array.prototype.some.call(
+          document.querySelectorAll('textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="range"])'),
+          function (field) { return Boolean(field.value); }
+        );
+      }
+
+      function normalize(tag) { return tag.replace(/^W\//, ''); }
+
+      // One reload per release: a server that reports tags inconsistently must not cause a loop.
+      function reloadOnce() {
+        if (isBusy()) return;
+        try {
+          if (window.sessionStorage.getItem(RELOADED_KEY) === outdated) return;
+          window.sessionStorage.setItem(RELOADED_KEY, outdated);
+        } catch (error) {
+          return;
+        }
+        window.location.reload();
+      }
+
+      function check(returned) {
+        if (document.visibilityState !== 'visible') return;
+        if (outdated) {
+          reloadOnce();
+          return;
+        }
+        if (!returned && Date.now() - lastCheck < CHECK_EVERY_MS) return;
+        lastCheck = Date.now();
+        fetch('/telegram-legacy/telegram-webview.js?v=' + Date.now(), { method: 'HEAD', cache: 'no-store' })
+          .then(function (response) {
+            var tag = response.ok && response.headers.get('etag');
+            if (!tag || normalize(tag) === normalize(loadedTag)) return;
+            outdated = normalize(tag);
+            reloadOnce();
+          })
+          .catch(function () { /* Offline: the next check will try again. */ });
+      }
+
+      ['pointerdown', 'keydown', 'scroll'].forEach(function (name) {
+        document.addEventListener(name, function () { lastActivity = Date.now(); }, { capture: true, passive: true });
+      });
+      document.addEventListener('visibilitychange', function () { check(true); });
+      window.setInterval(function () { check(false); }, 30 * 1000);
+    }
+
     var params = new URLSearchParams(window.location.search);
     var version = params.get('v') || String(Date.now());
 
     var jsUrl =
       '/telegram-legacy/telegram-webview.js?v=' +
       encodeURIComponent(version);
+
+    var loadedTag = null;
 
     fetch(jsUrl, {
       method: 'GET',
@@ -125,6 +186,7 @@
           );
         }
 
+        loadedTag = response.headers.get('etag');
         return response.blob();
       })
       .then(function (blob) {
@@ -142,6 +204,7 @@
 
         script.onload = function () {
           URL.revokeObjectURL(blobUrl);
+          watchForNewRelease(loadedTag);
         };
 
         script.onerror = function () {

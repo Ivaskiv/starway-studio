@@ -92,9 +92,17 @@ export interface AdaptiveMission {
   rationale: string
 }
 
+export interface WheelAnalysisPart {
+  title: string
+  text: string
+  /** Open question for the person; the analysis itself gives no advice. */
+  question?: string
+}
+
 export interface WheelInsights {
   analysis: string
-  diagnosis: string
+  parts?: WheelAnalysisPart[]
+  diagnosis?: string
   personalityProfile?: PersonalityProfile
   trajectoryPrediction?: TrajectoryPrediction
   actionPlan?: ActionPlanItem[]

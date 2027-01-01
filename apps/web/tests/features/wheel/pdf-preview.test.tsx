@@ -63,7 +63,7 @@ describe('shared PDF preview', () => {
     expect(close).toHaveBeenCalledOnce()
     await act(async () => root.unmount())
   })
-  it.each(['macos', 'ios', 'unknown'])('does not navigate to a blob URL in Telegram %s', async platform => {
+  it.each(['macos', 'ios', 'tdesktop', 'android', 'unknown'])('does not navigate to a blob URL in Telegram %s', async platform => {
     ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({} as any)
     const openLink = vi.fn()
@@ -118,7 +118,7 @@ describe('shared PDF preview', () => {
     const container = document.createElement('div'), root = createRoot(container)
     document.body.appendChild(container)
     await act(async () => root.render(createElement(PdfPreviewPanel, { pdfPreviewUrl: 'blob:report', pdfPreviewTitle: 'Report', pdfBlob: new Blob(['pdf']), onClose: vi.fn(), onTelegramDownload: send })))
-    const button = [...container.querySelectorAll('button')].find(item => item.textContent === 'ЗАВАНТАЖИТИ PDF')!
+    const button = [...container.querySelectorAll('button')].find(item => item.textContent === 'ОТРИМАТИ PDF У ЧАТ')!
     button.focus()
     await act(async () => { button.click(); button.click() })
     expect(send).toHaveBeenCalledOnce()
@@ -145,7 +145,7 @@ describe('shared PDF preview', () => {
     const { PdfPreviewPanel } = await import('@/features/daily-cycle/components/PdfPreviewPanel')
     const container = document.createElement('div'), root = createRoot(container)
     await act(async () => root.render(createElement(PdfPreviewPanel, { pdfPreviewUrl: 'blob:report', pdfPreviewTitle: 'Report', pdfBlob: new Blob(['pdf']), onClose: vi.fn(), onTelegramDownload: async () => { throw new Error('failure') } })))
-    await act(async () => [...container.querySelectorAll('button')].find(item => item.textContent === 'ЗАВАНТАЖИТИ PDF')!.click())
+    await act(async () => [...container.querySelectorAll('button')].find(item => item.textContent === 'ОТРИМАТИ PDF У ЧАТ')!.click())
     expect(container.textContent).not.toContain('PDF НАДІСЛАНО В ЧАТ')
     expect(document.querySelector('[role="dialog"]')).toBeNull()
     expect(container.querySelector('[role="alert"]')).not.toBeNull()
@@ -158,7 +158,7 @@ describe('shared PDF preview', () => {
     const { PdfPreviewPanel } = await import('@/features/daily-cycle/components/PdfPreviewPanel')
     const container = document.createElement('div'), root = createRoot(container)
     await act(async () => root.render(createElement(PdfPreviewPanel, { pdfPreviewUrl: 'blob:report', pdfPreviewTitle: 'Report', pdfBlob: new Blob(['pdf']), onClose: vi.fn(), onTelegramDownload: async () => undefined })))
-    await act(async () => [...container.querySelectorAll('button')].find(item => item.textContent === 'ЗАВАНТАЖИТИ PDF')!.click())
+    await act(async () => [...container.querySelectorAll('button')].find(item => item.textContent === 'ОТРИМАТИ PDF У ЧАТ')!.click())
     const dialog = document.querySelector('[role="dialog"]') as HTMLElement
     expect(dialog.textContent).toContain('PDF ГОТОВИЙ')
     expect(dialog.textContent).not.toContain('ПЕРЕЙТИ ДО БОТА')

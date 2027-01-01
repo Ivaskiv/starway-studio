@@ -7,6 +7,7 @@ import {
   isWheelSphereId,
   normalizeWheelAnalysis,
   normalizeWheelAssessment,
+  readWheelAnalysis,
 } from '@/features/wheel/types/wheel.types';
 import { api } from '@/services/api';
 import type { FetchBaseQueryError } from '@reduxjs/toolkit/query';
@@ -204,7 +205,7 @@ export const wheelApi = api.injectEndpoints({
         if (!hasCompletePersistedScores(wheel)) {
           return { error: { status: 'CUSTOM_ERROR', error: 'INVALID_WHEEL_ASSESSMENT' } };
         }
-        return { data: normalizeWheel(wheel) };
+        return { data: { ...normalizeWheel(wheel), analysis: readWheelAnalysis(payload ? Reflect.get(payload, 'analysis') : undefined) } };
       },
       keepUnusedDataFor: 300,
       providesTags: ['Wheel'],

@@ -28,8 +28,8 @@ export function PdfPreviewPanel({ pdfPreviewUrl, pdfPreviewTitle, onClose, pdfDo
   const downloadButtonRef = useRef<HTMLButtonElement>(null)
   const telegramApp = typeof window === 'undefined' ? undefined : (window as typeof window & { Telegram?: { WebApp?: { platform?: string; initData?: string } } }).Telegram?.WebApp
   const telegramPlatform = telegramApp?.platform?.toLowerCase()
-  // These native WebViews may intercept blob links instead of downloading them.
-  const nativeTelegram = Boolean(pdfBlob && (telegramPlatform === 'macos' || telegramPlatform === 'ios' || (telegramApp?.initData && (!telegramPlatform || telegramPlatform === 'unknown'))))
+  // Telegram windows, desktop ones included, ignore or block blob downloads, so the bot delivers the file.
+  const nativeTelegram = Boolean(pdfBlob && (telegramApp?.initData || telegramPlatform === 'macos' || telegramPlatform === 'ios'))
 
   useEffect(() => {
     if (delivery !== 'sent') return
@@ -148,7 +148,7 @@ export function PdfPreviewPanel({ pdfPreviewUrl, pdfPreviewTitle, onClose, pdfDo
               anchor.remove()
             }}
           >
-            {delivery === 'loading' ? 'НАДСИЛАЄМО…' : 'ЗАВАНТАЖИТИ PDF'}
+            {delivery === 'loading' ? 'НАДСИЛАЄМО…' : nativeTelegram ? 'ОТРИМАТИ PDF У ЧАТ' : 'ЗАВАНТАЖИТИ PDF'}
           </button>}
           <button type="button" aria-label={iconClose ? 'Закрити' : undefined} className={iconClose ? 'absolute right-3 top-3 flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-2xl leading-none text-white/70 transition hover:bg-white/[0.08] hover:text-white' : REPORT_ACTION_SECONDARY_CLASS} onClick={onClose}>
             {iconClose ? '×' : 'ЗАКРИТИ'}

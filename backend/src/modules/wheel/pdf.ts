@@ -439,9 +439,14 @@ export async function createWheelPDF(data: WheelPDFData): Promise<Buffer> {
 
   y += Math.max(scores.length * 18 + 10, 180)
 
-  heading('Аналіз балансу', cardHeight(data.insights.analysis || data.insights.diagnosis || ' '))
-  if (data.insights.analysis) writeCard('Загальна картина', data.insights.analysis)
-  if (data.insights.diagnosis) writeCard('Різниця між сферами', data.insights.diagnosis)
+  const parts = data.insights.parts ?? []
+  const partText = ({ text, question }: (typeof parts)[number]) => question ? `${text}\n\nПитання до себе: ${question}` : text
+  heading('Аналіз балансу', cardHeight(parts.length ? partText(parts[0]) : data.insights.analysis || ' '))
+  if (parts.length) for (const part of parts) writeCard(part.title, partText(part))
+  else {
+    if (data.insights.analysis) writeCard('Загальна картина', data.insights.analysis)
+    if (data.insights.diagnosis) writeCard('Різниця між сферами', data.insights.diagnosis)
+  }
   y += 4
 
   const pp = data.insights.personalityProfile
