@@ -458,7 +458,7 @@ describe('Individual canonical availability', () => {
     })
     expect(summary).toEqual([
       expect.objectContaining({ date: '2026-09-21', hasIndividualWindow: true, availableCount: 17, hasAvailableIndividual: true }),
-      expect.objectContaining({ date: '2026-09-22', hasIndividualWindow: false, availableCount: 0, hasAvailableIndividual: false }),
+      expect.objectContaining({ date: '2026-09-22', hasIndividualWindow: false, hasAvailableIndividual: true, isDayOff: true }),
     ])
     expect(mockExpertFindUnique).toHaveBeenCalledTimes(1)
     expect(mockZoomSessionFindMany).toHaveBeenCalledTimes(1)

@@ -1,4 +1,5 @@
 import { handleCommerceCallback } from '../../zoom/commerce/zoom.commerce-telegram.js'
+import { handleDayProposalCallback } from '../../zoom/commerce/zoom.day-proposal.js'
 import { prisma } from '../../../db/client.js'
 import { ensureMentor } from '../../ai-mentor/helpers.js'
 import { handleUserHomeMessage } from './messages.js'
@@ -128,6 +129,7 @@ export function registerCallbackHandler(): void {
       })
       try {
         if (await handleCommerceCallback(ctx)) return
+        if (await handleDayProposalCallback(ctx, (ctx.state as { userId?: string | null }).userId ?? null)) return
         if (action.startsWith('ops:support:reply:')) {
           const opsChatId = String(ctx.chat?.id ?? '')
           const operatorTelegramUserId = String(ctx.from?.id ?? '')

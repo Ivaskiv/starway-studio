@@ -45,6 +45,8 @@ export async function getCalendarSessions(args: {
   role: 'coach' | 'user'
   userId: string
   expertId?: string
+  /** A super admin decides on the individual requests of every coach, so they must be visible too. */
+  includeAllIndividualRequests?: boolean
 }): Promise<
   (ZoomSession & {
     _count: { attendees: number };
@@ -84,7 +86,12 @@ export async function getCalendarSessions(args: {
 
   if (role === 'coach') {
     const sessions = await prisma.zoomSession.findMany({
-      where: { expertId, scheduledAt: { gte: from, lte: to } },
+      where: args.includeAllIndividualRequests
+        ? {
+            scheduledAt: { gte: from, lte: to },
+            OR: [{ expertId }, { commerceRequests: { some: { kind: 'INDIVIDUAL' } } }],
+          }
+        : { expertId, scheduledAt: { gte: from, lte: to } },
       include: {
         expert: { select: { id: true, displayName: true } },
         _count: { select: { attendees: true } },

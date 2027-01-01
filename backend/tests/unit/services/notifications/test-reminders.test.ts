@@ -15,7 +15,9 @@ it('is open only to a super admin in a private chat', async () => {
   expect(mocks.findUser.mock.calls[0]![0].where).toMatchObject({ role: 'SUPERADMIN' })
   expect(await mayTestReminders(ctx('supergroup') as never)).toBe(false)
   mocks.findUser.mockResolvedValue(null)
-  expect(await mayTestReminders(ctx('private') as never)).toBe(false)
+  const stranger = ctx('private')
+  expect(await mayTestReminders(stranger as never)).toBe(false)
+  expect(stranger.reply.mock.calls[0]![0]).toContain('з акаунта адміністратора')
 })
 
 it('replies with every variant in the same chat and marks each as a test', async () => {

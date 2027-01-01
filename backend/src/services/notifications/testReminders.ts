@@ -42,6 +42,7 @@ export async function mayTestReminders(ctx: Context): Promise<boolean> {
     where: { role: 'SUPERADMIN', deletedAt: null, OR: [{ telegramUserId: telegramId }, { telegramChatId: telegramId }] },
     select: { id: true },
   })
+  if (!user) await replyWithTelegramMessage(ctx, 'Ця команда працює лише з акаунта адміністратора.')
   return Boolean(user)
 }
 
@@ -80,29 +81,38 @@ export async function buildUserReminderSamples(): Promise<Sample[]> {
 }
 
 /** Coach side: the daily report with today's real numbers and a request card with invented data. */
-export async function buildCoachReminderSamples(): Promise<Sample[]> {
-  const [{ renderIndividualTicket }, { loadDailyCoachBriefingData }, { buildCoachDailyBriefingText }] = await Promise.all([
-    import('../../modules/zoom/commerce/zoom.commerce-telegram.js'),
+export async function replyWithCoachSamples(ctx: Context): Promise<void> {
+  // The report takes a while to build, so the card goes first.
+  await replyWithSamples(ctx, [await buildTicketSample()], 2)
+  await replyWithSamples(ctx, [await buildBriefingSample()], 2, 1)
+}
+
+async function buildTicketSample(): Promise<Sample> {
+  const { renderIndividualTicket } = await import('../../modules/zoom/commerce/zoom.commerce-telegram.js')
+  return {
+    label: 'запит на індивідуальну сесію',
+    html: renderIndividualTicket({
+      name: 'Ірина Тестова', username: 'iryna_test', phone: null, testResult: 'ЦІЛЬ', focus: 'без підписки',
+      scheduledAt: new Date('2027-01-08T13:00:00.000Z'), topic: null, price: '60 €',
+      question: 'Як обрати між двома проєктами?',
+    }, 'requested'),
+  }
+}
+
+async function buildBriefingSample(): Promise<Sample> {
+  const [{ loadDailyCoachBriefingData }, { buildCoachDailyBriefingText }] = await Promise.all([
     import('../scheduler/daily/coach/data.js'),
     import('../scheduler/daily/coach/report.js'),
   ])
-  return [
-    {
-      label: 'запит на індивідуальну сесію',
-      html: renderIndividualTicket({
-        name: 'Ірина Тестова', username: 'iryna_test', phone: null, testResult: 'ЦІЛЬ', focus: 'без підписки',
-        scheduledAt: new Date('2027-01-08T13:00:00.000Z'), topic: null, price: '60 €',
-        question: 'Як обрати між двома проєктами?',
-      }, 'requested'),
-    },
-    { label: 'щоденний звіт', html: await buildCoachDailyBriefingText(await loadDailyCoachBriefingData()) },
-  ]
+  return { label: 'щоденний звіт', html: await buildCoachDailyBriefingText(await loadDailyCoachBriefingData()) }
 }
 
 /** Replies in the same chat. Nothing is queued or recorded, so the real schedule is untouched. */
-export async function replyWithSamples(ctx: Context, samples: Sample[]): Promise<void> {
+export async function replyWithSamples(
+  ctx: Context, samples: Sample[], total = samples.length, offset = 0,
+): Promise<void> {
   for (const [index, sample] of samples.entries()) {
-    await replyWithTelegramMessage(ctx, `🧪 Тест ${index + 1}/${samples.length}: ${sample.label}\n\n${sample.html}`, {
+    await replyWithTelegramMessage(ctx, `🧪 Тест ${offset + index + 1}/${total}: ${sample.label}\n\n${sample.html}`, {
       parse_mode: 'HTML',
       ...(sample.replyMarkup ? { reply_markup: sample.replyMarkup } : {}),
     })

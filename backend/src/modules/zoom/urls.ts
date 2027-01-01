@@ -8,6 +8,9 @@ export type ZoomCalendarUrlParams = {
   zoomRole?: 'user' | 'coach' | 'ops' | null
   /** Kyiv day (YYYY-MM-DD) the calendar opens expanded. */
   date?: string | null
+  /** Opens the individual form on this time, to change the given request. */
+  scheduledAt?: string | null
+  changeRequestId?: string | null
 }
 
 export function buildZoomCalendarUrl(params: ZoomCalendarUrlParams = {}): string {
@@ -29,6 +32,11 @@ export function buildZoomCalendarUrl(params: ZoomCalendarUrlParams = {}): string
   const date = String(params.date ?? '').trim()
   if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     search.set('date', date)
+  }
+
+  if (params.changeRequestId) {
+    search.set('change', params.changeRequestId)
+    if (params.scheduledAt) search.set('scheduledAt', params.scheduledAt)
   }
 
   if (cacheBust) {

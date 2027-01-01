@@ -8,9 +8,10 @@ const modal = readFileSync(join(process.cwd(), 'src/features/zoom/components/use
 const panel = readFileSync(join(process.cwd(), 'src/features/zoom/UserZoomPanel.tsx'), 'utf8')
 
 describe('individual booking time row', () => {
-  it('shows only free slots in one scrollable row', () => {
+  it('shows every slot in one scrollable row and shades the busy ones', () => {
     expect(modal).toContain('overflow-x-auto')
-    expect(modal).toContain('.filter((slot) => slot.available)')
+    expect(modal).toContain('disabled={!slot.available}')
+    expect(modal).toContain('INDIVIDUAL_BOOKING_TEXT.busy')
     expect(modal).not.toContain('grid grid-cols-2 gap-2" aria-label="Доступний час"')
   })
 

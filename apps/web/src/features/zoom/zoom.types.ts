@@ -190,6 +190,7 @@ export interface IndividualAvailabilitySummaryDay {
   hasIndividualWindow: boolean;
   availableCount: number;
   hasAvailableIndividual: boolean;
+  isDayOff?: boolean;
 }
 
 export interface CreateSessionPayload {

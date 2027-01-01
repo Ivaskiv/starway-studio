@@ -23,6 +23,7 @@ import {
 } from '../../../modules/zoom/commerce/zoom.commerce-request.service.js'
 import { notifyAssignedPrivateSession } from '../../../modules/zoom/private/zoom.private-booking.service.js'
 import {
+  buildIndividualTicketKeyboard,
   buildIndividualTicketText,
   resolveCoachIndividualTicket,
   sendCoachRequestedPaymentReminder,
@@ -34,11 +35,13 @@ import {
   replyWithTelegramMessage,
 } from '../../../lib/telegram/messageFormatter.js'
 import {
-  buildCoachReminderSamples,
   mayTestReminders,
-  replyWithSamples,
+  replyWithCoachSamples,
   TEST_REMINDERS_COMMAND,
 } from '../../../services/notifications/testReminders.js'
+import { findWorkingDayOptions, formatProposalDay, proposeWorkingDay } from '../../../modules/zoom/commerce/zoom.day-proposal.js'
+import { getKyivDateKey } from '../../../modules/zoom/shared/zoom.session-selection.js'
+import { describeTicketError } from './ticketErrors.js'
 import { coachBotContent } from '../../content/coachBot.content.js'
 import {
   handleCoachAudioCommand,
@@ -262,7 +265,7 @@ export function registerCoachBotHandlers(telegramBot: Telegraf): void {
     TEST_REMINDERS_COMMAND,
     withCoachRuntimeProtection('command:test-reminders', async (ctx) => {
       if (!(await mayTestReminders(ctx))) return
-      await replyWithSamples(ctx, await buildCoachReminderSamples())
+      await replyWithCoachSamples(ctx)
     })
   )
   if (!isProductionRuntime()) {
@@ -749,13 +752,13 @@ export function registerCoachBotHandlers(telegramBot: Telegraf): void {
     })
   )
   telegramBot.action(
-    /^czi:[ar]:[A-Za-z0-9_-]{22}$/u,
+    /^czi:(?:[arpb]:[A-Za-z0-9_-]{22}|d:[A-Za-z0-9_-]{22}:\d{4}-\d{2}-\d{2})$/u,
     withCoachRuntimeProtection('action:coach:zoom:individual-ticket', async (ctx) => {
       if (!await checkCoachAccess(ctx)) return ctx.answerCbQuery('Немає доступу')
       const telegramUserId = String(ctx.from?.id ?? '').trim()
       const coach = telegramUserId ? await resolveCoachAccessProfileByTelegramId(telegramUserId) : null
       const raw = 'data' in ctx.callbackQuery ? String(ctx.callbackQuery.data ?? '') : ''
-      const match = raw.match(/^czi:([ar]):([A-Za-z0-9_-]{22})$/u)
+      const match = raw.match(/^czi:([arpbd]):([A-Za-z0-9_-]{22})(?::(\d{4}-\d{2}-\d{2}))?$/u)
       const ticket = match ? await resolveCoachIndividualTicket(match[2]) : null
       // Any staff member of this expert may decide; a super admin may decide for every expert.
       const mayDecide = Boolean(coach && ticket
@@ -763,24 +766,55 @@ export function registerCoachBotHandlers(telegramBot: Telegraf): void {
       if (!ticket || !mayDecide) {
         return ctx.answerCbQuery('Цей запит веде інший коуч.', { show_alert: true })
       }
-      if (match?.[1] === 'r') {
-        await rejectZoomCommerceRequest(ticket.requestId, ticket.expertId)
-        await showIndividualTicketDecision(ctx, ticket.requestId, 'rejected')
-        return ctx.answerCbQuery('Запит відхилено')
+      try {
+        if (match?.[1] === 'b') {
+          await ctx.editMessageReplyMarkup(await buildIndividualTicketKeyboard(ticket, match[2]))
+          return ctx.answerCbQuery()
+        }
+        if (match?.[1] === 'p') {
+          const options = await findWorkingDayOptions(ticket.requestId)
+          if (!options.length) {
+            return ctx.answerCbQuery('Найближчі два тижні цей час у робочі дні зайнятий. Можна підтвердити або відхилити.', { show_alert: true })
+          }
+          await ctx.editMessageReplyMarkup({ inline_keyboard: [
+            ...options.map((option) => [{
+              text: formatProposalDay(option),
+              callback_data: `czi:d:${match[2]}:${getKyivDateKey(option)}`,
+            }]),
+            [{ text: '← НАЗАД', callback_data: `czi:b:${match[2]}` }],
+          ] })
+          return ctx.answerCbQuery('Обери робочий день, час лишиться той самий')
+        }
+        if (match?.[1] === 'd') {
+          const proposed = await proposeWorkingDay(ticket.requestId, match[3] ?? '')
+          if (!proposed) return ctx.answerCbQuery('Цей день уже зайнятий. Обери інший.', { show_alert: true })
+          await showIndividualTicketDecision(ctx, ticket.requestId, 'day_proposed')
+          return ctx.answerCbQuery(`Запропоновано: ${formatProposalDay(proposed)}`)
+        }
+        if (match?.[1] === 'r') {
+          await rejectZoomCommerceRequest(ticket.requestId, ticket.expertId)
+          await showIndividualTicketDecision(ctx, ticket.requestId, 'rejected')
+          return ctx.answerCbQuery('Запит відхилено')
+        }
+        const approval = await approveZoomCommerceRequest(ticket.requestId, ticket.expertId)
+        if (approval.request.kind !== 'INDIVIDUAL' || !approval.request.zoomSessionId || !approval.checkoutUrl) {
+          return ctx.answerCbQuery('Запит уже оброблено')
+        }
+        await notifyAssignedPrivateSession({
+          commerceRequestId: approval.request.id,
+          sessionId: approval.request.zoomSessionId,
+          userId: approval.request.requesterUserId,
+          checkoutUrl: approval.checkoutUrl,
+          origin: 'user_approved',
+        })
+        await showIndividualTicketDecision(ctx, ticket.requestId, 'awaiting_payment')
+        return ctx.answerCbQuery('Сесію підтверджено')
+      } catch (error) {
+        console.error('[coach-ticket] action failed', { requestId: ticket.requestId, action: match?.[1], error })
+        const text = describeTicketError(error)
+        await ctx.answerCbQuery().catch(() => undefined)
+        return replyWithTelegramMessage(ctx, text)
       }
-      const approval = await approveZoomCommerceRequest(ticket.requestId, ticket.expertId)
-      if (approval.request.kind !== 'INDIVIDUAL' || !approval.request.zoomSessionId || !approval.checkoutUrl) {
-        return ctx.answerCbQuery('Запит уже оброблено')
-      }
-      await notifyAssignedPrivateSession({
-        commerceRequestId: approval.request.id,
-        sessionId: approval.request.zoomSessionId,
-        userId: approval.request.requesterUserId,
-        checkoutUrl: approval.checkoutUrl,
-        origin: 'user_approved',
-      })
-      await showIndividualTicketDecision(ctx, ticket.requestId, 'awaiting_payment')
-      return ctx.answerCbQuery('Сесію підтверджено')
     })
   )
   telegramBot.action(

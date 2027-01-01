@@ -106,7 +106,7 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
         }
       case NotificationEvent.DAILY_MORNING_DUE:
       {
-        const copy = getDailyReminderCopy('morning', firstName)
+        const copy = getDailyReminderCopy('morning', resolveGreetingName(user.firstName))
         const personal = await loadMorningMessage(user.id, resolveGreetingName(user.firstName))
         if (personal && !personal.button) {
           return {

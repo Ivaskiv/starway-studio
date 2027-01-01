@@ -174,6 +174,8 @@ export function CoachZoomPanel({
     data: sessions = [],
     isLoading: isLoadingSessions,
     isFetching: isFetchingSessions,
+    isError: isSessionsError,
+    refetch: refetchSessions,
   } = useGetCalendarSessionsQuery(
     {
       from: weekRange.from,
@@ -182,7 +184,8 @@ export function CoachZoomPanel({
       userId: expertId ?? 'staff',
       expertId: expertId ?? undefined,
     },
-    {}
+    // New requests arrive from clients, so an open calendar must not stay on old data.
+    { refetchOnMountOrArgChange: true }
   )
   const availabilityWeekFrom = getKyivDateKey(new Date(weekRange.from))
   const { data: effectiveAvailability = [] } = useGetAvailabilityWeekQuery(availabilityWeekFrom)
@@ -535,6 +538,12 @@ export function CoachZoomPanel({
           }}
         />
       ) : <>
+      {activeCoachScreen === 'calendar' && isSessionsError && (
+        <div role="alert" className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-amber-300/25 bg-amber-400/10 px-3 py-2 text-sm text-amber-100">
+          <span>Записи не завантажилися.</span>
+          <button type="button" onClick={() => void refetchSessions()} className="rounded-lg border border-amber-200/25 px-2 py-1 text-xs font-semibold">Оновити</button>
+        </div>
+      )}
       {activeCoachScreen === 'calendar' && <CoachWeeklyDiaryComponent
         days={weekDays}
         onSelectSession={(session) => {

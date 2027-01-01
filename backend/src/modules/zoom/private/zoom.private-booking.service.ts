@@ -13,7 +13,7 @@ import {
   createRequestWithIdentityInTransaction,
   resolveZoomIndividualPaymentTerms,
 } from '../commerce/zoom.commerce-request.service.js'
-import { getIndividualAvailabilityForScheduledAt } from '../booking/zoom.availability.service.js'
+import { getIndividualAvailabilityForScheduledAt, isCoachDayOff } from '../booking/zoom.availability.service.js'
 import { afterZoomOperation } from '../core/zoom.operations.service.js'
 import { getKyivDateKey } from '../shared/zoom.session-selection.js'
 import { endOfKyivWeek, formatKyivTimeLabel, KYIV_TIME_ZONE, startOfKyivWeek } from '../shared/zoom.time.utils.js'
@@ -182,7 +182,7 @@ export async function notifyPrivateSessionRequest(input: {
   const [session, user] = await Promise.all([
     prisma.zoomSession.findUnique({
       where: { id: input.sessionId },
-      select: { scheduledAt: true, topic: true },
+      select: { scheduledAt: true, topic: true, expertId: true },
     }),
     prisma.user.findUnique({
       where: { id: input.userId },
@@ -215,6 +215,10 @@ export async function notifyPrivateSessionRequest(input: {
     return
   }
 
+  const dayOff = session.expertId
+    ? await isCoachDayOff(session.expertId, session.scheduledAt).catch(() => false)
+    : false
+
   // The calendar opens on the booked day.
   const userZoomCalendarUrl = buildZoomCalendarUrl({ zoomRole: 'user', date: getKyivDateKey(session.scheduledAt) })
 
@@ -225,7 +229,9 @@ export async function notifyPrivateSessionRequest(input: {
       '',
       `${session.scheduledAt.toLocaleDateString('uk-UA', { timeZone: KYIV_TIME_ZONE, day: 'numeric', month: 'long' })}, ${formatKyivTimeLabel(session.scheduledAt)}`,
       '',
-      'Коуч підтвердить запис. Після підтвердження стане активною оплата, і ми повідомимо тебе.',
+      dayOff
+        ? 'Цього дня в коуча вихідний. Коуч підтвердить запис або запропонує інший день на цей самий час.'
+        : 'Коуч підтвердить запис. Після підтвердження стане активною оплата, і ми повідомимо тебе.',
     ].join('\n'),
     {
       reply_markup: {

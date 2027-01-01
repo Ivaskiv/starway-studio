@@ -68,7 +68,7 @@ export const zoomCalendarApi = api.injectEndpoints({
 
     createUserIndividualRequest: build.mutation<
       { request: { id: string; status: string }; session: { id: string }; duplicate: boolean },
-      { scheduledAt: string; questionText: string }
+      { scheduledAt: string; questionText: string; replaceRequestId?: string }
     >({
       query: body => ({ url: '/zoom/individual-requests', method: 'POST', body }),
       invalidatesTags: ['ZoomSession'],

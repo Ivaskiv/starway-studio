@@ -513,6 +513,7 @@ async function assertSlot(tx: Tx, request: ZoomCommerceRequest) {
   const availability = await getIndividualAvailabilityForScheduledAt({
     expertId: request.expertId,
     scheduledAt: request.scheduledAt,
+    includeDaysOff: true,
     db: tx,
     excludeCommerceRequestId: request.id,
   })
@@ -605,6 +606,8 @@ export async function createUserIndividualRequest(input: {
   requesterUserId: string
   scheduledAt: Date
   questionText: string
+  /** The client's own undecided request that this one replaces. */
+  replaceRequestId?: string | null
 }, db: Db = prisma) {
   const questionText = input.questionText.trim()
   if (!Number.isFinite(input.scheduledAt.getTime()) || input.scheduledAt <= new Date() || !questionText) {
@@ -656,7 +659,9 @@ export async function createUserIndividualRequest(input: {
     const availability = await getIndividualAvailabilityForScheduledAt({
       expertId: requester.expertId,
       scheduledAt: input.scheduledAt,
+      includeDaysOff: true,
       db: tx,
+      ...(input.replaceRequestId ? { excludeCommerceRequestId: input.replaceRequestId } : {}),
     })
     if (!availability.candidate.available) {
       const error = new Error('COMMERCE_SLOT_UNAVAILABLE') as Error & {
@@ -666,6 +671,16 @@ export async function createUserIndividualRequest(input: {
       error.reason = availability.candidate.reason ?? 'Час уже заброньований'
       error.alternatives = availability.alternatives
       throw error
+    }
+
+    if (input.replaceRequestId) {
+      await tx.zoomCommerceRequest.updateMany({
+        where: {
+          id: input.replaceRequestId, kind: 'INDIVIDUAL', status: 'REQUESTED',
+          requesterUserId: input.requesterUserId, expertId: requester.expertId,
+        },
+        data: { status: 'CANCELLED' },
+      })
     }
 
     const individualPayment = resolveZoomIndividualPaymentTerms()

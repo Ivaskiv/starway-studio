@@ -124,6 +124,8 @@ export type IndividualAvailabilityCandidate = {
   scheduledAt: string;
   available: boolean;
   reason: string | null;
+  /** The coach does not work that day: the request needs the coach's explicit consent. */
+  dayOff?: true;
 };
 
 export type IndividualAvailabilitySummaryDay = {
@@ -131,6 +133,7 @@ export type IndividualAvailabilitySummaryDay = {
   hasIndividualWindow: boolean;
   availableCount: number;
   hasAvailableIndividual: boolean;
+  isDayOff?: true;
 };
 
 type AvailabilityDb = Pick<Prisma.TransactionClient, 'expert' | 'zoomSession' | 'zoomCommerceRequest' | 'zoomAvailabilityOverride'>;
@@ -384,25 +387,56 @@ function sessionConflictReason(): string {
   return 'Зайнято';
 }
 
+/**
+ * Hours offered on a weekly day off: the coach's own widest working hours.
+ * A date the coach closed on purpose (an override without hours) stays closed.
+ */
+function dayOffSlots(slots: AvailabilitySlot[], date: string): AvailabilitySlot[] {
+  const working = slots.filter((slot) => slot.active && slot.sessionType === 'individual');
+  const first = working[0];
+  if (!first || individualWindowsForDate(slots, date).length > 0) return [];
+  const startOf = (slot: AvailabilitySlot) => slot.hour * 60 + slot.minute;
+  const endOf = (slot: AvailabilitySlot) => Number.isInteger(slot.endHour) && Number.isInteger(slot.endMinute)
+    ? slot.endHour! * 60 + slot.endMinute!
+    : startOf(slot) + slot.durationMinutes;
+  const start = Math.min(...working.map(startOf));
+  const end = Math.min(Math.max(...working.map(endOf)), 23 * 60 + 59);
+  return [{
+    ...first,
+    dayOfWeek: weekdayForDateKey(date),
+    hour: Math.floor(start / 60), minute: start % 60,
+    endHour: Math.floor(end / 60), endMinute: end % 60,
+  }];
+}
+
+export async function isCoachDayOff(expertId: string, scheduledAt: Date): Promise<boolean> {
+  const date = dateKeyInTimeZone(scheduledAt, DEFAULT_ZOOM_TIMEZONE);
+  if (dayOffSlots(await loadAvailability(prisma, expertId), date).length === 0) return false;
+  return (await loadEffectiveAvailabilityForDate(prisma, expertId, date)).source === 'recurring';
+}
+
 export async function getIndividualAvailabilityForDate(input: {
   expertId: string;
   date: string;
+  includeDaysOff?: boolean;
   db?: AvailabilityDb;
   excludeCommerceRequestId?: string;
   excludeSessionId?: string;
 }): Promise<IndividualAvailabilityCandidate[]> {
   const db = input.db ?? prisma;
   const effective = await loadEffectiveAvailabilityForDate(db, input.expertId, input.date);
-  const candidateStarts = individualCandidateStarts(effective.slots, input.date, effective.source);
+  const dayOff = input.includeDaysOff && effective.source === 'recurring' ? dayOffSlots(effective.slots, input.date) : [];
+  const candidateStarts = individualCandidateStarts(dayOff.length ? dayOff : effective.slots, input.date, effective.source);
   if (candidateStarts.length === 0) return [];
   const latestCandidateEnd = new Date(candidateStarts[candidateStarts.length - 1] + INDIVIDUAL_DURATION_MINUTES * 60_000);
   const blocking = await getBlockingCalendarEntries(db, input.expertId, latestCandidateEnd);
-  return evaluateIndividualCandidates(
+  const candidates = evaluateIndividualCandidates(
     candidateStarts,
     blocking,
     input.excludeCommerceRequestId,
     input.excludeSessionId,
   );
+  return dayOff.length ? candidates.map((candidate) => ({ ...candidate, dayOff: true as const })) : candidates;
 }
 
 function individualWindowsForDate(slots: AvailabilitySlot[], date: string, source: 'recurring' | 'override' = 'recurring') {
@@ -489,9 +523,11 @@ export async function getIndividualAvailabilitySummary(input: {
     dateKeyInTimeZone(override.date, 'UTC'),
     override.windows as unknown as AvailabilitySlot[],
   ]));
+  const daysOff = new Map(dates.map((date) => [date, overridesByDate.has(date) ? [] : dayOffSlots(slots, date)]));
   const candidateStartsByDate = new Map(dates.map((date) => {
     const override = overridesByDate.get(date);
-    return [date, individualCandidateStarts(override ?? slots, date, override === undefined ? 'recurring' : 'override')];
+    const dayOff = daysOff.get(date) ?? [];
+    return [date, individualCandidateStarts(override ?? (dayOff.length ? dayOff : slots), date, override === undefined ? 'recurring' : 'override')];
   }));
   const latestCandidateStart = Math.max(...[...candidateStartsByDate.values()].flat(), Number.NEGATIVE_INFINITY);
   const blocking = Number.isFinite(latestCandidateStart)
@@ -515,6 +551,7 @@ export async function getIndividualAvailabilitySummary(input: {
       ).length > 0,
       availableCount,
       hasAvailableIndividual: availableCount > 0,
+      ...((daysOff.get(date) ?? []).length > 0 ? { isDayOff: true as const } : {}),
     };
   });
 }
@@ -522,6 +559,7 @@ export async function getIndividualAvailabilitySummary(input: {
 export async function getIndividualAvailabilityForScheduledAt(input: {
   expertId: string;
   scheduledAt: Date;
+  includeDaysOff?: boolean;
   db?: AvailabilityDb;
   excludeCommerceRequestId?: string;
   excludeSessionId?: string;
@@ -533,6 +571,7 @@ export async function getIndividualAvailabilityForScheduledAt(input: {
   const candidates = await getIndividualAvailabilityForDate({
     expertId: input.expertId,
     date,
+    includeDaysOff: input.includeDaysOff,
     db,
     excludeCommerceRequestId: input.excludeCommerceRequestId,
     excludeSessionId: input.excludeSessionId,

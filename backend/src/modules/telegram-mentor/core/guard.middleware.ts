@@ -14,7 +14,7 @@ type GuardState = {
 
 function isAllowedPreAccessCallback(action: string): boolean {
   if (!action) return false
-  if (action === 'continue_task' || action === 'dismiss_task' || action.startsWith('morning_rhythm:')) return true
+  if (action === 'continue_task' || action === 'dismiss_task' || action.startsWith('morning_rhythm:') || action.startsWith('zprop:')) return true
   if (action === 'open_faq') return true
   if (action.startsWith('faq:')) return true
   if (action === 'ab_test:entry' || action === 'ab_test:intro' || action === 'ab_test:start' || action === 'ab_test:restart' || action === 'ab_test:show_result' || action === 'ab_test:continue') return true

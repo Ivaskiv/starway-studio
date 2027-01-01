@@ -954,6 +954,8 @@ export async function handleGetCalendarSessions(
     const activeRole = authenticatedUser.activeRole ?? authenticatedUser.role
     const canUseCoachProjection = ['EXPERT', 'ADMIN', 'SUPERADMIN'].includes(activeRole)
 
+    const seesAllRequests = calendarRole === 'coach' && activeRole === 'SUPERADMIN'
+
     if (calendarRole === 'coach' && (!canUseCoachProjection || !user?.expertId)) {
       return res.status(403).json({ error: 'forbidden' })
     }
@@ -964,8 +966,9 @@ export async function handleGetCalendarSessions(
       role: calendarRole,
       userId,
       expertId: user?.expertId ?? undefined,
+      ...(seesAllRequests ? { includeAllIndividualRequests: true } : {}),
     });
-    const sessions = calendarRole === 'coach'
+    const sessions = calendarRole === 'coach' && !seesAllRequests
       ? calendarSessions.filter((session) => session.expertId === user?.expertId)
       : calendarSessions;
 
@@ -1567,7 +1570,7 @@ export async function handleGetIndividualAvailability(
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'invalid_date' });
     const user = await prisma.user.findUnique({ where: { id: userId }, select: { expertId: true } });
     if (!user?.expertId) return res.status(409).json({ error: 'COMMERCE_EXPERT_CONTEXT_REQUIRED' });
-    return res.status(200).json(await getIndividualAvailabilityForDate({ expertId: user.expertId, date }));
+    return res.status(200).json(await getIndividualAvailabilityForDate({ expertId: user.expertId, date, includeDaysOff: true }));
   } catch (err) {
     next(err);
   }
@@ -1754,6 +1757,15 @@ export async function handleGetCommerceRequest(
   }
 }
 
+/** A coach decides only on their own requests; a super admin on any, exactly as in the coach bot. */
+async function resolveDecisionExpertId(req: AuthenticatedRequest, ownExpertId: string): Promise<string> {
+  if ((req.user?.activeRole ?? req.user?.role) !== 'SUPERADMIN') return ownExpertId
+  const request = await prisma.zoomCommerceRequest.findUnique({
+    where: { id: req.params.id }, select: { expertId: true },
+  })
+  return request?.expertId ?? ownExpertId
+}
+
 export async function handleApproveCommerceRequest(
   req: AuthenticatedRequest,
   res: Response,
@@ -1770,7 +1782,7 @@ export async function handleApproveCommerceRequest(
       logDevelopmentCommerceApprovalFailure(403, 'EXPERT_ONLY')
       return res.status(403).json({ error: 'Expert only' })
     }
-    const approval = await approveZoomCommerceRequest(req.params.id, user.expertId)
+    const approval = await approveZoomCommerceRequest(req.params.id, await resolveDecisionExpertId(req, user.expertId))
     if (
       approval.request.kind === 'INDIVIDUAL'
       && approval.request.status === 'APPROVED_PENDING_PAYMENT'
@@ -1811,7 +1823,7 @@ export async function handleRejectCommerceRequest(
     if (!userId) return res.status(401).json({ error: 'Unauthorized' })
     const user = await prisma.user.findUnique({ where: { id: userId }, select: { expertId: true } })
     if (!user?.expertId) return res.status(403).json({ error: 'Expert only' })
-    return res.status(200).json({ request: await rejectZoomCommerceRequest(req.params.id, user.expertId) })
+    return res.status(200).json({ request: await rejectZoomCommerceRequest(req.params.id, await resolveDecisionExpertId(req, user.expertId)) })
   } catch (err) {
     if (err instanceof Error) return res.status(409).json({ error: err.message })
     next(err)
@@ -1877,6 +1889,7 @@ export async function handleCreateUserIndividualRequest(
       requesterUserId: userId,
       scheduledAt,
       questionText,
+      ...(typeof req.body?.replaceRequestId === 'string' ? { replaceRequestId: req.body.replaceRequestId } : {}),
     })
     if (!result.duplicate) {
       await notifyPrivateSessionRequest({

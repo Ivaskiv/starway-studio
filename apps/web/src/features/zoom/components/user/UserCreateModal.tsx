@@ -15,7 +15,7 @@ interface UserCreateModalProps {
 
 export function UserCreateModal({ model, groupNeedsFocus, onSelectGroup }: UserCreateModalProps) {
   const { userId, now, sessions, setInstructionsOpen, createAction, setCreateAction, setRequestedUserSession, individualDate, individualTime, setIndividualTime, individualQuestion, setIndividualQuestion, individualRequestError, setIndividualRequestError, individualCalendarMonth, isCreatingIndividualRequest, individualAvailability, isFetchingIndividualAvailability, isIndividualAvailabilityError, refetchIndividualAvailability, individualAvailabilitySummary, selectedIndividualSlot, hasOnlyBusyIndividualSlots, todayKey, calendarMonthLabel, calendarMonthDays, calendarOffset, individualFreeSlotCount, selectedIndividualDaySummary, individualQuestionValidationError, canSubmitIndividualRequest, bookedSessionIds, displayAvailableSessions, individualCalendarGroupSessions, selectIndividualDate, moveIndividualCalendarMonth, closeCreateModal, handleIndividualRequest } = model;
-  const nextFreeDay = (individualAvailabilitySummary ?? []).find((day) => day.date > individualDate && day.availableCount > 0);
+  const nextFreeDay = (individualAvailabilitySummary ?? []).find((day) => day.date > individualDate && day.availableCount > 0 && !day.isDayOff);
   return (
     <>
     {createAction !== null && (
@@ -124,7 +124,7 @@ export function UserCreateModal({ model, groupNeedsFocus, onSelectGroup }: UserC
                             >
                               <span>{index + 1}</span>
                               <span className="mt-0.5 flex h-2 items-center gap-0.5" aria-hidden="true">
-                                {hasKnownAvailability && <i className="h-1.5 w-1.5 rounded-full bg-emerald-300" />}
+                                {hasKnownAvailability && <i className={`h-1.5 w-1.5 rounded-full ${daySummary.isDayOff ? 'border border-amber-300' : 'bg-emerald-300'}`} />}
                                 {hasKnownUnavailable && <i className="text-[8px] not-italic text-white/45">×</i>}
                                 {hasGroup && <i className="text-[8px] not-italic text-amber-200">G</i>}
                                 {hasOwnBooking && <i className="text-[8px] not-italic text-sky-200">✓</i>}
@@ -146,6 +146,9 @@ export function UserCreateModal({ model, groupNeedsFocus, onSelectGroup }: UserC
                           )}
                         </div>
 
+                        {selectedIndividualDaySummary?.isDayOff && (
+                          <p className="rounded-xl border border-amber-300/25 bg-amber-400/10 px-3 py-2 text-xs text-amber-100">{INDIVIDUAL_BOOKING_TEXT.dayOff}</p>
+                        )}
                         {isFetchingIndividualAvailability && (
                           <div className="flex gap-2" aria-label="Завантажуємо доступний час">
                             {[0, 1, 2, 3].map((index) => <span key={index} className="h-11 w-20 shrink-0 animate-pulse rounded-xl bg-white/[0.06]" />)}
@@ -170,12 +173,15 @@ export function UserCreateModal({ model, groupNeedsFocus, onSelectGroup }: UserC
                         )}
                         {!isFetchingIndividualAvailability && !isIndividualAvailabilityError && individualFreeSlotCount > 0 && (
                           <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" aria-label="Доступний час">
-                            {individualAvailability.filter((slot) => slot.available).map((slot) => {
-                              const selected = individualTime === slot.scheduledAt;
+                            {individualAvailability.map((slot) => {
+                              const selected = slot.available && individualTime === slot.scheduledAt;
+                              const time = formatIndividualTime(slot.scheduledAt);
                               return (
                                 <button
                                   key={slot.scheduledAt}
                                   type="button"
+                                  disabled={!slot.available}
+                                  aria-label={slot.available ? time : `${time}, ${INDIVIDUAL_BOOKING_TEXT.busy}`}
                                   aria-pressed={selected}
                                   onClick={() => {
                                     setIndividualTime(slot.scheduledAt);
@@ -183,12 +189,15 @@ export function UserCreateModal({ model, groupNeedsFocus, onSelectGroup }: UserC
                                   }}
                                   className={[
                                     'h-11 shrink-0 rounded-xl border px-4 text-sm font-semibold transition-colors',
-                                    selected
+                                    !slot.available
+                                      ? 'cursor-not-allowed border-white/10 bg-white/[0.02] text-white/35'
+                                      : selected
                                       ? 'border-sky-200 bg-slate-800 text-white'
                                       : 'border-sky-300/25 bg-sky-500/10 text-sky-100 hover:bg-sky-500/20',
                                   ].join(' ')}
                                 >
-                                  {formatIndividualTime(slot.scheduledAt)}
+                                  <span className={slot.available ? '' : 'line-through'}>{time}</span>
+                                  {!slot.available && <span className="block text-[10px] font-medium leading-3">{INDIVIDUAL_BOOKING_TEXT.busy}</span>}
                                 </button>
                               );
                             })}

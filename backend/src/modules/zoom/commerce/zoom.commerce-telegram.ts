@@ -22,7 +22,7 @@ import { buildZoomCalendarUrl } from '../urls.js'
 import { resolveCoachChatId } from '../shared/zoom.coach-recipient.js'
 import { telegramContentRegistry } from '../../telegram-mentor/content/contentRegistry.js'
 import { formatKyivTimeLabel, KYIV_TIME_ZONE } from '../shared/zoom.time.utils.js'
-import { INDIVIDUAL_DURATION_MINUTES } from '../booking/zoom.availability.service.js'
+import { INDIVIDUAL_DURATION_MINUTES, isCoachDayOff } from '../booking/zoom.availability.service.js'
 import { getUserAccessState } from '../../subscriptions/payments/focus-access.js'
 import { AB_TEST_RESULTS } from '../../../products/ab-system/content/abTest.results.js'
 import { isProductionRuntime, readCoachBotToken } from '../../telegram-mentor/runtime/botConfig.js'
@@ -266,10 +266,11 @@ function userRejectedSummary(
   ].join('\n')
 }
 
-export type IndividualTicketStatus = 'requested' | 'awaiting_payment' | 'rejected'
+export type IndividualTicketStatus = 'requested' | 'day_proposed' | 'awaiting_payment' | 'rejected'
 
 const INDIVIDUAL_TICKET_STATUS_LABEL: Record<IndividualTicketStatus, string> = {
   requested: '🟡 Очікує твого рішення',
+  day_proposed: '🟡 Запропоновано інший день. Чекаємо відповіді клієнта',
   awaiting_payment: '🟡 Підтверджено. Чекаємо оплату клієнта',
   rejected: '🔴 Відхилено',
 }
@@ -309,6 +310,7 @@ export interface IndividualTicketFacts {
   topic: string | null
   price: string | null
   question: string | null
+  dayOff?: boolean
 }
 
 /** The one coach card for an individual request. Facts without a value are left out, never faked. */
@@ -330,6 +332,7 @@ export function renderIndividualTicket(facts: IndividualTicketFacts, status: Ind
     section('Сесія', [
       fact('Дата', formatTicketDay(facts.scheduledAt)),
       fact('Час', formatTicketTimeRange(facts.scheduledAt)),
+      facts.dayOff ? '• 🌙 Це твій вихідний' : null,
       fact('Тема', facts.topic === DEFAULT_INDIVIDUAL_TOPIC ? null : facts.topic),
       fact('Вартість', facts.price),
     ]),
@@ -342,9 +345,10 @@ async function individualTicketText(
   request: NonNullable<Awaited<ReturnType<typeof requestContext>>>,
   status: IndividualTicketStatus,
 ): Promise<string> {
-  const [context, focus] = await Promise.all([
+  const [context, focus, dayOff] = await Promise.all([
     prisma.event.findUnique({ where: { id: `zoom-context:${request.id}` } }),
     resolveFocusLabel(request.requesterUserId),
+    isCoachDayOff(request.expertId, request.scheduledAt).catch(() => false),
   ])
   const { telegramUserName, phone, testResultType } = request.requester
   return renderIndividualTicket({
@@ -358,6 +362,7 @@ async function individualTicketText(
     topic: request.zoomSession?.topic?.trim() ?? null,
     price: commercePriceLabel(request),
     question: (context?.payload as { questionText?: string } | undefined)?.questionText?.trim() ?? null,
+    dayOff,
   }, status)
 }
 
@@ -368,6 +373,21 @@ export async function buildIndividualTicketText(
 ): Promise<string | null> {
   const request = await requestContext(requestId)
   return request?.kind === 'INDIVIDUAL' ? individualTicketText(request, status) : null
+}
+
+export async function buildIndividualTicketKeyboard(
+  request: { expertId: string; scheduledAt: Date },
+  token: string,
+) {
+  const dayOff = await isCoachDayOff(request.expertId, request.scheduledAt).catch(() => false)
+  const baseCalendarUrl = buildZoomCalendarUrl()
+  const coachCalendarUrl = `${baseCalendarUrl}${baseCalendarUrl.includes('?') ? '&' : '?'}zoomRole=coach`
+  return { inline_keyboard: [
+    [{ text: 'ПІДТВЕРДИТИ', callback_data: `czi:a:${token}` }],
+    ...(dayOff ? [[{ text: 'ЗАПРОПОНУВАТИ ІНШИЙ ДЕНЬ', callback_data: `czi:p:${token}` }]] : []),
+    [{ text: 'ВІДХИЛИТИ', callback_data: `czi:r:${token}` }],
+    [{ text: 'ВІДКРИТИ КАЛЕНДАР', web_app: { url: coachCalendarUrl } }],
+  ] }
 }
 
 export async function sendCommerceTicket(requestId: string) {
@@ -418,16 +438,10 @@ export async function sendCommerceTicket(requestId: string) {
     } })
     const token = (ticket.payload as { token?: string }).token
     if (!token) throw new Error(`COACH_TICKET_TOKEN_MISSING requestId=${request.id} sessionId=${request.zoomSessionId ?? 'none'}`)
-    const baseCalendarUrl = buildZoomCalendarUrl()
-    const coachCalendarUrl = `${baseCalendarUrl}${baseCalendarUrl.includes('?') ? '&' : '?'}zoomRole=coach`
     const delivered = await sendDedupedTelegramMessage(
       testCoachChatId,
       text,
-      { reply_markup: { inline_keyboard: [
-        [{ text: "ПІДТВЕРДИТИ", callback_data: `czi:a:${token}` }],
-        [{ text: "ВІДХИЛИТИ", callback_data: `czi:r:${token}` }],
-        [{ text: "ВІДКРИТИ КАЛЕНДАР", web_app: { url: coachCalendarUrl } }],
-      ] } },
+      { reply_markup: await buildIndividualTicketKeyboard(request, token) },
       coachBot,
     );
     if (!delivered) throw new Error(`COACH_TICKET_DELIVERY_REJECTED requestId=${request.id} sessionId=${request.zoomSessionId ?? "none"}`);
@@ -455,6 +469,7 @@ export async function sendCommerceTicket(requestId: string) {
 export async function resolveCoachIndividualTicket(token: string): Promise<{
   requestId: string
   expertId: string
+  scheduledAt: Date
 } | null> {
   const event = await prisma.event.findFirst({
     where: {
@@ -466,9 +481,9 @@ export async function resolveCoachIndividualTicket(token: string): Promise<{
   if (!requestId) return null
   const request = await prisma.zoomCommerceRequest.findUnique({
     where: { id: requestId },
-    select: { expertId: true },
+    select: { expertId: true, scheduledAt: true },
   })
-  return request ? { requestId, expertId: request.expertId } : null
+  return request ? { requestId, expertId: request.expertId, scheduledAt: request.scheduledAt } : null
 }
 
 export async function handleCommerceCallback(ctx: Context): Promise<boolean> {

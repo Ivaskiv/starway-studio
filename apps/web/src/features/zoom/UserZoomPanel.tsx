@@ -91,10 +91,12 @@ function useUserZoomPanelModel({ userId, targetSessionId }: UserZoomPanelProps) 
   const [acceptSwap] = useAcceptSwapMutation();
   const [declineSwap] = useDeclineSwapMutation();
   const [instructionsOpen, setInstructionsOpen] = useState(false);
-  const [createAction, setCreateAction] = useState<UserCreateAction>(null);
+  const [createAction, setCreateAction] = useState<UserCreateAction>(() => searchParams.get('change') ? 'individual' : null);
+  // Set by the coach's offer of another day: the client edits this request instead of adding one.
+  const [changeRequestId, setChangeRequestId] = useState<string | null>(() => searchParams.get('change'));
   const [requestedUserSession, setRequestedUserSession] = useState<ZoomCalendarSession | null>(null)
-  const [individualDate, setIndividualDate] = useState('');
-  const [individualTime, setIndividualTime] = useState('');
+  const [individualDate, setIndividualDate] = useState(() => changeRequestId ? searchParams.get('date') ?? '' : '');
+  const [individualTime, setIndividualTime] = useState(() => changeRequestId ? searchParams.get('scheduledAt') ?? '' : '');
   const [individualQuestion, setIndividualQuestion] = useState('');
   const [bookingSuccess, setBookingSuccess] = useState<{ dateLabel: string; timeLabel: string; dateKey: string } | null>(null);
   // Day the calendar opens on: the booked day after a request, or ?date= from a deep link.
@@ -105,7 +107,10 @@ function useUserZoomPanelModel({ userId, targetSessionId }: UserZoomPanelProps) 
   };
   const [individualRequestError, setIndividualRequestError] = useState<string | null>(null);
   const [individualCalendarMonth, setIndividualCalendarMonth] = useState(
-    () => new Date(now.getFullYear(), now.getMonth(), 1),
+    () => {
+      const initial = individualDate ? parseLocalDate(individualDate) : now;
+      return new Date(initial.getFullYear(), initial.getMonth(), 1);
+    },
   );
   const individualCalendarFirstDate = new Date(
     individualCalendarMonth.getFullYear(), individualCalendarMonth.getMonth(), 1,
@@ -294,9 +299,10 @@ function useUserZoomPanelModel({ userId, targetSessionId }: UserZoomPanelProps) 
     setSearchParams(next, { replace: true });
   };
   const selectIndividualDate = (dateKey: string) => {
+    const date = parseLocalDate(dateKey);
     setIndividualDate(dateKey);
+    setIndividualCalendarMonth(new Date(date.getFullYear(), date.getMonth(), 1));
     setIndividualTime('');
-    setIndividualQuestion('');
     setIndividualRequestError(null);
   };
   const moveIndividualCalendarMonth = (offset: number) => {
@@ -311,7 +317,6 @@ function useUserZoomPanelModel({ userId, targetSessionId }: UserZoomPanelProps) 
     ) {
       setIndividualDate('');
       setIndividualTime('');
-      setIndividualQuestion('');
       setIndividualRequestError(null);
     }
   };
@@ -324,11 +329,16 @@ function useUserZoomPanelModel({ userId, targetSessionId }: UserZoomPanelProps) 
   useEffect(() => {
     if (createAction !== 'individual' || individualDate) return;
     const firstFreeDay = individualAvailabilitySummary.find(
-      (day) => day.date >= todayKey && day.availableCount > 0,
+      (day) => day.date >= todayKey && day.availableCount > 0 && !day.isDayOff,
     );
     if (firstFreeDay) selectIndividualDate(firstFreeDay.date);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [createAction, individualDate, individualAvailabilitySummary, todayKey]);
+  // Changing a request keeps the question the client already wrote.
+  const changedQuestion = sessions.find((session) => session.commerceRequestId === changeRequestId)?.goalText;
+  useEffect(() => {
+    if (changeRequestId && changedQuestion) setIndividualQuestion((current) => current || changedQuestion);
+  }, [changeRequestId, changedQuestion]);
   const handleIndividualRequest = async () => {
     const dateTime = new Date(individualTime);
 
@@ -358,7 +368,9 @@ function useUserZoomPanelModel({ userId, targetSessionId }: UserZoomPanelProps) 
       await createIndividualRequest({
         scheduledAt: dateTime.toISOString(),
         questionText: individualQuestion.trim(),
+        ...(changeRequestId ? { replaceRequestId: changeRequestId } : {}),
       }).unwrap();
+      setChangeRequestId(null);
       setBookingSuccess({
         dateLabel: formatIndividualDate(individualDate),
         timeLabel: formatIndividualTime(dateTime.toISOString()),
