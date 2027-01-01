@@ -19,6 +19,7 @@ import {
   resolveIndividualPaymentDeadline,
 } from './zoom.commerce-request.service.js'
 import { buildZoomCalendarUrl } from '../urls.js'
+import { resolveCoachChatId } from '../shared/zoom.coach-recipient.js'
 import { telegramContentRegistry } from '../../telegram-mentor/content/contentRegistry.js'
 import { formatKyivTimeLabel, KYIV_TIME_ZONE } from '../shared/zoom.time.utils.js'
 import { INDIVIDUAL_DURATION_MINUTES } from '../booking/zoom.availability.service.js'
@@ -430,7 +431,7 @@ export async function sendCommerceTicket(requestId: string) {
 
 export async function resolveCoachIndividualTicket(token: string): Promise<{
   requestId: string
-  coachUserId: string
+  expertId: string
 } | null> {
   const event = await prisma.event.findFirst({
     where: {
@@ -438,10 +439,13 @@ export async function resolveCoachIndividualTicket(token: string): Promise<{
       payload: { path: ['token'], equals: token },
     },
   })
-  const payload = event?.payload as { requestId?: string; coachUserId?: string } | undefined
-  return payload?.requestId && payload.coachUserId
-    ? { requestId: payload.requestId, coachUserId: payload.coachUserId }
-    : null
+  const requestId = (event?.payload as { requestId?: string } | undefined)?.requestId
+  if (!requestId) return null
+  const request = await prisma.zoomCommerceRequest.findUnique({
+    where: { id: requestId },
+    select: { expertId: true },
+  })
+  return request ? { requestId, expertId: request.expertId } : null
 }
 
 export async function handleCommerceCallback(ctx: Context): Promise<boolean> {
@@ -786,30 +790,10 @@ export async function notifyCommercePaid(orderReference: string) {
     ),
   })
 
-  const coach = await prisma.user.findFirst({
-    where: {
-      expertId: request.expertId,
-      deletedAt: null,
-    },
-    select: {
-      firstName: true,
-      lastName: true,
-      telegramChatId: true,
-      telegramLinks: {
-        select: { chatId: true },
-        take: 1,
-      },
-    },
-  })
-
-  const coachChatId =
-    coach?.telegramChatId
-    ?? coach?.telegramLinks[0]?.chatId
-    ?? null
-
+  const coachChatId = await resolveCoachChatId(request.expertId)
   if (coachChatId) {
     await sendDedupedTelegramMessage(
-      String(coachChatId),
+      coachChatId,
       [
         '💳 ОПЛАТУ ОТРИМАНО',
         '',
@@ -912,14 +896,10 @@ async function deliverExpiryRecipient(input: {
     }
 
     if (input.recipient === 'COACH') {
-      const coach = await prisma.user.findFirst({
-        where: { expertId: request.expertId, deletedAt: null },
-        select: { telegramChatId: true, telegramLinks: { select: { chatId: true }, take: 1 } },
-      })
-      const chatId = coach?.telegramChatId ?? coach?.telegramLinks[0]?.chatId
+      const chatId = await resolveCoachChatId(request.expertId)
       if (!chatId) return markSkipped('coach_chat_unavailable')
       const delivered = await sendDedupedTelegramMessage(
-        String(chatId),
+        chatId,
         coachExpiredSummary(request),
         undefined,
         coachBot,
@@ -1094,28 +1074,10 @@ export async function notifyCommerceExpired(requestId: string) {
     },
   )
 
-  const coach = await prisma.user.findFirst({
-    where: {
-      expertId: request.expertId,
-      deletedAt: null,
-    },
-    select: {
-      telegramChatId: true,
-      telegramLinks: {
-        select: { chatId: true },
-        take: 1,
-      },
-    },
-  })
-
-  const coachTelegramId =
-    coach?.telegramChatId
-    ?? coach?.telegramLinks[0]?.chatId
-    ?? null
-
+  const coachTelegramId = await resolveCoachChatId(request.expertId)
   if (coachTelegramId) {
     await sendDedupedTelegramMessage(
-      String(coachTelegramId),
+      coachTelegramId,
       coachExpiredSummary(request),
       undefined,
       coachBot,

@@ -8,6 +8,7 @@ import {
   sendOpsTelegramMessage,
 } from '../../../lib/telegram.js'
 import { getUserAccessState } from '../../subscriptions/payments/focus-access.js'
+import { resolveCoachChatId } from '../shared/zoom.coach-recipient.js'
 import {
   createRequestWithIdentityInTransaction,
   resolveZoomIndividualPaymentTerms,
@@ -274,14 +275,12 @@ export async function notifyPrivateSessionPayment(input: {
           select: {
             firstName: true,
             lastName: true,
-            telegramChatId: true,
-            telegramLinks: { select: { chatId: true }, take: 1 },
           },
         })
       : null,
   ])
   const userChatId = user?.telegramChatId ?? user?.telegramLinks[0]?.chatId ?? null
-  const coachChatId = coach?.telegramChatId ?? coach?.telegramLinks[0]?.chatId ?? null
+  const coachChatId = session.expertId ? await resolveCoachChatId(session.expertId) : null
   const date = session.scheduledAt.toLocaleDateString('uk-UA', {
     timeZone: 'Europe/Kyiv', day: '2-digit', month: 'long', year: 'numeric',
   })
@@ -382,14 +381,12 @@ export async function notifyAssignedPrivateSession(input: {
           select: {
             firstName: true,
             lastName: true,
-            telegramChatId: true,
-            telegramLinks: { select: { chatId: true }, take: 1 },
           },
         })
       : null,
   ])
   const userChatId = user?.telegramChatId ?? user?.telegramLinks[0]?.chatId ?? null
-  const coachChatId = coach?.telegramChatId ?? coach?.telegramLinks[0]?.chatId ?? null
+  const coachChatId = session.expertId ? await resolveCoachChatId(session.expertId) : null
   const date = session.scheduledAt.toLocaleDateString('uk-UA', {
     timeZone: 'Europe/Kyiv', day: '2-digit', month: 'long', year: 'numeric',
   })

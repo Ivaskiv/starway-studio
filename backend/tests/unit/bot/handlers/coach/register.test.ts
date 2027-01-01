@@ -101,12 +101,19 @@ vi.mock('../../../../../src/modules/zoom/commerce/zoom.commerce-request.service.
   return {
     ...actual,
     getCalendarRequests: vi.fn(async () => []),
+    approveRequest: vi.fn(),
+    rejectRequest: vi.fn(),
   }
 })
 
 vi.mock('../../../../../src/modules/zoom/commerce/zoom.commerce-telegram.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../../../src/modules/zoom/commerce/zoom.commerce-telegram.js')>()
-  return { ...actual, sendCoachRequestedPaymentReminder: vi.fn(async () => 'sent') }
+  return {
+    ...actual,
+    sendCoachRequestedPaymentReminder: vi.fn(async () => 'sent'),
+    resolveCoachIndividualTicket: vi.fn(async () => null),
+    buildIndividualTicketText: vi.fn(async (_id: string, status: string) => `card:${status}`),
+  }
 })
 
 vi.mock('../../../../../src/modules/zoom/calendar/zoom.calendar.service.js', () => ({
@@ -171,7 +178,8 @@ import {
 } from '../../../../../src/modules/deeplinks/service.js'
 import { getCoachWeeklyDiary } from '../../../../../src/modules/zoom/calendar/zoom.calendar.service.js'
 import { getCalendarRequests } from '../../../../../src/modules/zoom/commerce/zoom.commerce-request.service.js'
-import { sendCoachRequestedPaymentReminder } from '../../../../../src/modules/zoom/commerce/zoom.commerce-telegram.js'
+import { rejectRequest } from '../../../../../src/modules/zoom/commerce/zoom.commerce-request.service.js'
+import { resolveCoachIndividualTicket, sendCoachRequestedPaymentReminder } from '../../../../../src/modules/zoom/commerce/zoom.commerce-telegram.js'
 import { switchLocalTestPersona } from '../../../../../src/scripts/user-sync-test-state.js'
 
 type InlineKeyboardButton = {
@@ -702,6 +710,32 @@ describe('registerCoachBotHandlers', () => {
 
     expect(sendCoachRequestedPaymentReminder).not.toHaveBeenCalled()
     expect(unauthorizedCtx.answerCbQuery).toHaveBeenCalledWith('Немає доступу')
+  })
+
+  it('lets a super admin or staff of the same expert decide on an individual ticket and updates the card', async () => {
+    const telegramBot = createTelegramBotMock()
+    registerCoachBotHandlers(telegramBot as never)
+    const data = `czi:r:${'a'.repeat(22)}`
+    const callback = telegramBot.action.mock.calls.find(([pattern]) =>
+      pattern instanceof RegExp && pattern.test(data))?.[1] as RegisteredHandler
+    vi.mocked(resolveCoachIndividualTicket).mockResolvedValue({ requestId: 'request-1', expertId: 'expert-1' })
+    const press = async (role: string, expertId: string | null) => {
+      vi.mocked(rejectRequest).mockClear()
+      vi.mocked(prisma.user.findFirst).mockResolvedValue({ id: `${role}-id`, role, activeRole: role, expertId } as never)
+      const ctx = { ...createCoachCtx(), callbackQuery: { data }, editMessageText: vi.fn(async () => true) }
+      await callback(ctx as never)
+      return ctx
+    }
+
+    for (const [role, expertId] of [['SUPERADMIN', null], ['EXPERT', 'expert-1']] as const) {
+      const ctx = await press(role, expertId)
+      expect(rejectRequest).toHaveBeenCalledWith('request-1', 'expert-1')
+      expect(ctx.editMessageText).toHaveBeenCalledWith('card:rejected', expect.objectContaining({ reply_markup: { inline_keyboard: [] } }))
+    }
+
+    const foreign = await press('EXPERT', 'expert-2')
+    expect(rejectRequest).not.toHaveBeenCalled()
+    expect(foreign.answerCbQuery).toHaveBeenCalledWith('Цей запит веде інший коуч.', { show_alert: true })
   })
 
   it('opens agents menu with authenticated deeplink to admin studio agents tab', async () => {

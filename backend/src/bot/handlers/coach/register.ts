@@ -744,13 +744,18 @@ export function registerCoachBotHandlers(telegramBot: Telegraf): void {
       const raw = 'data' in ctx.callbackQuery ? String(ctx.callbackQuery.data ?? '') : ''
       const match = raw.match(/^czi:([ar]):([A-Za-z0-9_-]{22})$/u)
       const ticket = match ? await resolveCoachIndividualTicket(match[2]) : null
-      if (!coach || !ticket || ticket.coachUserId !== coach.id) return ctx.answerCbQuery('Недоступно')
+      // Any staff member of this expert may decide; a super admin may decide for every expert.
+      const mayDecide = Boolean(coach && ticket
+        && (coach.role === 'SUPERADMIN' || coach.expertId === ticket.expertId))
+      if (!ticket || !mayDecide) {
+        return ctx.answerCbQuery('Цей запит веде інший коуч.', { show_alert: true })
+      }
       if (match?.[1] === 'r') {
-        await rejectZoomCommerceRequest(ticket.requestId, coach.expertId ?? '')
+        await rejectZoomCommerceRequest(ticket.requestId, ticket.expertId)
         await showIndividualTicketDecision(ctx, ticket.requestId, 'rejected')
         return ctx.answerCbQuery('Запит відхилено')
       }
-      const approval = await approveZoomCommerceRequest(ticket.requestId, coach.expertId ?? '')
+      const approval = await approveZoomCommerceRequest(ticket.requestId, ticket.expertId)
       if (approval.request.kind !== 'INDIVIDUAL' || !approval.request.zoomSessionId || !approval.checkoutUrl) {
         return ctx.answerCbQuery('Запит уже оброблено')
       }
