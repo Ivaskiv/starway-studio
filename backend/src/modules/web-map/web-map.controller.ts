@@ -1,6 +1,7 @@
 import type { Response } from 'express'
 import { prisma } from '../../db/client.js'
 import { coachBot } from '../../lib/telegram.js'
+import { resolveCoachQuestionRecipient } from '../../bot/handlers/coach/web-map-recipient.js'
 import { createWebMapReplyRequest, setWebMapQuestionMessage } from '../../bot/handlers/coach/web-map-reply.js'
 import type { AuthenticatedRequest } from '../../types/globalTypes.js'
 import {
@@ -205,7 +206,7 @@ export async function getDailyQuestionHandler(req: AuthenticatedRequest, res: Re
   }
 }
 
-// The authenticated user's persisted expertId is the only recipient scope.
+// The configured coach chat wins; otherwise the sender's persisted expertId is the only scope.
 const coachQuestionsInFlight = new Set<string>()
 export async function sendCoachQuestionHandler(req: AuthenticatedRequest, res: Response) {
   const userId = req.user?.id
@@ -220,15 +221,9 @@ export async function sendCoachQuestionHandler(req: AuthenticatedRequest, res: R
       select: { expertId: true, firstName: true, lastName: true },
     })
     if (!sender?.expertId) return res.status(404).json({ error: 'coach_unavailable' })
-    const recipients = await prisma.user.findMany({
-      where: { expertId: sender.expertId, role: 'EXPERT', deletedAt: null, telegramEnabled: true },
-      select: { id: true, telegramLinks: { where: { isActive: true, chatId: { not: null } }, orderBy: { updatedAt: 'desc' }, take: 1, select: { chatId: true } } },
-      take: 2,
-    })
-    if (recipients.length !== 1) return res.status(404).json({ error: 'coach_unavailable' })
-    const recipient = recipients[0]
-    const chatId = recipient.telegramLinks[0]?.chatId?.trim()
-    if (!chatId) return res.status(404).json({ error: 'coach_unavailable' })
+    const recipient = await resolveCoachQuestionRecipient(sender.expertId)
+    if (!recipient) return res.status(404).json({ error: 'coach_unavailable' })
+    const { chatId } = recipient
     const name = [sender.firstName, sender.lastName].filter(Boolean).join(' ').trim() || 'Користувач'
     const aiConsent = req.body?.aiConsent === true
     const token = await createWebMapReplyRequest({ userId, expertId: sender.expertId, coachId: recipient.id, chatId, question: message, aiConsent })

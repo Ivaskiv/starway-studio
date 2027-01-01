@@ -2,13 +2,13 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent }
 import { CalendarDays, ChevronLeft, ChevronRight, Target } from 'lucide-react'
 
 import { BaseModal } from '@/features/modals/BaseModal'
-import { useConfirmMonthPlanMutation, useGenerateMonthPlanAiDraftMutation, type MonthPlan, type WebMapGoal } from '@/features/web-map/services/web-map.api'
+import { useConfirmMonthPlanMutation, type MonthPlan, type WebMapGoal } from '@/features/web-map/services/web-map.api'
+import { buildMonthPlanDraft } from '@/features/vision/utils/monthPlanDraft'
 import { displayWebMapText } from '@/features/vision/utils/webMap.utils'
 
 const MONTH_FORMATTER = new Intl.DateTimeFormat('uk-UA', { month: 'long', year: 'numeric' })
 const EMPTY_GOALS: WebMapGoal[] = []
 type ModalMode = 'edit' | 'view' | null
-type PlanningMode = 'manual' | 'ai'
 
 function monthLabel(month: number, year: number) {
   return MONTH_FORMATTER.format(new Date(year, month - 1, 1))
@@ -33,16 +33,13 @@ export function MonthsTab({ months, selectedMonth, selectMonth, compact = false,
   const [focus, setFocus] = useState('')
   const [actions, setActions] = useState(['', '', ''])
   const [goalId, setGoalId] = useState('')
-  const [planningMode, setPlanningMode] = useState<PlanningMode>('manual')
-  const [aiConsent, setAiConsent] = useState(false)
   const [validationError, setValidationError] = useState<string | null>(null)
-  const [aiDraftError, setAiDraftError] = useState<string | null>(null)
+  const [draftReady, setDraftReady] = useState(false)
   const [saveSuccess, setSaveSuccess] = useState(false)
   const modalRef = useRef<HTMLElement>(null)
   const closeButtonRef = useRef<HTMLButtonElement>(null)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const [confirmMonthPlan, confirmState] = useConfirmMonthPlanMutation()
-  const [generateMonthPlanAiDraft, aiDraftState] = useGenerateMonthPlanAiDraftMutation()
   const fallbackDate = new Date()
   const month = selectedMonth?.month ?? fallbackDate.getMonth() + 1
   const year = selectedMonth?.year ?? fallbackDate.getFullYear()
@@ -56,10 +53,8 @@ export function MonthsTab({ months, selectedMonth, selectMonth, compact = false,
 
   useEffect(() => {
     setModalMode(null)
-    setPlanningMode('manual')
-    setAiConsent(false)
     setValidationError(null)
-    setAiDraftError(null)
+    setDraftReady(false)
     setSaveSuccess(false)
   }, [month, year])
 
@@ -95,10 +90,8 @@ export function MonthsTab({ months, selectedMonth, selectMonth, compact = false,
   const openModal = (mode: Exclude<ModalMode, null>, trigger: HTMLButtonElement) => {
     triggerRef.current = trigger
     setValidationError(null)
-    setAiDraftError(null)
+    setDraftReady(false)
     setSaveSuccess(false)
-    setPlanningMode('manual')
-    setAiConsent(false)
     setModalMode(mode)
   }
 
@@ -120,7 +113,7 @@ export function MonthsTab({ months, selectedMonth, selectMonth, compact = false,
   const savePlan = async () => {
     const savedActions = actions.map((action) => action.trim()).filter(Boolean)
     if (!goalId || focus.trim().length < 3 || savedActions.length < 2 || savedActions.length > 3) {
-      setValidationError('Оберіть річну ціль, вкажіть фокус і додайте від 2 до 3 дій.')
+      setValidationError('Обери річну ціль, впиши фокус і додай 2 або 3 дії.')
       return
     }
     setValidationError(null)
@@ -133,26 +126,18 @@ export function MonthsTab({ months, selectedMonth, selectMonth, compact = false,
     }
   }
 
-  const generateAiDraft = async () => {
-    if (!aiConsent) return
-    if (!goalId) {
-      setAiDraftError('Оберіть річну ціль перед формуванням AI-чернетки.')
+  const fillFromGoal = () => {
+    const goal = goals.find(item => item.id === goalId)
+    if (!goal) {
+      setDraftReady(false)
+      setValidationError('Обери річну ціль, і план складеться з її кроків.')
       return
     }
-    setAiDraftError(null)
-    setAiConsent(false)
-    try {
-      const draft = await generateMonthPlanAiDraft({ year, month, goalId, consent: aiConsent }).unwrap()
-      setGoalId(draft.goalId)
-      setFocus(draft.focus)
-      setActions([...draft.actions, '', '', ''].slice(0, 3))
-      setPlanningMode('manual')
-    } catch (error) {
-      const code = typeof error === 'object' && error && 'data' in error
-        ? (error as { data?: { error?: unknown } }).data?.error
-        : undefined
-      setAiDraftError(typeof code === 'string' && code ? code : 'Не вдалося сформувати AI-чернетку. Спробуйте ще раз.')
-    }
+    const draft = buildMonthPlanDraft(goal, months, { month, year })
+    setFocus(draft.focus)
+    setActions([...draft.actions, '', '', ''].slice(0, 3))
+    setValidationError(null)
+    setDraftReady(true)
   }
 
   if (!compact) {
@@ -209,25 +194,17 @@ export function MonthsTab({ months, selectedMonth, selectMonth, compact = false,
             {plan?.actions.length ? <ol className="space-y-2"><li className="text-slate-400">Дії:</li>{plan.actions.slice(0, 3).map((action, index) => <li key={`${index}-${action}`}>{index + 1}. {displayPlan(action)}</li>)}</ol> : null}
             {plan?.status === 'active' && <button type="button" onClick={() => { setSaveSuccess(false); setModalMode('edit') }} className="mt-2 min-h-11 w-full rounded-xl border border-blue-400/25 text-sm font-semibold text-sky-100">ЗМІНИТИ ПЛАН</button>}
           </div> : <div className="mt-4">
-            <div className="grid grid-cols-2 gap-2" role="group" aria-label="Спосіб формування плану">
-              <button type="button" aria-pressed={planningMode === 'manual'} onClick={() => setPlanningMode('manual')} className={planningMode === 'manual' ? 'min-h-11 rounded-xl border border-sky-300/50 bg-sky-500/15 px-2 text-xs font-semibold text-sky-100' : 'min-h-11 rounded-xl border border-white/10 bg-white/[0.03] px-2 text-xs font-semibold text-slate-300'}>СТВОРИТИ ВРУЧНУ</button>
-              <button type="button" aria-pressed={planningMode === 'ai'} onClick={() => setPlanningMode('ai')} className={planningMode === 'ai' ? 'min-h-11 rounded-xl border border-sky-300/50 bg-sky-500/15 px-2 text-xs font-semibold text-sky-100' : 'min-h-11 rounded-xl border border-white/10 bg-white/[0.03] px-2 text-xs font-semibold text-slate-300'}>СФОРМУВАТИ З AI</button>
-            </div>
-            {planningMode === 'ai' ? <div className="mt-4 space-y-3 text-sm text-slate-300">
-              <p>Для AI-планування до OpenAI призначені лише: вибрані місяць і рік, текст річної цілі, її стратегічні дії та збережений прогрес, а також фокус, дії й результати попереднього місяця, якщо вони стосуються цієї цілі.</p>
-              <p>Внутрішній ID користувача, Telegram ID, контакти, платіжні дані та повні відповіді бачення окремо не передаються. Текст цілі та дій може містити особисті дані, які ви самі внесли.</p>
-              <label className="flex items-start gap-2"><input type="checkbox" checked={aiConsent} onChange={(event) => setAiConsent(event.target.checked)} className="mt-1" /> <span>Я погоджуюсь на передачу описаного контексту до OpenAI для створення цієї чернетки.</span></label>
-              <button type="button" disabled={!aiConsent || !goalId || aiDraftState.isLoading} onClick={() => void generateAiDraft()} className="hero-cta-primary min-h-11 w-full rounded-xl text-sm disabled:cursor-not-allowed disabled:opacity-55">{aiDraftState.isLoading ? 'ФОРМУВАННЯ…' : 'ЗГЕНЕРУВАТИ ЧЕРНЕТКУ'}</button>
-              {aiDraftError && <p role="alert" className="text-sm text-rose-200">{aiDraftError}</p>}
-            </div> : <div>
-              <p className="mt-3 text-sm text-slate-300">Сформуйте план вручну.</p>
-              <label className="mt-3 block text-xs text-slate-300">Річна ціль<select value={goalId} onChange={(event) => setGoalId(event.target.value)} className="mt-1 min-h-11 w-full rounded-xl border border-blue-400/25 bg-[#0c2037] px-3 text-sm text-white"><option value="">Оберіть ціль</option>{goals.map((goal) => <option key={goal.id} value={goal.id}>{displayWebMapText(goal.title, goal.sphere)}</option>)}</select></label>
+            <div>
+              <p className="text-sm text-slate-300">Заповни план самостійно або почни з кроків своєї цілі й відредагуй їх під себе.</p>
+              <label className="mt-3 block text-xs text-slate-300">Річна ціль<select value={goalId} onChange={(event) => { setGoalId(event.target.value); setDraftReady(false) }} className="mt-1 min-h-11 w-full rounded-xl border border-blue-400/25 bg-[#0c2037] px-3 text-sm text-white"><option value="">Оберіть ціль</option>{goals.map((goal) => <option key={goal.id} value={goal.id}>{displayWebMapText(goal.title, goal.sphere)}</option>)}</select></label>
+              <button type="button" onClick={fillFromGoal} className="mt-3 min-h-11 w-full rounded-xl border border-sky-300/50 bg-sky-500/15 px-3 text-sm font-semibold text-sky-100">СКЛАСТИ З КРОКІВ ЦІЛІ</button>
+              {draftReady && <p role="status" className="mt-2 text-sm text-emerald-200">Чернетка готова. Перевір дії та збережи план.</p>}
               <label className="mt-3 block text-xs text-slate-300">Фокус<input value={focus} onChange={(event) => setFocus(event.target.value)} className="mt-1 min-h-11 w-full rounded-xl border border-blue-400/25 bg-[#0c2037] px-3 text-sm text-white" /></label>
               {actions.map((action, index) => <label key={index} className="mt-3 block text-xs text-slate-300">Дія {index + 1}<input value={action} onChange={(event) => setActions((current) => current.map((item, actionIndex) => actionIndex === index ? event.target.value : item))} className="mt-1 min-h-11 w-full rounded-xl border border-blue-400/25 bg-[#0c2037] px-3 text-sm text-white" /></label>)}
               {validationError && <p role="alert" className="mt-3 text-sm text-rose-200">{validationError}</p>}
               {confirmState.isError && <p role="alert" className="mt-3 text-sm text-rose-200">Не вдалося зберегти план. Спробуй ще раз.</p>}
               <button type="button" disabled={confirmState.isLoading} onClick={() => void savePlan()} className="hero-cta-primary mt-4 min-h-11 w-full rounded-xl text-sm">{confirmState.isLoading ? 'ЗБЕРЕЖЕННЯ…' : 'ЗБЕРЕГТИ ПЛАН'}</button>
-            </div>}
+            </div>
           </div>}
         </section>
       </BaseModal>

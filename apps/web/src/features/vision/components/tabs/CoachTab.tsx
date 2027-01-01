@@ -31,9 +31,9 @@ export function CoachTab(_props: CoachTabProps) {
   }
 
   return (
-    <div>
+    <div className="space-y-3 pt-2">
       <Textarea aria-label="Повідомлення коучу" value={input} maxLength={2000} onChange={e => { setInput(e.target.value); setStatus('idle') }} />
-      <label><input type="checkbox" checked={aiConsent} onChange={e => setAiConsent(e.target.checked)} /> Дозволяю передати моє запитання до OpenAI для автоматизованої підготовки чернетки, яку перегляне коуч.</label>
+      <label className="flex items-start gap-2 text-sm text-[var(--text-secondary)]"><input type="checkbox" className="mt-1 shrink-0" checked={aiConsent} onChange={e => setAiConsent(e.target.checked)} /> <span>Дозволяю передати моє запитання до OpenAI для автоматизованої підготовки чернетки, яку перегляне коуч.</span></label>
       <Button onClick={handleSend} loading={isLoading} disabled={isLoading || !input.trim()}>
         {isLoading ? 'НАДСИЛАННЯ…' : 'НАДІСЛАТИ'}
       </Button>

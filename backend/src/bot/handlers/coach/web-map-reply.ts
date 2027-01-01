@@ -5,6 +5,7 @@ import { loadCoachMethodology } from '../../../modules/ai-operator/operator.foun
 import { prisma } from '../../../db/client.js'
 import { sendUserTelegramMessage } from '../../../lib/telegram.js'
 import { replyWithTelegramMessage } from '../../../lib/telegram/messageFormatter.js'
+import { isCoachStaffRole, isConfiguredCoachChat } from './web-map-recipient.js'
 import { checkCoachAccess, resolveLinkedCoachUserByTelegramId } from './access.js'
 
 // Only the reply workflow is process-local; the question itself is an Event.
@@ -48,9 +49,13 @@ async function authorized(ctx: any, request: Request): Promise<boolean> {
   const id = String(ctx.from?.id ?? '')
   if (!id || String(ctx.chat?.id ?? '') !== request.chatId || ctx.chat?.type !== 'private' || !(await checkCoachAccess(ctx))) return false
   const coach = await resolveLinkedCoachUserByTelegramId(id)
-  if (!coach || coach.id !== request.coachId || coach.role !== 'EXPERT' || coach.expertId !== request.expertId) return false
+  if (!coach || coach.id !== request.coachId) return false
   const current = await prisma.user.findUnique({ where: { id: coach.id }, select: { deletedAt: true, role: true, expertId: true, telegramEnabled: true } })
-  return !!current && !current.deletedAt && current.telegramEnabled && current.role === 'EXPERT' && current.expertId === request.expertId
+  if (!current || current.deletedAt) return false
+  // The configured coach chat may belong to an administrator who stands in for the coach.
+  if (isConfiguredCoachChat(id)) return isCoachStaffRole(current.role)
+  return coach.role === 'EXPERT' && coach.expertId === request.expertId
+    && current.telegramEnabled && current.role === 'EXPERT' && current.expertId === request.expertId
 }
 
 export function registerWebMapReplyHandlers(bot: Telegraf): void {

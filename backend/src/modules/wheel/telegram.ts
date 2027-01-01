@@ -4,6 +4,7 @@ import { sendTelegramMessage } from '../../lib/telegram/messageFormatter.js'
 import { SPHERE_LABELS } from './types.js'
 import type { WheelNotificationPayload } from './types.js'
 import type { Telegraf } from 'telegraf'
+import { buildMiniAppStartUrl } from '../../services/notifications/NotificationService.foundation.js'
 import { requireTelegramBotConfig } from '../telegram-mentor/runtime/botConfig.js'
 
 const getBotLink = () => requireTelegramBotConfig('wheel bot link').botLink
@@ -49,12 +50,10 @@ export async function sendWheelNotification(
 
   try {
     const messageLines = [
-      '🎡 Твоє Wheel of Life оновлено.',
+      'Колесо балансу збережено.',
       payload.insights.analysis,
-      `Слабка сфера: ${SPHERE_LABELS[payload.weakestSphere]}`,
-      `Фокус-сфера: ${SPHERE_LABELS[payload.focusSphere]}`,
-      payload.gamification ? `Level ${payload.gamification.level} · ${payload.gamification.levelTitle}` : undefined,
-      `PDF: ${payload.pdfUrl}`,
+      `Потребує уваги: ${SPHERE_LABELS[payload.weakestSphere]}`,
+      `Сфера фокусу: ${SPHERE_LABELS[payload.focusSphere]}`,
     ].filter(Boolean)
 
     await sendTelegramMessage(
@@ -63,7 +62,7 @@ export async function sendWheelNotification(
       messageLines.join('\n'),
       {
         replyMarkup: {
-          inline_keyboard: [[{ text: 'Отримати PDF', url: payload.pdfUrl }]],
+          inline_keyboard: [[{ text: 'ПЕРЕГЛЯНУТИ АНАЛІЗ', web_app: { url: buildMiniAppStartUrl('wheel') } }]],
         },
       },
     )

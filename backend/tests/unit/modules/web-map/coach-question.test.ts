@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ findUnique: vi.fn(), findMany: vi.fn(), send: vi.fn(), userSend: vi.fn(), events: new Map<string, any>() }))
-vi.mock('../../../../src/db/client.js', () => ({ prisma: { user: { findUnique: mocks.findUnique, findMany: mocks.findMany }, event: { create: async ({ data }: any) => { const event = { ...data, createdAt: new Date() }; mocks.events.set(data.id, event); return event }, findUnique: async ({ where }: any) => mocks.events.get(where.id) ?? null, update: async ({ where, data }: any) => { const event = { ...mocks.events.get(where.id), ...data }; mocks.events.set(where.id, event); return event } } } }))
+const mocks = vi.hoisted(() => ({ findUnique: vi.fn(), findMany: vi.fn(), findFirst: vi.fn(), send: vi.fn(), userSend: vi.fn(), events: new Map<string, any>() }))
+vi.mock('../../../../src/db/client.js', () => ({ prisma: { user: { findUnique: mocks.findUnique, findMany: mocks.findMany, findFirst: mocks.findFirst }, event: { create: async ({ data }: any) => { const event = { ...data, createdAt: new Date() }; mocks.events.set(data.id, event); return event }, findUnique: async ({ where }: any) => mocks.events.get(where.id) ?? null, update: async ({ where, data }: any) => { const event = { ...mocks.events.get(where.id), ...data }; mocks.events.set(where.id, event); return event } } } }))
 vi.mock('../../../../src/lib/telegram.js', () => ({ bot: { telegram: { sendMessage: mocks.userSend } }, coachBot: { telegram: { sendMessage: mocks.send } }, sendUserTelegramMessage: vi.fn() }))
 vi.mock('../../../../src/modules/web-map/web-map.service.js', () => ({}))
 vi.mock('../../../../src/modules/web-map/utils/mappers.js', () => ({}))
@@ -17,6 +17,7 @@ function request(message: unknown = 'Питання') { return { user: { id: 'f0
 describe('WEB map coach question', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    vi.stubEnv('TEST_COACH_MENTOR_TELEGRAM_ID', '')
     mocks.events.clear()
     mocks.findUnique.mockResolvedValue({ expertId: 'owner', firstName: 'User', lastName: null })
     mocks.findMany.mockResolvedValue([{ id: 'coach', telegramLinks: [{ chatId: 'owner-chat' }], telegramChatId: null, telegramUserId: null }])
@@ -32,6 +33,23 @@ describe('WEB map coach question', () => {
     expect(mocks.send.mock.calls[0][1]).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)
     expect(mocks.userSend).not.toHaveBeenCalled()
     expect(res.status).toHaveBeenCalledWith(200)
+  })
+  it('delivers to the configured coach chat, like the session messages', async () => {
+    vi.stubEnv('TEST_COACH_MENTOR_TELEGRAM_ID', '777')
+    mocks.findFirst.mockResolvedValue({ id: 'admin', role: 'SUPERADMIN', activeRole: 'USER', expertId: null })
+    const res = response()
+    await sendCoachQuestionHandler(request(), res as any)
+    expect(mocks.send).toHaveBeenCalledWith('777', expect.stringContaining('Питання'), expect.anything())
+    expect([...mocks.events.values()][0].payload).toMatchObject({ coachId: 'admin', chatId: '777' })
+    expect(res.status).toHaveBeenCalledWith(200)
+  })
+  it('never delivers a question to a configured chat that belongs to a client', async () => {
+    vi.stubEnv('TEST_COACH_MENTOR_TELEGRAM_ID', '777')
+    mocks.findFirst.mockResolvedValue({ id: 'client', role: 'USER', activeRole: 'USER', expertId: null })
+    const res = response()
+    await sendCoachQuestionHandler(request(), res as any)
+    expect(res.status).toHaveBeenCalledWith(404)
+    expect(mocks.send).not.toHaveBeenCalled()
   })
   it('offers AI only for explicit consent', async () => {
     const req = request()

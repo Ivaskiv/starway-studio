@@ -38,6 +38,7 @@ const START_PARAM_ROUTE_MAP: Readonly<Record<string, string>> = {
   planner: '/miniapp/mentor?section=tasks',
   assistant: '/miniapp/mentor',
   tracker: '/miniapp/tracker',
+  wheel: '/miniapp/tracker?panel=wheel',
   journal: '/miniapp/journal',
   library: '/miniapp/library',
   content: '/miniapp/library',

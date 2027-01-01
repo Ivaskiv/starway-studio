@@ -52,7 +52,7 @@ function safeParseJson<T>(input: string, fallback: T): T {
 
 function formatScoreSummary(scores: WheelScore[]): string {
   return scores
-    .map(s => `${s.categoryId}:${s.score}`)
+    .map(s => `${SPHERE_LABELS[s.categoryId]}: ${s.score}`)
     .join(', ')
 }
 
@@ -137,10 +137,12 @@ Rules:
 - actionPlan must contain up to 7 items.
 - adaptiveMissions must contain up to 3 items.
 - analysis and diagnosis must not repeat the same sentence.
+- Name spheres only in Ukrainian, exactly as given in Context.
+- Address the reader as "ти" in gender-neutral wording, without blame or medical terms, and never mention AI.
 Context:
 - scores: ${formatScoreSummary(scores)}
-- weakest: ${weakest.categoryId}
-- focus: ${focus.categoryId}`
+- weakest: ${SPHERE_LABELS[weakest.categoryId]}
+- focus: ${SPHERE_LABELS[focus.categoryId]}`
 
   const parsed = await runGuardedAiTask(
     {

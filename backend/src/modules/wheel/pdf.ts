@@ -111,14 +111,14 @@ function drawHeader(doc: PDFDoc, data: WheelPDFData) {
   bold(doc)
   doc.fontSize(18).fillColor(C.accent).text('STARWAY', 48, 20)
   reg(doc)
-  doc.fontSize(9).fillColor(C.muted).text('Wheel of Life — Персональний звіт', 48, 42)
+  doc.fontSize(9).fillColor(C.muted).text('Колесо балансу · Персональний звіт', 48, 42)
 
   bold(doc)
   doc.fontSize(11).fillColor(C.white).text(data.userName, 350, 18, { width: 200, align: 'right' })
 
   const dateStr = new Date(data.createdAt).toLocaleString('uk-UA', {
     day: '2-digit', month: '2-digit', year: 'numeric',
-    hour: '2-digit', minute: '2-digit',
+    hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Kyiv',
   })
   reg(doc)
   doc.fontSize(9).fillColor(C.muted).text(dateStr, 350, 34, { width: 200, align: 'right' })
@@ -134,8 +134,8 @@ function drawStatCards(doc: PDFDoc, scores: WheelScore[], weakest: string, focus
   const cards = [
     { val: avg,                    lbl: 'Середній бал' },
     { val: `${total}/80`,          lbl: 'Загальний бал' },
-    { val: labelForSphere(weakest), lbl: 'Фокус місяця' },
-    { val: labelForSphere(focus),   lbl: 'Сильна сфера' },
+    { val: labelForSphere(weakest), lbl: 'Потребує уваги' },
+    { val: labelForSphere(focus),   lbl: 'Сфера фокусу' },
   ]
   const cw = (pageW - 12) / 4
   cards.forEach((c, i) => {
@@ -328,7 +328,7 @@ function drawFooter(doc: PDFDoc, pageNum: number) {
   line(doc, 48, y, 547, y, C.border)
   reg(doc)
   doc.fontSize(8).fillColor(C.dim)
-    .text('Starway Studio · ABsystem Report · starway.ai · Конфіденційно', 48, y + 6, { lineBreak: false })
+    .text('Starway Studio · Колесо балансу · Конфіденційно', 48, y + 6, { lineBreak: false })
   const pageLabel = `Сторінка ${pageNum}`
   doc.fontSize(8).fillColor(C.dim)
     .text(pageLabel, 48 + pageW - doc.widthOfString(pageLabel), y + 6, { lineBreak: false })
@@ -439,9 +439,9 @@ export async function createWheelPDF(data: WheelPDFData): Promise<Buffer> {
 
   y += Math.max(scores.length * 18 + 10, 180)
 
-  heading('AI-аналіз балансу', cardHeight(data.insights.analysis || data.insights.diagnosis || ' '))
+  heading('Аналіз балансу', cardHeight(data.insights.analysis || data.insights.diagnosis || ' '))
   if (data.insights.analysis) writeCard('Загальна картина', data.insights.analysis)
-  if (data.insights.diagnosis) writeCard('Діагноз дисбалансу', data.insights.diagnosis)
+  if (data.insights.diagnosis) writeCard('Що впливає на баланс', data.insights.diagnosis)
   y += 4
 
   const pp = data.insights.personalityProfile
@@ -479,8 +479,8 @@ export async function createWheelPDF(data: WheelPDFData): Promise<Buffer> {
       }
       if (x !== 48) y += 22
     }
-    tags('ЗОНИ РИЗИКУ', tp.riskAreas, 'red')
-    tags('ПОТЕНЦІАЛ РОСТУ', tp.growthPotential, 'green')
+    tags('ЗОНИ РИЗИКУ', tp.riskAreas.map(labelForSphere), 'red')
+    tags('ПОТЕНЦІАЛ РОСТУ', tp.growthPotential.map(labelForSphere), 'green')
   }
 
   if (data.insights.actionPlan?.length) {

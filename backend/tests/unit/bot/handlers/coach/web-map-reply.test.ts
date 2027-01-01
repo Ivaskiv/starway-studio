@@ -15,6 +15,7 @@ describe('coach WEB map ForceReply', () => {
   let action: any, aiAction: any, draftAction: any, middleware: any, ctx: any, token: string
   beforeEach(async () => {
     vi.resetAllMocks()
+    vi.stubEnv('TEST_COACH_MENTOR_TELEGRAM_ID', '')
     m.events.clear()
     vi.spyOn(console, 'info').mockImplementation(m.log)
     m.access.mockResolvedValue(true)
@@ -65,6 +66,16 @@ describe('coach WEB map ForceReply', () => {
     await action(ctx)
     expect(m.reply).not.toHaveBeenCalled()
     expect(ctx.answerCbQuery).toHaveBeenCalledWith('Запит недоступний')
+  })
+  it('lets the administrator of the configured coach chat answer', async () => {
+    vi.stubEnv('TEST_COACH_MENTOR_TELEGRAM_ID', String(ctx.from.id))
+    m.coach.mockResolvedValue({ id: 'coach', role: 'SUPERADMIN', expertId: null })
+    m.user.mockImplementation(async ({ where }: any) => where.id === 'coach'
+      ? { expertId: null, role: 'SUPERADMIN', deletedAt: null, telegramEnabled: false }
+      : { expertId: 'expert', deletedAt: null, telegramEnabled: true, telegramLinks: [{ chatId: '1234' }] })
+    await action(ctx)
+    await answer()
+    expect(m.send).toHaveBeenCalledWith('1234', 'Human answer', { entities: [] })
   })
   it('rejects wrong coach and a substituted source message', async () => {
     m.coach.mockResolvedValueOnce({ id: 'other', role: 'EXPERT', expertId: 'expert' })
