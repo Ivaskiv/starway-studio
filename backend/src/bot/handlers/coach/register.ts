@@ -21,6 +21,7 @@ import {
   approveRequest as approveZoomCommerceRequest,
   rejectRequest as rejectZoomCommerceRequest,
 } from '../../../modules/zoom/commerce/zoom.commerce-request.service.js'
+import { notifyClientRequestRejected } from '../../../modules/zoom/commerce/zoom.cancel-notice.js'
 import { notifyAssignedPrivateSession } from '../../../modules/zoom/private/zoom.private-booking.service.js'
 import {
   buildIndividualTicketKeyboard,
@@ -793,6 +794,7 @@ export function registerCoachBotHandlers(telegramBot: Telegraf): void {
         }
         if (match?.[1] === 'r') {
           await rejectZoomCommerceRequest(ticket.requestId, ticket.expertId)
+          await notifyClientRequestRejected(ticket.requestId)
           await showIndividualTicketDecision(ctx, ticket.requestId, 'rejected')
           return ctx.answerCbQuery('Запит відхилено')
         }
@@ -853,6 +855,7 @@ export function registerCoachBotHandlers(telegramBot: Telegraf): void {
 
       if (action === 'reject') {
         await rejectZoomCommerceRequest(requestId, coach.expertId)
+        await notifyClientRequestRejected(requestId)
         await ctx.editMessageReplyMarkup({ inline_keyboard: [] }).catch(() => undefined)
         return ctx.answerCbQuery('Запит відхилено')
       }

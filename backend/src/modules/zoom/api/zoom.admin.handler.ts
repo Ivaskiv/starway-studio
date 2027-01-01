@@ -1,5 +1,5 @@
 import { resolveStaffRole } from '../shared/zoom.staff-role.js'
-import { notifyCoachRequestCancelled } from '../commerce/zoom.cancel-notice.js'
+import { notifyClientRequestRejected, notifyCoachRequestCancelled } from '../commerce/zoom.cancel-notice.js'
 import { isLegacyIndividualSession } from '../commerce/zoom.commerce-request.service.js'
 // backend/src/modules/zoom/zoom.admin.handler.ts
 // Coach/admin-only handlers: finalize battle result, update session
@@ -1824,7 +1824,9 @@ export async function handleRejectCommerceRequest(
     if (!userId) return res.status(401).json({ error: 'Unauthorized' })
     const user = await prisma.user.findUnique({ where: { id: userId }, select: { expertId: true } })
     if (!user?.expertId) return res.status(403).json({ error: 'Expert only' })
-    return res.status(200).json({ request: await rejectZoomCommerceRequest(req.params.id, await resolveDecisionExpertId(req, user.expertId)) })
+    const request = await rejectZoomCommerceRequest(req.params.id, await resolveDecisionExpertId(req, user.expertId))
+    await notifyClientRequestRejected(request.id)
+    return res.status(200).json({ request })
   } catch (err) {
     if (err instanceof Error) return res.status(409).json({ error: err.message })
     next(err)
