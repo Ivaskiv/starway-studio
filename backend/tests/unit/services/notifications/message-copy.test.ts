@@ -46,10 +46,10 @@ describe('notification message copy', () => {
     expect(`${message.title} ${message.body} ${message.ctaText}`).not.toMatch(/\p{Extended_Pictographic}|NEUROGEMS|BITMIND/iu)
   })
 
-  it('has no reply-here callback in the morning reminder and no emoji in the message', async () => {
+  it('falls back to the plain morning greeting with one app button when stored facts are unavailable', async () => {
     const message = await buildNotificationMessage(NotificationEvent.DAILY_MORNING_DUE, recipient)
     expect(`${message.title} ${message.body} ${message.telegramHtml} ${message.ctaActions?.map(action => action.text).join(' ')}`).not.toMatch(/\p{Extended_Pictographic}/u)
-    expect(message.ctaActions?.some(action => action.url === 'resume_morning_session')).toBe(false)
-    expect(message.ctaActions?.map(action => action.text)).toEqual(['У застосунку', 'Не сьогодні'])
+    expect(message.ctaActions).toBeUndefined()
+    expect(message).toMatchObject({ title: 'Доброго ранку, Віра', ctaText: 'Почати ранок', ctaUrl: buildMiniAppStartUrl('ai_morning'), ctaMode: 'web_app' })
   })
 })

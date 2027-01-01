@@ -15,8 +15,8 @@ export interface DailyReminderCopy {
 const DAILY_REMINDER_COPY: Record<DailyReminderSession, (name: string) => DailyReminderCopy> = {
   morning: (name) => ({
     title: `Доброго ранку, ${name}`,
-    body: 'Одна хвилина — і день має напрямок. Почнемо?',
-    intro: 'Одна хвилина — і день має напрямок. Почнемо?',
+    body: 'Шість коротких питань задають напрямок дня.',
+    intro: 'Шість коротких питань задають напрямок дня.',
   }),
   evening: (name) => ({
     title: 'Як минув день?',
@@ -39,5 +39,5 @@ export function getSessionSavedCopy(points: number): string[] {
 export const DAILY_REMINDER_BUTTONS = {
   replyHere: 'Відповісти тут',
   openApp: 'У застосунку',
-  notToday: 'Не сьогодні',
+  startMorning: 'Почати ранок',
 } as const

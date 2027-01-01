@@ -417,6 +417,13 @@ export async function saveDailySession(
 
   if (alreadyCompleted) return entry
 
+  if (data.finalize && data.session === 'morning') {
+    const intention = getAnswerRecord(getContentRecord(entry.content), 'morning').worthy ?? null
+    void import('../../services/notifications/morning.js')
+      .then(({ recordMorningInChat }) => recordMorningInChat(userId, dateObj, intention))
+      .catch(() => undefined)
+  }
+
   syncUserStateFromEntry(entry)
   await invalidateDailyHistoryCache(userId)
   await invalidateDayCache(userId, dateObj)

@@ -66,6 +66,11 @@ export function isSuperseded(data: unknown): boolean {
   return isRecord(data) && typeof data.telegramSupersededAt === 'string' && data.telegramSupersededAt.length > 0
 }
 
+/** A finished morning is the person's diary line, not a stale reminder: it stays in the chat. */
+export function isRecorded(data: unknown): boolean {
+  return isRecord(data) && typeof data.telegramRecordedAt === 'string' && data.telegramRecordedAt.length > 0
+}
+
 export function classifyTelegramError(error: unknown): TelegramErrorKind {
   const source = isRecord(error) ? error : {}
   const response = isRecord(source.response) ? source.response : {}
@@ -150,7 +155,7 @@ export async function replacePreviousReminders(
 
   for (const candidate of candidates) {
     const messageIds = readTelegramMessageIds(candidate.data)
-    if (!messageIds.length || isSuperseded(candidate.data)) continue
+    if (!messageIds.length || isSuperseded(candidate.data) || isRecorded(candidate.data)) continue
 
     let handled = true
     for (const messageId of messageIds) {

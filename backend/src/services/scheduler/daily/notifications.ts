@@ -6,6 +6,7 @@ import { prisma,withRetry } from '../../../db/client.js'
 import { runWeeklyAnalysis } from '../../../modules/ai-mentor/weekly-analysis/service.js'
 import { NotificationEvent } from '../../notifications/NotificationEvent.js'
 import { notificationService } from '../../notifications/NotificationService.js'
+import { prepareMorningDelivery } from '../../notifications/morning.js'
 import { ensureNotificationPreferenceTableAvailability,getMinutesInTimezone,getStartOfUtcDay,getWeekdayInTimezone,hasActiveSchedulerProductEntitlement,hasMentorNotificationAccess } from '../common.js'
 import { withRuntimeAdvisoryLock } from '../../../core/runtime/idempotency.js'
 import { getAccessControlState } from '../../../modules/access/control.service.js'
@@ -92,6 +93,10 @@ async function dispatchDailyCycleNotification(input: {
       select: { id: true },
     })
     if (existing) return false
+    if (
+      input.event === NotificationEvent.DAILY_MORNING_DUE
+      && !(await prepareMorningDelivery(input.userId, input.scheduledAt))
+    ) return false
 
     await notificationService.scheduleDailyCycleOnce(input.event, input.userId, input.now, localDate, input.timezone)
     return true

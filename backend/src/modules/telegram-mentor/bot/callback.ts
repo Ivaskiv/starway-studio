@@ -16,6 +16,7 @@ import { resolveLinkedUserIdFromContext } from '../core/state.service.js'
 import type { TelegramTextRoute } from '../router/messageRouter.js'
 import { routeTelegramTextMessage } from '../router/messageRouter.js'
 import { dispatchTelegramCallbackEvent } from '../services/delivery/event-bus/index.js'
+import { MORNING_RHYTHM_CALLBACK_PREFIX } from '../../../lib/notifications/morningMessage.content.js'
 import { recordTelegramCtaInteraction } from '../services/engagement/cta.js'
 import { BOT_FALLBACK } from '@/products/absystem/config/botFallbacks.js'
 
@@ -366,7 +367,11 @@ export function registerCallbackHandler(): void {
           action === 'skip_email_before_result' ||
           action === 'open_focus_payment' ||
           action.startsWith('open_focus_payment:') ||
-          action.startsWith('zoom:commerce:cancel:')
+          action.startsWith('zoom:commerce:cancel:') ||
+          // Daily reminder buttons are answered whenever the person comes back to them.
+          action === 'resume_evening_session' ||
+          action === 'dismiss_task' ||
+          action.startsWith(MORNING_RHYTHM_CALLBACK_PREFIX)
         if (!isStaleExempt && isStaleCallback(ctx)) {
           await planAck(
             ctx,

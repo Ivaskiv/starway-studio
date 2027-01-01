@@ -1,5 +1,7 @@
 import { NotificationEvent } from './NotificationEvent.js'
-import { getDailyReminderCopy } from '../../lib/notifications/dailyReminderCopy.js'
+import { DAILY_REMINDER_BUTTONS, getDailyReminderCopy } from '../../lib/notifications/dailyReminderCopy.js'
+import { MORNING_RHYTHM_CALLBACK_PREFIX, MORNING_RHYTHM_OPTIONS } from '../../lib/notifications/morningMessage.content.js'
+import { loadMorningMessage } from './morning.js'
 import type { DeliveryMessage, DeliveryUser } from './delivery/types.js'
 import { LEVELS } from '../../modules/gamification/level.system.js'
 import { buildNotificationContent, type AbTestFollowupTimerId } from '../../lib/notifications/templates.js'
@@ -104,14 +106,27 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
       case NotificationEvent.DAILY_MORNING_DUE:
       {
         const copy = getDailyReminderCopy('morning', firstName)
+        const personal = await loadMorningMessage(user.id, resolveGreetingName(user.firstName))
+        if (personal && !personal.button) {
+          return {
+            title: personal.title,
+            body: personal.body,
+            telegramHtml: personal.html,
+            ctaActions: MORNING_RHYTHM_OPTIONS.map((option, index) => ({
+              text: option.label,
+              url: `${MORNING_RHYTHM_CALLBACK_PREFIX}${option.mode}`,
+              mode: 'callback' as const,
+              row: index < 2 ? 1 : 2,
+            })),
+          }
+        }
         return {
-          title: copy.title,
-          body: copy.body,
-          telegramHtml: buildTelegramCard({ title: copy.title, intro: copy.intro }),
-          ctaActions: buildMentorTelegramActions({
-            miniAppUrl: buildMiniAppStartUrl('ai_morning'),
-            telegramCallback: null,
-          }),
+          title: personal?.title ?? copy.title,
+          body: personal?.body ?? copy.body,
+          telegramHtml: personal?.html ?? buildTelegramCard({ title: copy.title, intro: copy.intro }),
+          ctaText: personal?.button ?? DAILY_REMINDER_BUTTONS.startMorning,
+          ctaUrl: buildMiniAppStartUrl('ai_morning'),
+          ctaMode: 'web_app',
         }
       }
       case NotificationEvent.DAILY_EVENING_DUE:

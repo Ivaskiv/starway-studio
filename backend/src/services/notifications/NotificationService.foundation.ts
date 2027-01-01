@@ -103,29 +103,21 @@ export function buildMiniAppStartUrl(startapp: string) {
   return url.toString()
 }
 
-/** `telegramCallback: null` leaves the app as the single place to answer (the morning session). */
+/** The evening reminder: answer right in the chat or in the app. */
 export function buildMentorTelegramActions(input: {
   miniAppUrl: string
-  telegramCallback: string | null
+  telegramCallback: string
 }) {
   return [
-    ...(input.telegramCallback
-      ? [{
-          text: DAILY_REMINDER_BUTTONS.replyHere,
-          url: input.telegramCallback,
-          mode: 'callback' as const,
-        }]
-      : []),
+    {
+      text: DAILY_REMINDER_BUTTONS.replyHere,
+      url: input.telegramCallback,
+      mode: 'callback' as const,
+    },
     {
       text: DAILY_REMINDER_BUTTONS.openApp,
       url: input.miniAppUrl,
       mode: 'web_app' as const,
-      row: 1,
-    },
-    {
-      text: DAILY_REMINDER_BUTTONS.notToday,
-      url: 'dismiss_task',
-      mode: 'callback' as const,
       row: 1,
     },
   ]

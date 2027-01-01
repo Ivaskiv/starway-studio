@@ -1,5 +1,5 @@
 import { NotificationChannel, type Prisma, type Notification, NotificationStatus, NotificationType, type NotificationJob, type User, } from '@starway/db/prisma-client'
-import { getDailyReminderCopy } from '../../lib/notifications/dailyReminderCopy.js'
+import { DAILY_REMINDER_BUTTONS, getDailyReminderCopy } from '../../lib/notifications/dailyReminderCopy.js'
 import { prisma } from '../../db/client.js'
 import { NotificationEvent } from './NotificationEvent.js'
 import { buildNotificationData, getNotificationDuplicateWindowStart, isCriticalNotificationTemplate, resolveNotificationTemplateKey, resolveNotificationType, } from './domain/notificationPolicy.js'
@@ -406,10 +406,9 @@ export abstract class NotificationServiceScheduler extends NotificationServiceQu
       title: handoffCopy.title,
       body: handoffCopy.body,
       templateKey: `session_handoff_${input.session}_${dateKey}`,
-      ctaActions: buildMentorTelegramActions({
-        miniAppUrl,
-        telegramCallback: input.session === 'morning' ? null : 'resume_evening_session',
-      }),
+      ...(input.session === 'morning'
+        ? { ctaText: DAILY_REMINDER_BUTTONS.startMorning, ctaUrl: miniAppUrl, ctaMode: 'web_app' as const }
+        : { ctaActions: buildMentorTelegramActions({ miniAppUrl, telegramCallback: 'resume_evening_session' }) }),
       data: {
         session: input.session,
         step: input.step ?? 0,

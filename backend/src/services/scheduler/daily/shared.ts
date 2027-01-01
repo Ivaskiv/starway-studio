@@ -52,7 +52,9 @@ export function escapeHtml(value: string): string {
 }
 
 export function getCoachChatId(): string | null {
-  const chatId = process.env.STARWAY_OPS_CHAT_ID?.trim() || process.env.OPS_TELEGRAM_CHAT_ID?.trim() || ''
+  // Coach reports belong in the coach's own chat; the ops chat is only the backup.
+  const chatId = readCoachTelegramAccessId()
+    || process.env.STARWAY_OPS_CHAT_ID?.trim() || process.env.OPS_TELEGRAM_CHAT_ID?.trim() || ''
   return chatId || null
 }
 

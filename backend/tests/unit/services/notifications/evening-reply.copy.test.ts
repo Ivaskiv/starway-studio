@@ -10,21 +10,15 @@ describe('evening reply in chat', () => {
     expect(getSessionSavedCopy(5).join(' ')).not.toMatch(/AI|ШІ|✅/)
   })
 
-  it('offers reply here, the app and a quiet exit, in that order', () => {
+  it('offers reply here and the app, in that order', () => {
     const actions = buildMentorTelegramActions({ miniAppUrl: 'https://app.example/miniapp', telegramCallback: 'resume_evening_session' })
-    expect(actions.map(action => action.text)).toEqual(['Відповісти тут', 'У застосунку', 'Не сьогодні'])
+    expect(actions.map(action => action.text)).toEqual(['Відповісти тут', 'У застосунку'])
     expect(actions[0]).toMatchObject({ mode: 'callback', url: 'resume_evening_session' })
-    expect(actions[2]).toMatchObject({ mode: 'callback', url: 'dismiss_task' })
-  })
-
-  it('keeps the morning session in the app only', () => {
-    const actions = buildMentorTelegramActions({ miniAppUrl: 'https://app.example/miniapp', telegramCallback: null })
-    expect(actions.map(action => action.text)).toEqual(['У застосунку', 'Не сьогодні'])
   })
 })
 
 describe('evening reminder keyboard', () => {
-  it('puts the primary button alone and the two short buttons side by side', async () => {
+  it('puts the primary button first', async () => {
     const { buildTelegramReplyMarkup } = await import('../../../../src/services/notifications/NotificationService.telegram.ts')
     const markup = buildTelegramReplyMarkup({
       title: 't',
@@ -33,7 +27,7 @@ describe('evening reminder keyboard', () => {
     } as never)
     expect(markup?.inline_keyboard.map(row => row.map(button => button.text))).toEqual([
       ['Відповісти тут'],
-      ['У застосунку', 'Не сьогодні'],
+      ['У застосунку'],
     ])
   })
 })
