@@ -49,6 +49,8 @@ vi.mock('../../../../../src/lib/telegram.ts', () => ({
   sendOpsTelegramMessage: vi.fn(),
 }))
 
+vi.mock('../../../../../src/services/notifications/morning.ts', () => ({ prepareMorningDelivery: vi.fn(async () => true) }))
+
 vi.mock('../../../../../src/services/notifications/NotificationService.ts', () => ({
   notificationService: {
     emit: (...args: unknown[]) => mockEmit(...args),

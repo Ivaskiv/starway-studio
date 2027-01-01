@@ -20,12 +20,15 @@ it('is open only to a super admin in a private chat', async () => {
 
 it('replies with every variant in the same chat and marks each as a test', async () => {
   const samples = await buildUserReminderSamples()
-  expect(samples).toHaveLength(8)
+  expect(samples).toHaveLength(9)
   const rhythm = JSON.stringify(samples[5]!.replyMarkup)
   expect(rhythm).toContain('morning_rhythm:test_pause')
 
+  expect(samples[7]!.html).toContain('Одна дія на сьогодні')
+  expect(samples[8]!.html).toContain('Ще відкрита дія: Дзвінок бухгалтеру')
+
   const context = ctx('private')
   await replyWithSamples(context as never, samples)
-  expect(context.reply).toHaveBeenCalledTimes(8)
-  for (const [text] of context.reply.mock.calls) expect(text).toMatch(/^🧪 Тест \d\/8/)
+  expect(context.reply).toHaveBeenCalledTimes(9)
+  for (const [text] of context.reply.mock.calls) expect(text).toMatch(/^🧪 Тест \d\/9/)
 })

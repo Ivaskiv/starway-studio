@@ -522,55 +522,53 @@ export async function subscriptionExpiredCron(): Promise<void> {
   await processExpiredAbsystemTrials(now)
 }
 
+/** The job runs once an hour, so the hour is compared, never the exact minute. */
+const MICRO_TASK_REMINDER_HOUR = 14
+
+/** One reminder a day, and only while nothing of today's list is started or done. */
 export async function microTaskReminderCron(): Promise<void> {
   if (!(await ensureNotificationPreferenceTableAvailability())) return
   const now = new Date()
 
   const tasks = await prisma.microTask.findMany({
     where: {
-      status: 'active',
-      isCompleted: false,
-      dueAt: { not: null },
+      OR: [
+        { status: 'active', isCompleted: false, dueAt: { gt: now } },
+        { isCompleted: true, completedAt: { gte: new Date(now.getTime() - MICRO_TASK_REMINDER_HOUR * 60 * 60 * 1000) } },
+      ],
     },
+    orderBy: { createdAt: 'asc' },
     select: {
       userId: true,
       title: true,
-      dueAt: true,
+      isCompleted: true,
       stepsCompleted: true,
       user: {
         select: {
           notificationPreference: {
-            select: {
-              telegramEnabled: true,
-              aiRemindersEnabled: true,
-              timezone: true,
-            },
+            select: { telegramEnabled: true, aiRemindersEnabled: true, timezone: true },
           },
         },
       },
     },
   })
 
-  for (const task of tasks) {
-    const preferences = task.user.notificationPreference
-    if (!preferences?.telegramEnabled || !preferences.aiRemindersEnabled || !task.dueAt) continue
-    const pausedContext = await resolvePausedMentorContext(task.userId)
-    if (pausedContext) continue
+  const byUser = new Map<string, typeof tasks>()
+  for (const task of tasks) byUser.set(task.userId, [...(byUser.get(task.userId) ?? []), task])
 
-    if (!(await hasMentorNotificationAccess(task.userId))) continue
+  for (const [userId, userTasks] of byUser) {
+    const preferences = userTasks[0]?.user.notificationPreference
+    if (!preferences?.telegramEnabled || !preferences.aiRemindersEnabled) continue
+    if (Math.floor(getMinutesInTimezone(now, preferences.timezone) / 60) !== MICRO_TASK_REMINDER_HOUR) continue
 
-    const started = Array.isArray(task.stepsCompleted) && task.stepsCompleted.some(Boolean)
-    const localMinutes = getMinutesInTimezone(now, preferences.timezone)
-    const msLeft = task.dueAt.getTime() - now.getTime()
+    const alreadyMoving = userTasks.some(task => task.isCompleted
+      || (Array.isArray(task.stepsCompleted) && task.stepsCompleted.some(Boolean)))
+    const first = userTasks[0]
+    if (alreadyMoving || !first) continue
+    if (await resolvePausedMentorContext(userId)) continue
+    if (!(await hasMentorNotificationAccess(userId))) continue
 
-    if (!started && localMinutes === 14 * 60) {
-      await notificationService.sendMicroTaskReminder(task.userId, task.title, false)
-      continue
-    }
-
-    if (msLeft > 0 && msLeft <= 2 * 60 * 60 * 1000) {
-      await notificationService.sendMicroTaskReminder(task.userId, task.title, true)
-    }
+    await notificationService.sendMicroTaskReminder(userId, first.title)
   }
 }
 

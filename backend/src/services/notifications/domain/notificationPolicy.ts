@@ -17,6 +17,10 @@ const CRITICAL_TEMPLATE_PREFIXES = [
   'subscription',
   'post_trial_reports_',
   'battle_',
+  // Each goes out once a day by its own key. Without this the morning message and the task list
+  // use up the daily limit, and the midday and evening reminders are silently lost.
+  'daily-cycle:',
+  'microtask_nudge_',
 ] as const
 
 function startOfDay(date = new Date()) {

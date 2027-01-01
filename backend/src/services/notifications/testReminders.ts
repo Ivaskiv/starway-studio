@@ -9,6 +9,7 @@ import {
   type MorningFacts,
 } from '../../lib/notifications/morningMessage.content.js'
 import { replyWithTelegramMessage } from '../../lib/telegram/messageFormatter.js'
+import { buildMicroTaskReminder } from './microTaskReminder.js'
 import { NotificationEvent } from './NotificationEvent.js'
 import { buildMiniAppStartUrl } from './NotificationService.foundation.js'
 import { buildNotificationMessage } from './NotificationService.message.js'
@@ -68,11 +69,13 @@ export async function buildUserReminderSamples(): Promise<Sample[]> {
   })
   const evening = await buildNotificationMessage(NotificationEvent.DAILY_EVENING_DUE, {
     id: 'test', firstName: 'Ірина', email: null, telegramChatId: null, telegramUserId: null, telegramLinks: [],
-  })
+  }, { openTask: 'Дзвінок бухгалтеру' })
+  const midday = buildMicroTaskReminder('Дзвінок бухгалтеру')
   return [
     ...mornings,
     { label: 'ранок після сесії, рядок щоденника', html: buildMorningRecord('Дзвінок бухгалтеру') },
-    { label: 'вечір', html: evening.telegramHtml ?? evening.body, replyMarkup: buildTelegramReplyMarkup(evening) },
+    { label: 'день, дія ще не почата', html: midday.telegramHtml, replyMarkup: buildTelegramReplyMarkup(midday) },
+    { label: 'вечір з незакритою дією', html: evening.telegramHtml ?? evening.body, replyMarkup: buildTelegramReplyMarkup(evening) },
   ]
 }
 

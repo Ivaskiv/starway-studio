@@ -1,6 +1,7 @@
 import { NotificationEvent } from './NotificationEvent.js'
 import { DAILY_REMINDER_BUTTONS, getDailyReminderCopy } from '../../lib/notifications/dailyReminderCopy.js'
 import { MORNING_RHYTHM_CALLBACK_PREFIX, MORNING_RHYTHM_OPTIONS } from '../../lib/notifications/morningMessage.content.js'
+import { buildOpenTaskLine, findOpenTaskTitle } from './microTaskReminder.js'
 import { loadMorningMessage } from './morning.js'
 import type { DeliveryMessage, DeliveryUser } from './delivery/types.js'
 import { LEVELS } from '../../modules/gamification/level.system.js'
@@ -132,10 +133,15 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
       case NotificationEvent.DAILY_EVENING_DUE:
       {
         const copy = getDailyReminderCopy('evening', firstName)
+        const openTask = typeof payload?.openTask === 'string' ? payload.openTask : await findOpenTaskTitle(user.id)
         return {
           title: copy.title,
           body: copy.body,
-          telegramHtml: buildTelegramCard({ title: copy.title, intro: copy.intro }),
+          telegramHtml: buildTelegramCard({
+            title: copy.title,
+            intro: copy.intro,
+            ...(openTask ? { facts: [buildOpenTaskLine(openTask)] } : {}),
+          }),
           ctaActions: buildMentorTelegramActions({
             miniAppUrl: buildMiniAppStartUrl('ai_evening'),
             telegramCallback: 'resume_evening_session',

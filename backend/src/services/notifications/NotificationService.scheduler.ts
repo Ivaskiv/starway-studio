@@ -1,4 +1,5 @@
 import { NotificationChannel, type Prisma, type Notification, NotificationStatus, NotificationType, type NotificationJob, type User, } from '@starway/db/prisma-client'
+import { buildMicroTaskReminder } from './microTaskReminder.js'
 import { DAILY_REMINDER_BUTTONS, getDailyReminderCopy } from '../../lib/notifications/dailyReminderCopy.js'
 import { prisma } from '../../db/client.js'
 import { NotificationEvent } from './NotificationEvent.js'
@@ -181,7 +182,7 @@ export abstract class NotificationServiceScheduler extends NotificationServiceQu
     })
   }
 
-  async sendMicroTaskReminder(userId: string, taskTitle: string, dueSoon = false): Promise<void> {
+  async sendMicroTaskReminder(userId: string, taskTitle: string): Promise<void> {
     if (await this.shouldSuppressMentorTaskNotification(userId)) {
       return
     }
@@ -189,24 +190,9 @@ export abstract class NotificationServiceScheduler extends NotificationServiceQu
     await this.sendDirectTelegramNotification({
       userId,
       type: NotificationType.AI_REMINDER,
-      title: dueSoon ? '⏰ Дедлайн уже близько' : '📌 Повернись до задачі',
-      body: dueSoon
-        ? `Задача "${taskTitle}" добігає дедлайну. Краще закрити її зараз коротким ривком.`
-        : `Задача "${taskTitle}" ще не почата. Один крок зараз збереже темп дня.`,
-      telegramHtml: buildTelegramCard({
-        title: dueSoon ? '⏰ Дедлайн уже близько' : '📌 Повернись до задачі',
-        intro: dueSoon
-          ? 'Час по цій задачі майже вичерпано.'
-          : 'Ця задача ще не почата, але день можна втримати одним кроком.',
-        facts: [taskTitle],
-        note: dueSoon
-          ? 'Краще закрити її зараз коротким ривком.'
-          : 'Один крок зараз збереже темп дня.',
-      }),
-      templateKey: `${dueSoon ? 'microtask_due' : 'microtask_nudge'}_${taskTitle.slice(0, 40)}_${startOfDay().toISOString().slice(0, 10)}`,
-      ctaText: '🗂 Відкрити завдання',
-      ctaUrl: buildMiniAppStartUrl('tasks'),
-      data: { taskTitle, dueSoon },
+      ...buildMicroTaskReminder(taskTitle),
+      templateKey: `microtask_nudge_${startOfDay().toISOString().slice(0, 10)}`,
+      data: { taskTitle },
       isEnabled: preferences => preferences.aiRemindersEnabled,
       requiresMentorAccess: true,
     })

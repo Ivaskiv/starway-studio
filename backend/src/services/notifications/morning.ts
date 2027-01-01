@@ -128,7 +128,11 @@ export async function loadMorningMessage(userId: string, name: string | null, no
         select: { isCompleted: true },
       }),
       prisma.microTask.findFirst({
-        where: { userId, isCompleted: false, status: 'active' },
+        where: {
+          userId, isCompleted: false,
+          // Yesterday's unfinished task is already 'expired' by the morning.
+          OR: [{ status: 'active' }, { status: 'expired', createdAt: { gte: startOf(previous) } }],
+        },
         orderBy: { createdAt: 'desc' },
         select: { title: true },
       }),
