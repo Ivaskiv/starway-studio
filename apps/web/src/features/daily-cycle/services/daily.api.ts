@@ -111,7 +111,10 @@ export const dailyCycleApi = api.injectEndpoints({
         url: '/daily/today',
         params: { date },
       }),
-      providesTags: (_result, _error, date) => [{ type: 'DailyCycle' as const, id: `ENTRY:${date}` }],
+      providesTags: (_result, _error, date) => [
+        { type: 'DailyCycle' as const, id: 'ENTRY' },
+        { type: 'DailyCycle' as const, id: `ENTRY:${date}` },
+      ],
     }),
 
     getDailyHistory: builder.query<DailyCycleEntry[], void>({

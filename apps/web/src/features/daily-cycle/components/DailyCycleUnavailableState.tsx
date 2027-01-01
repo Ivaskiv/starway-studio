@@ -6,8 +6,6 @@ type DailyCycleUnavailableStateProps = {
   description: string
   buttonLabel: string
   onAction: () => void
-  summaryTitle?: string
-  summaryText?: string
 }
 
 export function DailyCycleUnavailableState({
@@ -16,8 +14,6 @@ export function DailyCycleUnavailableState({
   description,
   buttonLabel,
   onAction,
-  summaryTitle,
-  summaryText,
 }: DailyCycleUnavailableStateProps) {
   return (
     <div className={embedded ? 'p-4' : 'flex min-h-[60vh] flex-col items-center justify-center p-6'}>
@@ -30,16 +26,6 @@ export function DailyCycleUnavailableState({
           <p className="mt-1 text-sm text-[var(--text-muted)]">{description}</p>
         </div>
         <div className="space-y-3 p-4">
-          {summaryTitle && summaryText ? (
-            <div className="rounded-xl border border-white/8 bg-white/[0.03] p-4">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[rgb(var(--accent-soft-rgb))]">
-                {summaryTitle}
-              </p>
-              <p className="mt-2 text-sm text-[var(--text-secondary)]">
-                {summaryText}
-              </p>
-            </div>
-          ) : null}
           <button
             type="button"
             className="hero-cta-primary w-full py-3 text-sm font-medium"

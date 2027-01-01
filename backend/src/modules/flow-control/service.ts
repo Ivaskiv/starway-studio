@@ -8,6 +8,7 @@ import type { UserLifecycleSnapshot } from './types.js'
 import { mapLifecycleToFunnelStage } from '../../lib/funnel/stage.js'
 import { stopLeadMagnet } from '../integrations/sendpulse/sendpulse.service.js'
 import { getUserAccessState, type UserAccessState } from '../subscriptions/payments/focus-access.js'
+import { hasDayAccess } from '../access/dayAccess.js'
 import { canSimulateFocus } from '../subscriptions/payments/focus-access.js'
 import { getAccessControlState } from '../access/control.service.js'
 
@@ -415,7 +416,7 @@ export async function isNotificationAllowedForUser(event: NotificationEvent, use
   if (isAllowedDeveloper) return true
 
   if (isDailyReminder) {
-    return (await getAccessControlState(userId)).hasSubscription || snapshot.state === 'trial' || snapshot.state === 'paid'
+    return hasDayAccess(await getAccessControlState(userId), snapshot.state)
   }
 
   const isActiveMentorState = snapshot.state === 'trial' || snapshot.state === 'paid'

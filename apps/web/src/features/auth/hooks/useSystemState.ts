@@ -59,6 +59,7 @@ export function useSystemState() {
     subscription: state?.subscription,
     zoomAccess: state?.zoomAccess,
     accessControl: state?.accessControl,
+    dayAccess: state?.dayAccess ?? state?.accessControl?.hasSubscription === true,
     trialActive,
     subscriptionActive,
     hasCoreAccess,

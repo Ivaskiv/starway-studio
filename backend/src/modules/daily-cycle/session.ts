@@ -263,7 +263,7 @@ export async function retryCompletedDayAnalysis(userId: string, entryId: string)
   const content = getContentRecord(entry.content)
   if (entry.aiAnalysis || content.analysis) return entry
   const analysis = await generateForDailyEntry(userId, entry.date, entry, entry.content)
-  if (!analysis || !analysis.main_insight?.trim() || !analysis.tomorrow?.some(item => item.trim())) throw new Error('daily_analysis_unavailable')
+  if (!analysis?.main_insight?.trim()) throw new Error('daily_analysis_unavailable')
   const result = await prisma.dailyEntry.updateMany({
     where: { id: entryId, userId, status: entry.status, updatedAt: entry.updatedAt, aiAnalysis: null },
     data: { aiAnalysis: JSON.stringify(analysis), content: toPrismaJson({ ...content, analysis, analysisGeneratedAt: new Date().toISOString() }) },

@@ -124,6 +124,8 @@ export type ModuleLockReason = 'TRIAL_EXPIRED' | 'NO_SUBSCRIPTION' | null;
 
 export interface UserSystemState {
   canUpgradeFocusToAi: boolean;
+  /** "My day" is open: the same answer the server gives to reminders and to saving. */
+  dayAccess: boolean;
   accessControl: AccessControlState;
   zoomAccess: {
     state: 'NO_ACCESS' | 'FOCUS_ACTIVE' | 'TEST_FOCUS_ACTIVE' | 'FREE_WEEK1' | 'PREMIUM';

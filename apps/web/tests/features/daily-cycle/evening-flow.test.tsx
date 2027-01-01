@@ -4,11 +4,11 @@ import { createRoot } from 'react-dom/client'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 
-const state = vi.hoisted(() => ({ view: {} as any, sessionStatus: 'authenticated', mentorLocked: true, role: 'USER', paid: true, cycleDays: 1, yesterday: null as any, entry: { id: 'entry-1', content: { evening: { energy_in: 'a', energy_out: 'b', program: 'c', power_source: 'd' }, eveningMeta: { lastQuestionIndex: 4 } } } as any, submit: vi.fn(), save: vi.fn(), refetch: vi.fn() }))
+const state = vi.hoisted(() => ({ view: {} as any, sessionStatus: 'authenticated', mentorLocked: true, role: 'USER', dayAccess: undefined as boolean | undefined, paid: true, cycleDays: 1, yesterday: null as any, entry: { id: 'entry-1', content: { evening: { energy_in: 'a', energy_out: 'b', program: 'c', power_source: 'd' }, eveningMeta: { lastQuestionIndex: 4 } } } as any, submit: vi.fn(), save: vi.fn(), refetch: vi.fn() }))
 vi.mock('framer-motion', () => ({ AnimatePresence: ({ children }: any) => children, motion: { div: ({ children, initial, animate, exit, transition, ...props }: any) => <div {...props}>{children}</div> } }))
 vi.mock('react-redux', async (original) => ({ ...await original<typeof import('react-redux')>(), useSelector: (fn: any) => fn({ auth: { user: { id: 'telegram-user' } } }) }))
 vi.mock('@/app/hooks', () => ({ useAppSelector: () => true }))
-vi.mock('@/features/auth/context/SessionOrchestratorContext', () => ({ useSessionOrchestrator: () => ({ appState: state.sessionStatus, canRunProtectedQueries: true, isSystemReady: true, systemStateData: { aiModules: [{ moduleId: 'AI_MENTOR', isLocked: state.mentorLocked, accessLevel: state.mentorLocked ? 'NONE' : 'PAID', lockReason: state.mentorLocked ? 'NO_SUBSCRIPTION' : null }], products: { owned: [], subscribed: [], templates: [] }, permissions: { role: state.role }, accessControl: { hasSubscription: true }, subscription: { isActive: state.paid } } }) }))
+vi.mock('@/features/auth/context/SessionOrchestratorContext', () => ({ useSessionOrchestrator: () => ({ appState: state.sessionStatus, canRunProtectedQueries: true, isSystemReady: true, systemStateData: { aiModules: [{ moduleId: 'AI_MENTOR', isLocked: state.mentorLocked, accessLevel: state.mentorLocked ? 'NONE' : 'PAID', lockReason: state.mentorLocked ? 'NO_SUBSCRIPTION' : null }], products: { owned: [], subscribed: [], templates: [] }, permissions: { role: state.role }, dayAccess: state.dayAccess, accessControl: { hasSubscription: true }, subscription: { isActive: state.paid } } }) }))
 vi.mock('@/features/vision/hooks/useVisionPage', () => ({ useVisionPage: () => state.view }))
 vi.mock('@/features/auth/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'telegram-user' } }) }))
 vi.mock('@/features/app/useAppFlowStore', () => ({ useAppFlowStore: () => vi.fn() }))
@@ -257,9 +257,9 @@ it('offers recovery after a completed morning without matching tasks', async () 
 })
 
 
-it('does not apply the local day limit to a server administrator', async () => {
+it('opens the day only by the server decision, with no local day limit', async () => {
   ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-  state.cycleDays = 3; state.paid = false; state.role = 'ADMIN'; state.entry = { id: 'entry-1', content: {} }
+  state.cycleDays = 30; state.dayAccess = true; state.entry = { id: 'entry-1', content: {} }
   const { DailyCycleFlow } = await import('@/features/daily-cycle/pages/DailyCyclePage')
   const { Provider } = await import('react-redux')
   const { configureStore } = await import('@reduxjs/toolkit')
@@ -268,13 +268,13 @@ it('does not apply the local day limit to a server administrator', async () => {
   const container = document.createElement('div'); const root = createRoot(container)
   try {
     await act(async () => root.render(<Provider store={store}><MemoryRouter><DailyCycleFlow embedded /></MemoryRouter></Provider>))
-    expect(container.textContent).not.toContain('Доступно з активним тріалом або підпискою.')
+    expect(container.textContent).not.toContain('Щоденні питання доступні з підпискою або ФОКУСом.')
     expect(container.textContent).not.toContain('Твій цикл поставлено на паузу')
-    state.role = 'USER'
+    state.dayAccess = false
     await act(async () => root.render(<Provider store={store}><MemoryRouter><DailyCycleFlow embedded /></MemoryRouter></Provider>))
-    expect(container.textContent).toContain('Доступно з активним тріалом або підпискою.')
+    expect(container.textContent).toContain('Щоденні питання доступні з підпискою або ФОКУСом.')
   } finally {
-    state.cycleDays = 1; state.paid = true; state.role = 'USER'
+    state.cycleDays = 1; state.paid = true; state.dayAccess = false
     await act(async () => root.unmount())
     store.dispatch(api.util.resetApiState())
   }

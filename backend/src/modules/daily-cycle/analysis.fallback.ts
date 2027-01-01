@@ -15,7 +15,7 @@ const clean = (value: unknown): string => (typeof value === 'string' ? value.tri
  * Returns null when there is nothing meaningful to show, so the caller can retry later.
  */
 export function buildFallbackDayAnalysis(context: FallbackContext): DayAnalysisResult | null {
-  const mainInsight = clean(context.evening?.win) || clean(context.morning?.focus)
+  const mainInsight = clean(context.evening?.win) || clean(context.morning?.focus) || clean(context.evening?.energy_in)
   if (!mainInsight) return null
 
   const unfinishedTasks = context.tasks.filter(task => !task.completed).map(task => clean(task.text))
@@ -27,7 +27,6 @@ export function buildFallbackDayAnalysis(context: FallbackContext): DayAnalysisR
   const tomorrow = [...new Set([...unfinishedTasks, ...openGoals, ...plannedGoals, clean(context.morning?.focus)])]
     .filter(Boolean)
     .slice(0, MAX_TOMORROW_ITEMS)
-  if (tomorrow.length === 0) return null
 
   return { main_insight: mainInsight, tomorrow }
 }

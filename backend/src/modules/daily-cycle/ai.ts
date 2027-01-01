@@ -161,7 +161,8 @@ export async function generateDailyAiAnalysis(entry: DailyAnalysisContext, userI
         }
 
         const analysis = normalizeDayAnalysisResult(parsed)
-        if (!analysis.main_insight || !analysis.tomorrow?.length) {
+        // An evening without a morning plan has nothing to carry over: an empty list for tomorrow is a valid report.
+        if (!analysis.main_insight) {
           throw new Error('daily_analysis_invalid_result')
         }
         return analysis

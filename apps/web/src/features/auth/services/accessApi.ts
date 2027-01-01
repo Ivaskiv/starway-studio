@@ -12,6 +12,8 @@ export type TrialStatus = {
 
 export interface UserSystemState {
   canUpgradeFocusToAi: boolean
+  /** "My day" is open. Decided by the server only; absent in an older API answer. */
+  dayAccess?: boolean
   accessControl: {
     accessLevel: 'GUEST' | 'LEAD' | 'CLIENT'
     currentFlow: 'lead-magnet' | 'mentor' | null

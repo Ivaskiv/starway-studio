@@ -5,7 +5,6 @@ import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-route
 import { useSelector } from 'react-redux'
 import toast from 'react-hot-toast'
 import { ROUTES } from '@/config/routes'
-import { useSessionOrchestrator } from '@/features/auth/context/SessionOrchestratorContext'
 import { useGetTelegramLinkUrlQuery, useGetTelegramStatusQuery } from '@/features/auth/services/auth.api'
 import { useSystemState } from '@/features/auth/hooks/useSystemState'
 import { useGenerateDeepLinkMutation } from '@/features/auth/services/deeplinks.api'
@@ -17,8 +16,6 @@ import { useUserProgress } from '@/features/user/hooks/useUserProgress'
 import { useGetTrialStatusQuery } from '@/features/trial/services/trial.api'
 import { getMentorLifecycleState } from '@/features/trial/utils/mentorLifecycle'
 import { useGetDailyQuestionQuery } from '@/features/web-map/services/web-map.api'
-import { useGetLatestWheelAssessmentQuery } from '@/features/wheel/services/wheel.api'
-import { getMeta } from '@/features/wheel/utils/wheel.utils'
 import type { RootState } from '@/app/store'
 import CyclePaused from '@/features/daily-cycle/components/CyclePaused'
 import SessionView from '@/features/daily-cycle/components/session/SessionView'
@@ -32,26 +29,6 @@ import { DailyCycleUnavailableState } from './DailyCycleUnavailableState'
 import { DailyCycleToolbar } from './DailyCycleToolbar'
 import { useDailyCycleFlowActions } from '@/features/daily-cycle/helpers/useDailyCycleFlowActions'
 import { DailyCycleCompletionState } from './DailyCycleCompletionState'
-
-function buildPatternInsight({
-  cycleDays,
-  dailyHistoryCount,
-  weakestSphereName,
-}: {
-  cycleDays: number
-  dailyHistoryCount: number
-  weakestSphereName: string
-}) {
-  const missedDays = Math.max(0, cycleDays - dailyHistoryCount)
-  const consequence = missedDays > 0
-    ? 'Коли день випадає з ритму, система швидко повертається у відкладання.'
-    : 'Навіть коли ти тримаєш ритм кілька днів, без плану система починає знову просідати в тій самій точці.'
-
-  return {
-    title: 'Ти вже бачиш патерн',
-    text: `Найслабша зона зараз — «${weakestSphereName}». ${consequence} Якщо зафіксувати цей патерн зараз, можна перейти від хаосу до керованого відновлення.`,
-  }
-}
 
 export function DailyCycleFlow({
   embedded = false,
@@ -67,22 +44,11 @@ export function DailyCycleFlow({
   const location = useLocation()
   const [searchParams] = useSearchParams()
   const userId = useSelector((state: RootState) => state.auth.user?.id ?? '')
-  const { appState: sessionStatus } = useSessionOrchestrator()
-  const shouldSkipProtectedQueries = sessionStatus !== 'authenticated'
   const { data: trial } = useGetTrialStatusQuery()
-  const { dayNumber: journeyDay, coreProgress } = useUserProgress()
-  const { data: latestWheel } = useGetLatestWheelAssessmentQuery(userId, {
-    skip: shouldSkipProtectedQueries || !userId,
-  })
-  const { accessControl, permissions, subscription, getModuleAccess } = useSystemState()
-  const isServerAdmin = permissions?.role === 'ADMIN' || permissions?.role === 'SUPERADMIN'
-  const hardPaywallReached = coreProgress.cycleDays >= 3 && !subscription?.isActive && !isServerAdmin
-  const hasAccess = !hardPaywallReached && Boolean(
-    trial?.isActive
-    || trial?.isPaid
-    || subscription?.isActive
-    || accessControl?.hasSubscription
-  )
+  const { dayNumber: journeyDay } = useUserProgress()
+  const { accessControl, subscription, dayAccess, isLoading: isAccessLoading, getModuleAccess } = useSystemState()
+  // One rule for the calendar, reminders and this screen: the server decides.
+  const hasAccess = dayAccess
   const mentorLifecycleState = getMentorLifecycleState({
     trial,
     accessControl,
@@ -322,20 +288,6 @@ export function DailyCycleFlow({
   const shellClassName = embedded
     ? 'min-w-0 space-y-3 px-4 pt-3 pb-[calc(6rem+env(safe-area-inset-bottom))]'
     : 'mx-auto max-w-xl space-y-3 p-4'
-  const weakestSphereName = useMemo(() => {
-    const scores = latestWheel?.scores ?? []
-    if (!scores.length) return 'система'
-    const weakest = [...scores].sort((a, b) => a.score - b.score)[0]
-    return weakest?.categoryId ? getMeta(weakest.categoryId).name : 'система'
-  }, [latestWheel?.scores])
-  const patternInsight = useMemo(
-    () => buildPatternInsight({
-      cycleDays: coreProgress.cycleDays,
-      dailyHistoryCount: dailyHistory?.length ?? 0,
-      weakestSphereName,
-    }),
-    [coreProgress.cycleDays, dailyHistory?.length, weakestSphereName],
-  )
   const {
     handleAnswerBlur,
     handleFinalizeEvening,
@@ -383,9 +335,12 @@ export function DailyCycleFlow({
     return <Navigate to={`/dashboard/tasks?date=${dateKey}`} replace />
   }
 
+  if (!hasAccess && isAccessLoading && !recoveryMode && !isSessionRoute) {
+    return <p role="status" className={shellClassName}>Завантаження…</p>
+  }
+
   if (!hasAccess && !recoveryMode && !isSessionRoute) {
     const isPausedTrial = mentorLifecycleState === 'paused_trial_ended'
-    const shouldShowCycleSummary = coreProgress.cycleDays >= 3
     if (isPausedTrial) {
       return (
         <div className={embedded ? 'p-4' : 'space-y-4'}>
@@ -422,16 +377,10 @@ export function DailyCycleFlow({
         description={
           isPausedTrial
             ? 'Пробний період уже завершився. Звіти та історія лишилися доступними, а нові сесії відкриються після підписки.'
-            : 'Доступно з активним тріалом або підпискою.'
+            : 'Щоденні питання доступні з підпискою або ФОКУСом.'
         }
-        summaryTitle={shouldShowCycleSummary ? patternInsight.title : undefined}
-        summaryText={
-          shouldShowCycleSummary
-            ? patternInsight.text
-            : undefined
-        }
-        buttonLabel={shouldShowCycleSummary ? 'Отримати план виправлення' : 'Переглянути плани доступу'}
-        onAction={() => navigate('/dashboard/subscription')}
+        buttonLabel="ПЕРЕГЛЯНУТИ ПЛАНИ ДОСТУПУ"
+        onAction={() => navigate(location.pathname.startsWith(`${ROUTES.MINIAPP}/`) ? `${ROUTES.MINIAPP}/profile?panel=subscription` : ROUTES.SUBSCRIPTION)}
       />
     )
   }
@@ -463,12 +412,13 @@ export function DailyCycleFlow({
     if (!parsed) return format(new Date(), 'd MMMM yyyy', { locale: uk })
     return format(parsed, 'd MMMM yyyy', { locale: uk })
   })()
-  const analysis = hasAccess ? normalizeDailyAnalysis(
+  // A saved report belongs to the person: show whatever the server returned.
+  const analysis = normalizeDailyAnalysis(
     sessionEntry?.aiAnalysis ?? normalizedContent?.analysis ?? null,
     session === 'evening'
       ? (sessionAnswersFromContent ?? answers)
       : null,
-  ) : null
+  )
 
   const moveRecoveryMorningToEvening = async () => {
     try {
@@ -577,7 +527,7 @@ export function DailyCycleFlow({
       return <div className={shellClassName}><SessionSuccess session="evening" embedded={embedded} analysis={analysis}
         onFinishDay={() => navigate(location.pathname.startsWith(`${ROUTES.MINIAPP}/`) ? `${ROUTES.MINIAPP}/tracker` : ROUTES.GOALS)}
         completionSummary={{ date: `${displayDate} · ${format(parseDateKey(dateKey) ?? new Date(), 'EEEE', { locale: uk }).replace(/^./u, letter => letter.toLocaleUpperCase('uk'))}`, morningSaved: Boolean(getSessionCompletedAt(sessionEntry?.content, 'morning')), eveningSaved: true,
-          onRetryAnalysis: sessionEntry?.id && !analysis ? () => { void retryDayAnalysis(sessionEntry.id).unwrap().then(async () => { if (recoveryMode) await refetchRequestedEntry(); else await refetchTodayEntry() }).catch(() => undefined) } : undefined, isRetryingAnalysis,
+          onRetryAnalysis: sessionEntry?.id && !analysis ? () => { void retryDayAnalysis(sessionEntry.id).unwrap().then(async () => { if (recoveryMode) await refetchRequestedEntry(); else await refetchTodayEntry() }).catch(() => { toast.error('Аналіз поки не створено. Відповіді збережено, спробуйте трохи пізніше.') }) } : undefined, isRetryingAnalysis,
           tasksLabel, tasksPending: microTasksLoading || dayTasks.some(task => (!task.status || task.status === 'PENDING' || task.status === 'manual') && task.meta?.uiStatus !== 'done' && task.meta?.uiStatus !== 'skipped'), win: sessionAnswersFromContent?.win, onReturnToTelegram: returnToTelegram }} /></div>
     }
 

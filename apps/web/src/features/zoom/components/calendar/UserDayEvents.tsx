@@ -1,5 +1,5 @@
 import type { DailyCycleEntry } from '@/features/daily-cycle/types/daily.types'
-import { getSessionAnswersFromContent } from '@/features/daily-cycle/helpers/dailyCycleFlow.utils'
+import { getSessionAnswersFromContent, getSessionCompletedAt } from '@/features/daily-cycle/helpers/dailyCycleFlow.utils'
 import type { MicroTask } from '@/features/microTask/types/types'
 
 import { formatKyivTime, getKyivDateKey } from '../../utils/zoomDateTime.utils'
@@ -56,12 +56,11 @@ export function UserDailySessionRows({ dayKey, selectedDayKey, dailyCycle, daily
     <>
       {(['morning', 'evening'] as const).map(session => {
         const content = entry?.content
-        const meta = content?.[session === 'morning' ? 'morningMeta' : 'eveningMeta'] as { completedAt?: string } | undefined
         const answers = content?.[session]
         const time = session === 'morning' ? dailyCycle.morningTime : dailyCycle.eveningTime
         const now = new Date()
         const state = getDailySessionState({
-          completed: Boolean(meta?.completedAt),
+          completed: Boolean(getSessionCompletedAt(content, session)),
           hasAnswers: Boolean(answers && typeof answers === 'object' && Object.keys(answers).length),
           dayKey,
           todayKey: getKyivDateKey(now),

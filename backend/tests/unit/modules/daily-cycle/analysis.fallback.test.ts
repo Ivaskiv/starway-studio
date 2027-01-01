@@ -36,7 +36,8 @@ describe('buildFallbackDayAnalysis', () => {
   it('returns null when there is nothing real to show instead of inventing content', () => {
     expect(buildFallbackDayAnalysis({ morning: {}, evening: {}, tasks: [] })).toBeNull()
     expect(buildFallbackDayAnalysis({ morning: { focus: 'Фокус' }, evening: {}, tasks: [] })?.tomorrow).toEqual(['Фокус'])
-    expect(buildFallbackDayAnalysis({ morning: {}, evening: { win: 'Перемога' }, tasks: [] })).toBeNull()
+    expect(buildFallbackDayAnalysis({ morning: {}, evening: { win: 'Перемога' }, tasks: [] })).toEqual({ main_insight: 'Перемога', tomorrow: [] })
+    expect(buildFallbackDayAnalysis({ morning: {}, evening: { energy_in: 'Прогулянка' }, tasks: [] })?.main_insight).toBe('Прогулянка')
   })
 
   it('never contains system or AI wording', () => {

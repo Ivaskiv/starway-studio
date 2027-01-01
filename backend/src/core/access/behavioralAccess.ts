@@ -1,6 +1,7 @@
 import { prisma } from '../../db/client.js'
 import { resolveUserLifecycle } from '../../modules/flow-control/service.js'
 import { getAccessControlState, getUserProductAccesses } from '../../modules/access/service.js'
+import { hasDayAccess } from '../../modules/access/dayAccess.js'
 import type {
   AccessMode,
   BehavioralAccessResolution,
@@ -178,14 +179,6 @@ async function gatherContinuitySignals(userId: string): Promise<ContinuitySignal
   }
 }
 
-function hasActiveAccess(accessControl: Awaited<ReturnType<typeof getAccessControlState>> | null, lifecycleState: string) {
-  return Boolean(
-    accessControl?.hasSubscription
-    || lifecycleState === 'trial'
-    || lifecycleState === 'paid',
-  )
-}
-
 function isAdvancedContinuity(signal: ContinuitySignals) {
   return signal.hasWeeklyReport || signal.hasZoom || signal.hasMentorContext
 }
@@ -309,7 +302,7 @@ export async function resolveBehavioralAccess(
     hasPersonalProgramAccess,
     hasMentorship,
   })
-  const hasActiveAccess = Boolean(accessControl?.hasSubscription || lifecycle?.state === 'trial' || lifecycle?.state === 'paid')
+  const hasActiveAccess = hasDayAccess(accessControl, lifecycle?.state)
   const hasContinuityArtifacts = isCoreContinuity(continuity)
   const mode = resolveMode(resource, hasActiveAccess, hasContinuityArtifacts)
 

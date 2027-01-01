@@ -3,6 +3,8 @@ import { getTrialStatus } from '../trial/service.js'
 import { getUserAccessState } from '../subscriptions/payments/focus-access.js'
 import type { UserSystemState } from './types.js'
 import { getAccessControlState, getUserAccess } from './control.service.js'
+import { hasDayAccess } from './dayAccess.js'
+import { resolveUserLifecycle } from '../flow-control/service.js'
 import { getAccessUserSnapshot } from './snapshot.service.js'
 import { hasActiveAbsystemAiEntitlement } from './trial.service.js'
 import { canUpgradeFocusToAi } from '../subscriptions/payments/business/checkout.js'
@@ -31,6 +33,7 @@ export async function getUserSystemState(userId: string): Promise<UserSystemStat
   const access      = await getUserAccess(userId, accessControl)
   const trialStatus = await getTrialStatus(userId)
   const zoomAccess = await getUserAccessState(userId)
+  const lifecycle = await resolveUserLifecycle(userId).catch(() => null)
   const user = await getAccessUserSnapshot(userId)
   if (!user) {
     throw new Error('User not found')
@@ -117,6 +120,7 @@ export async function getUserSystemState(userId: string): Promise<UserSystemStat
 
   return {
     accessControl,
+    dayAccess: hasDayAccess(accessControl, lifecycle?.state),
     canUpgradeFocusToAi: focusAiUpgradeEligible,
     zoomAccess: {
       state: zoomAccess.state,
