@@ -19,8 +19,8 @@ export function toDateKey(value: Date | string) {
 
 export function getRecoveryPolicy(input: Date | string, now = new Date()): DailyRecoveryPolicy {
   const target = typeof input === 'string' ? new Date(input) : input
-  const today = new Date(now)
-  today.setUTCHours(0, 0, 0, 0)
+  // The journal day starts at midnight in Kyiv, not in UTC: an answer saved at 00:30 belongs to the new day.
+  const today = new Date(`${now.toLocaleDateString('sv-SE', { timeZone: 'Europe/Kyiv' })}T00:00:00.000Z`)
 
   const yesterday = new Date(today)
   yesterday.setUTCDate(yesterday.getUTCDate() - 1)

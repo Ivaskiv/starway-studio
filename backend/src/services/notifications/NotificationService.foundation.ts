@@ -103,7 +103,7 @@ export function buildMiniAppStartUrl(startapp: string) {
   return url.toString()
 }
 
-/** The evening reminder: answer right in the chat or in the app. */
+/** Comeback message: continue the conversation in the chat or in the app. */
 export function buildMentorTelegramActions(input: {
   miniAppUrl: string
   telegramCallback: string

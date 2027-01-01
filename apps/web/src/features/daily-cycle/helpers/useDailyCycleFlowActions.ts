@@ -6,6 +6,7 @@ import { ROUTES } from '@/config/routes'
 
 import type { DailyQuestion } from './dailyCycleFlow.types'
 import { clearDraft } from './dailyCycleFlow.utils'
+import { describeSaveFailure, saveWithRetry } from './saveAnswer'
 
 type SubmitDailyCycle = (payload: {
   session: 'morning' | 'evening'
@@ -156,18 +157,18 @@ export function useDailyCycleFlowActions({
           if (!sessionEntryId && newEntryRef.current?.key !== entryKey) {
             newEntryRef.current = { key: entryKey, id: crypto.randomUUID() }
           }
-          const saved = await saveSessionAnswer({
+          const saved = await saveWithRetry(() => saveSessionAnswer({
             entryId: sessionEntryId ?? newEntryRef.current!.id,
             session,
             questionId: currentQuestionId,
             answer: currentQuestionAnswer.trim(),
             date: submitDate,
             lastQuestionIndex: Math.min(step + 1, questions.length - 1),
-          }).unwrap()
+          }).unwrap())
           if (!sessionEntryId) newEntryRef.current = { key: entryKey, id: saved.id }
         } catch (error) {
           console.warn('[DailyCycle] step autosave failed', { session, dateKey, step, error })
-          setValidationMessage('Не вдалося зберегти відповіді. Спробуйте ще раз.')
+          setValidationMessage(describeSaveFailure(error))
           return
         }
       }
@@ -208,7 +209,7 @@ export function useDailyCycleFlowActions({
         setSubmitted(true)
       } catch (error) {
         console.error('[DailyCycle] submit failed:', error)
-        setValidationMessage('Не вдалося зберегти відповіді. Спробуйте ще раз.')
+        setValidationMessage(describeSaveFailure(error))
       } finally {
         setIsSubmitting(false)
       }

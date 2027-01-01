@@ -624,6 +624,7 @@ export function DailyCycleFlow({
         embedded={embedded}
         errorMessage={validationMessage}
         loadingMessage={null}
+        focusAnswer={embedded && sessionFromUrl === session}
         onAnswerChange={value => {
           setValidationMessage(null)
           setAnswers(a => ({ ...a, [currentQ.id]: value }))

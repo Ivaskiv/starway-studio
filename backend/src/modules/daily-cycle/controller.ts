@@ -310,7 +310,8 @@ export async function saveSessionAnswer(req: AuthenticatedRequest, res: Response
       return res.status(403).json({ error: 'daily_recovery_forbidden' })
     }
     console.error('saveSessionAnswer error', error)
-    res.status(500).json({ error: 'Server error' })
+    const code = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' ? error.code : undefined
+    res.status(500).json({ error: 'Server error', ...(code ? { code } : {}) })
   }
 }
 

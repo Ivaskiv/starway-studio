@@ -35,9 +35,16 @@ export function getSessionSavedCopy(points: number): string[] {
   return ['<b>Записано</b>', ...(points > 0 ? [`Зараховано: +${points} балів`] : [])]
 }
 
+/** Bot reply when a day session is asked for in chat: the answers are written in the app, one tap away. */
+export const DAILY_SESSION_OPEN_COPY: Record<DailyReminderSession, string> = {
+  morning: 'Ранкові питання відкриються за кнопкою нижче.',
+  evening: 'Вечірні питання відкриються за кнопкою нижче.',
+}
+
 /** Button labels of the daily reminders. */
 export const DAILY_REMINDER_BUTTONS = {
   replyHere: 'Відповісти тут',
   openApp: 'У застосунку',
   startMorning: 'Почати ранок',
+  answerEvening: 'Відповісти',
 } as const

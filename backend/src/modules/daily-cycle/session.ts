@@ -157,7 +157,7 @@ export async function saveDailyAnswer(
   }
 
   return entry
-  })
+  }, { maxWait: 10_000, timeout: 20_000 })
 
   await invalidateDailyHistoryCache(userId)
   await invalidateDayCache(userId, dateObj)

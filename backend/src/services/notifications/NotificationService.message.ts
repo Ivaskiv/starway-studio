@@ -142,10 +142,9 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
             intro: copy.intro,
             ...(openTask ? { facts: [buildOpenTaskLine(openTask)] } : {}),
           }),
-          ctaActions: buildMentorTelegramActions({
-            miniAppUrl: buildMiniAppStartUrl('ai_evening'),
-            telegramCallback: 'resume_evening_session',
-          }),
+          ctaText: DAILY_REMINDER_BUTTONS.answerEvening,
+          ctaUrl: buildMiniAppStartUrl('ai_evening'),
+          ctaMode: 'web_app',
         }
       }
       case NotificationEvent.STREAK_RISK: {

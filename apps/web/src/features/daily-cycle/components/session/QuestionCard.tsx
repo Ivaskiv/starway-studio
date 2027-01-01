@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 
 interface SessionQuestion {
   id: string
@@ -16,10 +16,12 @@ interface QuestionCardProps {
   onChange: (value: string) => void
   onBlur?: () => void
   onSubmit?: () => void
+  /** Put the cursor into the answer field as soon as the question appears. */
+  focusAnswer?: boolean
   children?: ReactNode
 }
 
-export function QuestionCard({ question, value, onChange, onBlur, children }: QuestionCardProps) {
+export function QuestionCard({ question, value, onChange, onBlur, focusAnswer = false, children }: QuestionCardProps) {
   const inputRef = useRef<HTMLTextAreaElement>(null)
   useLayoutEffect(() => {
     const input = inputRef.current
@@ -27,6 +29,9 @@ export function QuestionCard({ question, value, onChange, onBlur, children }: Qu
     input.style.height = 'auto'
     input.style.height = `${input.scrollHeight}px`
   }, [value, question.id])
+  useEffect(() => {
+    if (focusAnswer) inputRef.current?.focus({ preventScroll: true })
+  }, [focusAnswer, question.id])
   return (
     <div className="glass-card min-w-0 break-words p-4">
       {question.metaLabel ? (

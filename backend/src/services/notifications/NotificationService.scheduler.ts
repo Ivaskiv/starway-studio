@@ -8,7 +8,7 @@ import { buildNotificationData, getNotificationDuplicateWindowStart, isCriticalN
 import { notificationPreferenceRepository } from './repositories/NotificationPreferenceRepository.js'
 import { buildTelegramDeepLink, generateDeepLink } from '../../modules/deeplinks/service.js'
 import type { EventPayload, WeeklySummaryPayload } from './NotificationService.foundation.js'
-import { minutesToDate, nextMorningNine, startOfDay, buildMiniAppStartUrl, buildMentorTelegramActions } from './NotificationService.foundation.js'
+import { minutesToDate, nextMorningNine, startOfDay, buildMiniAppStartUrl } from './NotificationService.foundation.js'
 import { buildTelegramCard, loadEligibleUsers, loadDeliveryUser } from './NotificationService.telegram.js'
 import { NotificationServiceQueue } from './NotificationService.queue.js'
 import { resolveGreetingName } from '../../lib/telegram/messageFormatter.js'
@@ -392,9 +392,9 @@ export abstract class NotificationServiceScheduler extends NotificationServiceQu
       title: handoffCopy.title,
       body: handoffCopy.body,
       templateKey: `session_handoff_${input.session}_${dateKey}`,
-      ...(input.session === 'morning'
-        ? { ctaText: DAILY_REMINDER_BUTTONS.startMorning, ctaUrl: miniAppUrl, ctaMode: 'web_app' as const }
-        : { ctaActions: buildMentorTelegramActions({ miniAppUrl, telegramCallback: 'resume_evening_session' }) }),
+      ctaText: input.session === 'morning' ? DAILY_REMINDER_BUTTONS.startMorning : DAILY_REMINDER_BUTTONS.answerEvening,
+      ctaUrl: miniAppUrl,
+      ctaMode: 'web_app',
       data: {
         session: input.session,
         step: input.step ?? 0,

@@ -1,8 +1,7 @@
 import express from 'express';
 const router = express.Router();
 
-import { requireClientAccess } from '../access/guard.js';
-import { requireBehavioralReadAccess } from '../../core/access/behavioralAccess.js';
+import { requireBehavioralReadAccess, requireBehavioralWriteAccess } from '../../core/access/behavioralAccess.js';
 import { authOrBotRequired } from '../auth/middleware/auth-or-bot.js';
 import {
   completeTask,
@@ -17,25 +16,27 @@ import {
   upsertEntry
 } from './controller.js';
 
+const dailyWriteAccess = requireBehavioralWriteAccess('daily_write');
+
 router.use(authOrBotRequired);
 
 // GET today's entry
 router.get('/today', requireBehavioralReadAccess('daily_today'), getToday);
 
 // UPSERT daily entry
-router.post('/entry', requireClientAccess, upsertEntry);
+router.post('/entry', dailyWriteAccess, upsertEntry);
 
-router.post('/entry/:entryId/microtasks/retry', requireClientAccess, retryMorningMicroTasks);
-router.post('/entry/:entryId/analysis/retry', requireClientAccess, retryDayAnalysis);
+router.post('/entry/:entryId/microtasks/retry', dailyWriteAccess, retryMorningMicroTasks);
+router.post('/entry/:entryId/analysis/retry', dailyWriteAccess, retryDayAnalysis);
 
 // AUTOSAVE morning answer
-router.patch('/morning/answer', requireClientAccess, saveMorningAnswer);
+router.patch('/morning/answer', dailyWriteAccess, saveMorningAnswer);
 
 // AUTOSAVE session answer by step
-router.patch('/session/:entryId/answer', requireClientAccess, saveSessionAnswer);
+router.patch('/session/:entryId/answer', dailyWriteAccess, saveSessionAnswer);
 
 // SKIP yesterday recovery
-router.post('/skip', requireClientAccess, skipPreviousDay);
+router.post('/skip', dailyWriteAccess, skipPreviousDay);
 
 // GET history
 router.get('/history', requireBehavioralReadAccess('daily_history'), getHistoryController);
@@ -44,6 +45,6 @@ router.get('/history', requireBehavioralReadAccess('daily_history'), getHistoryC
 router.get('/tasks', requireBehavioralReadAccess('daily_history'), getTasks);
 
 // COMPLETE micro task
-router.post('/tasks/:taskId/complete', requireClientAccess, completeTask);
+router.post('/tasks/:taskId/complete', dailyWriteAccess, completeTask);
 
 export default router;

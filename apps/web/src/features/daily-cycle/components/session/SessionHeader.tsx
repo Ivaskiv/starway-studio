@@ -21,7 +21,7 @@ export function SessionHeader({ session, dayNumber, displayDate, recoveryLabel }
             {recoveryLabel ? ` · ${recoveryLabel}` : ''}
           </p>
           <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">
-            {session === 'morning' ? 'Почни день з ясного фокусу' : 'Підсумуй день спокійно'}
+            {session === 'morning' ? 'Почни день з ясного фокусу' : 'Підсумуй день'}
           </h2>
           {displayDate ? (
             <p className="mt-1 text-sm text-[var(--text-secondary)]">

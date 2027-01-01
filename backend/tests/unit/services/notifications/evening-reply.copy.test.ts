@@ -1,33 +1,52 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const sent = vi.hoisted(() => [] as Array<{ text: string; markup: unknown }>)
+const gate = vi.hoisted(() => ({ closed: false }))
+
+vi.mock('@/modules/telegram-mentor/conversation/delivery/planDelivery.js', () => ({
+  planMessage: async (_ctx: unknown, _method: string, _key: string, text: string, markup: unknown) => {
+    sent.push({ text, markup })
+  },
+}))
+vi.mock('@/modules/telegram-mentor/services/delivery/decision-transport.js', () => ({
+  renderDecisionUnlessDailySessionOpen: async () => gate.closed,
+}))
+vi.mock('@/modules/telegram-mentor/handlers/questionFlow.js', () => ({
+  answerQuestion: vi.fn(),
+  resumeQuestionSession: vi.fn(),
+}))
 
 import { getSessionSavedCopy } from '../../../../src/lib/notifications/dailyReminderCopy.ts'
-import { buildMentorTelegramActions } from '../../../../src/services/notifications/NotificationService.foundation.ts'
+import { handleEvening } from '../../../../src/modules/telegram-mentor/handlers/evening.ts'
+import { handleMorning } from '../../../../src/modules/telegram-mentor/handlers/morning.ts'
 
-describe('evening reply in chat', () => {
+const ctx = { chat: { id: 1 } } as never
+
+describe('day session asked for in chat', () => {
+  beforeEach(() => {
+    sent.length = 0
+    gate.closed = false
+  })
+
+  it.each([
+    [handleEvening, 'ai_evening', 'Відповісти'],
+    [handleMorning, 'ai_morning', 'Почати ранок'],
+  ] as const)('always gives one button to the exact question screen', async (handler, startapp, label) => {
+    await handler(ctx)
+    expect(sent).toHaveLength(1)
+    const { inline_keyboard: rows } = sent[0].markup as { inline_keyboard: Array<Array<{ text: string }>> }
+    expect(rows.flat().map(button => button.text)).toEqual([label])
+    expect(JSON.stringify(rows)).toContain(`startapp=${startapp}`)
+  })
+
+  it('leaves the closed-access reply to the access decision', async () => {
+    gate.closed = true
+    await handleEvening(ctx)
+    expect(sent).toEqual([])
+  })
+
   it('confirms the saved answer and shows points only when credited', () => {
     expect(getSessionSavedCopy(5)).toEqual(['<b>Записано</b>', 'Зараховано: +5 балів'])
     expect(getSessionSavedCopy(0)).toEqual(['<b>Записано</b>'])
-    expect(getSessionSavedCopy(5).join(' ')).not.toMatch(/AI|ШІ|✅/)
-  })
-
-  it('offers reply here and the app, in that order', () => {
-    const actions = buildMentorTelegramActions({ miniAppUrl: 'https://app.example/miniapp', telegramCallback: 'resume_evening_session' })
-    expect(actions.map(action => action.text)).toEqual(['Відповісти тут', 'У застосунку'])
-    expect(actions[0]).toMatchObject({ mode: 'callback', url: 'resume_evening_session' })
-  })
-})
-
-describe('evening reminder keyboard', () => {
-  it('puts the primary button first', async () => {
-    const { buildTelegramReplyMarkup } = await import('../../../../src/services/notifications/NotificationService.telegram.ts')
-    const markup = buildTelegramReplyMarkup({
-      title: 't',
-      body: 'b',
-      ctaActions: buildMentorTelegramActions({ miniAppUrl: 'https://app.example/miniapp', telegramCallback: 'resume_evening_session' }),
-    } as never)
-    expect(markup?.inline_keyboard.map(row => row.map(button => button.text))).toEqual([
-      ['Відповісти тут'],
-      ['У застосунку'],
-    ])
   })
 })

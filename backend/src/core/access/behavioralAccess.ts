@@ -335,6 +335,11 @@ export function continuityAccessPolicy(resource: BehavioralResource) {
   }
 }
 
+/** Writes follow the same access rule as reads and reminders: whoever is asked can also answer. */
+export function requireBehavioralWriteAccess(resource: BehavioralResource) {
+  return requireBehavioralReadAccess(resource)
+}
+
 export function requireBehavioralReadAccess(resource: BehavioralResource) {
   return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     if (!req.user?.id) {

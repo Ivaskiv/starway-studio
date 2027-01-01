@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({ entry: vi.fn(), task: vi.fn(), generate: vi.fn
 vi.mock('@/db/client.js', () => ({ prisma: { dailyEntry: { findFirst: mocks.entry }, microTask: { findFirst: mocks.task } } }))
 vi.mock('@/modules/auth/middleware/auth-or-bot.js', () => ({ authOrBotRequired: (req: any, res: any, next: any) => { if (!req.header('authorization')) return res.status(401).json({ error: 'Unauthorized' }); req.user = { id: 'user' }; next() } }))
 vi.mock('@/modules/access/guard.js', () => ({ requireClientAccess: (_req: any, _res: any, next: any) => next() }))
-vi.mock('@/core/access/behavioralAccess.js', () => ({ requireBehavioralReadAccess: () => (_req: any, _res: any, next: any) => next() }))
+vi.mock('@/core/access/behavioralAccess.js', () => ({ requireBehavioralReadAccess: () => (_req: any, _res: any, next: any) => next(), requireBehavioralWriteAccess: () => (_req: any, _res: any, next: any) => next() }))
 vi.mock('@/modules/daily-cycle/service.js', () => ({
   getDailyEntryForDate: vi.fn(), getHistoricalDailyEntryForDate: vi.fn(), getOrCreateTodayEntry: vi.fn(), upsertDailyEntry: vi.fn(), saveDailySession: mocks.finalize, retryCompletedDayAnalysis: mocks.analysis, saveDailyAnswer: vi.fn(), skipDailyEntry: vi.fn(), queueMorningMicroTaskGeneration: vi.fn(), regenerateMorningMicroTaskGeneration: vi.fn(), resolveEveningMicroTasks: vi.fn(), getMicroTasks: vi.fn(), completeMicroTask: vi.fn(), getDailyEntryHistory: vi.fn(),
 }))

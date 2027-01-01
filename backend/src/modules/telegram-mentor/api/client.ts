@@ -84,20 +84,6 @@ export function getGamificationSummary(chatId: string) {
   }>('/gamification/summary', { chatId })
 }
 
-export function postMorningAction(chatId: string) {
-  return request<{ text: string; category: string; generatedAt: string }>('/ai/actions/morning', {
-    method: 'POST',
-    chatId,
-  })
-}
-
-export function postEveningAction(chatId: string) {
-  return request<{ text: string; category: string; generatedAt: string }>('/ai/actions/evening', {
-    method: 'POST',
-    chatId,
-  })
-}
-
 export function postAIChat(chatId: string, message: string) {
   return request<{
     session: { id: string }

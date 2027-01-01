@@ -26,6 +26,7 @@ interface SessionViewProps {
   embedded?: boolean
   errorMessage?: string | null
   loadingMessage?: string | null
+  focusAnswer?: boolean
   onAnswerChange: (value: string) => void
   onAnswerBlur?: () => void
   onNext: () => void
@@ -61,6 +62,7 @@ export function SessionView({
   embedded = false,
   errorMessage,
   loadingMessage,
+  focusAnswer,
   onAnswerChange,
   onAnswerBlur,
   onNext,
@@ -95,6 +97,7 @@ export function SessionView({
             onChange={onAnswerChange}
             onBlur={onAnswerBlur}
             onSubmit={onNext}
+            focusAnswer={focusAnswer}
           />
           {errorMessage ? (
             <div className="mt-3 px-1 py-1">
