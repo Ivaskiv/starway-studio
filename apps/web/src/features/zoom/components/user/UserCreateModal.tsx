@@ -3,6 +3,7 @@ import { BaseModal } from '@/features/modals/BaseModal';
 import { fmtDateTime, INDIVIDUAL_WEEKDAYS, toLocalDateKey, formatIndividualDate, formatIndividualTime } from '../../utils/userPanelPresentation';
 import { BOOKING_MENU_TEXT, INDIVIDUAL_BOOKING_TEXT } from '../../content/bookingLabels';
 import { KYIV_TIME_LABEL } from '../../utils/zoomDateTime.utils';
+import { IndividualTimePicker } from './IndividualTimePicker';
 import { AvailableSessionRow } from './UserSessionPieces';
 import { BattleCallSection } from '../battle/UserBattleSections';
 import type { UserZoomPanelModel } from '../../UserZoomPanel';
@@ -172,36 +173,15 @@ export function UserCreateModal({ model, groupNeedsFocus, onSelectGroup }: UserC
                           <p className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-3 text-sm text-white/55">На цю дату всі індивідуальні слоти зайняті.</p>
                         )}
                         {!isFetchingIndividualAvailability && !isIndividualAvailabilityError && individualFreeSlotCount > 0 && (
-                          <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" aria-label="Доступний час">
-                            {individualAvailability.map((slot) => {
-                              const selected = slot.available && individualTime === slot.scheduledAt;
-                              const time = formatIndividualTime(slot.scheduledAt);
-                              return (
-                                <button
-                                  key={slot.scheduledAt}
-                                  type="button"
-                                  disabled={!slot.available}
-                                  aria-label={slot.available ? time : `${time}, ${INDIVIDUAL_BOOKING_TEXT.busy}`}
-                                  aria-pressed={selected}
-                                  onClick={() => {
-                                    setIndividualTime(slot.scheduledAt);
-                                    setIndividualRequestError(null);
-                                  }}
-                                  className={[
-                                    'h-11 shrink-0 rounded-xl border px-4 text-sm font-semibold transition-colors',
-                                    !slot.available
-                                      ? 'cursor-not-allowed border-white/10 bg-white/[0.02] text-white/35'
-                                      : selected
-                                      ? 'border-sky-200 bg-slate-800 text-white'
-                                      : 'border-sky-300/25 bg-sky-500/10 text-sky-100 hover:bg-sky-500/20',
-                                  ].join(' ')}
-                                >
-                                  <span className={slot.available ? '' : 'line-through'}>{time}</span>
-                                  {!slot.available && <span className="block text-[10px] font-medium leading-3">{INDIVIDUAL_BOOKING_TEXT.busy}</span>}
-                                </button>
-                              );
-                            })}
-                          </div>
+                          <IndividualTimePicker
+                            key={individualDate}
+                            slots={individualAvailability}
+                            value={individualTime}
+                            onSelect={(scheduledAt) => {
+                              setIndividualTime(scheduledAt);
+                              setIndividualRequestError(null);
+                            }}
+                          />
                         )}
                         {individualCalendarGroupSessions
                           .filter((session) => toLocalDateKey(new Date(session.scheduledAt)) === individualDate)

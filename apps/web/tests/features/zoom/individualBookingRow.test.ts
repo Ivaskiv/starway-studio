@@ -8,10 +8,9 @@ const modal = readFileSync(join(process.cwd(), 'src/features/zoom/components/use
 const panel = readFileSync(join(process.cwd(), 'src/features/zoom/UserZoomPanel.tsx'), 'utf8')
 
 describe('individual booking time row', () => {
-  it('shows every slot in one scrollable row and shades the busy ones', () => {
-    expect(modal).toContain('overflow-x-auto')
-    expect(modal).toContain('disabled={!slot.available}')
-    expect(modal).toContain('INDIVIDUAL_BOOKING_TEXT.busy')
+  it('uses the day-part picker without side scrolling', () => {
+    expect(modal).toContain('<IndividualTimePicker')
+    expect(modal).not.toContain('overflow-x-auto')
     expect(modal).not.toContain('grid grid-cols-2 gap-2" aria-label="Доступний час"')
   })
 
@@ -20,7 +19,7 @@ describe('individual booking time row', () => {
   })
 
   it('has no technical failure wording', () => {
-    for (const text of Object.values(INDIVIDUAL_BOOKING_TEXT)) expect(text).not.toMatch(/Не вдалося/)
+    for (const text of Object.values(INDIVIDUAL_BOOKING_TEXT)) expect(JSON.stringify(text) ?? '').not.toMatch(/Не вдалося/)
   })
 })
 

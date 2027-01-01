@@ -124,6 +124,9 @@ export type IndividualAvailabilityCandidate = {
   scheduledAt: string;
   available: boolean;
   reason: string | null;
+  /** The whole occupied session that closes this start. */
+  busyFrom?: string;
+  busyTo?: string;
   /** The coach does not work that day: the request needs the coach's explicit consent. */
   dayOff?: true;
 };
@@ -454,6 +457,10 @@ function individualCandidateStarts(slots: AvailabilitySlot[], date: string, sour
   }))].sort((left, right) => left - right);
 }
 
+function busyInterval(from: Date, minutes: number) {
+  return { busyFrom: from.toISOString(), busyTo: new Date(from.getTime() + minutes * 60_000).toISOString() };
+}
+
 function evaluateIndividualCandidates(
   candidateStarts: number[],
   blocking: Awaited<ReturnType<typeof getBlockingCalendarEntries>>,
@@ -472,7 +479,10 @@ function evaluateIndividualCandidates(
         entry.scheduledAt,
         new Date(entry.scheduledAt.getTime() + sessionDurationMinutes(entry.requests) * 60_000),
       ));
-    if (session) return { scheduledAt: start.toISOString(), available: false, reason: sessionConflictReason() };
+    if (session) return {
+      scheduledAt: start.toISOString(), available: false, reason: sessionConflictReason(),
+      ...busyInterval(session.scheduledAt, sessionDurationMinutes(session.requests)),
+    };
     const request = blocking.requests.find((entry) =>
       (excludeCommerceRequestId === undefined || entry.id !== excludeCommerceRequestId)
       && commerceBlocksIndividualInventory(entry, now)
@@ -483,7 +493,7 @@ function evaluateIndividualCandidates(
         new Date(entry.scheduledAt.getTime() + INDIVIDUAL_DURATION_MINUTES * 60_000),
       ));
     return request
-      ? { scheduledAt: start.toISOString(), available: false, reason: 'Зайнято' }
+      ? { scheduledAt: start.toISOString(), available: false, reason: 'Зайнято', ...busyInterval(request.scheduledAt, INDIVIDUAL_DURATION_MINUTES) }
       : { scheduledAt: start.toISOString(), available: true, reason: null };
   });
 }

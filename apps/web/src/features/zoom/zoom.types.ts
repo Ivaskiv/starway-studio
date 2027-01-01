@@ -183,6 +183,9 @@ export interface IndividualAvailabilityCandidate {
   scheduledAt: string;
   available: boolean;
   reason: string | null;
+  /** The whole occupied session that closes this start. */
+  busyFrom?: string;
+  busyTo?: string;
 }
 
 export interface IndividualAvailabilitySummaryDay {
