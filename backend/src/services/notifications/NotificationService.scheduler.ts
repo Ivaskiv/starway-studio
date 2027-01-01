@@ -392,7 +392,7 @@ export abstract class NotificationServiceScheduler extends NotificationServiceQu
       title: handoffCopy.title,
       body: handoffCopy.body,
       templateKey: `session_handoff_${input.session}_${dateKey}`,
-      ctaText: input.session === 'morning' ? DAILY_REMINDER_BUTTONS.startMorning : DAILY_REMINDER_BUTTONS.answerEvening,
+      ctaText: input.session === 'morning' ? DAILY_REMINDER_BUTTONS.startMorning : DAILY_REMINDER_BUTTONS.answer,
       ctaUrl: miniAppUrl,
       ctaMode: 'web_app',
       data: {

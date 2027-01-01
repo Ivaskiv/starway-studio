@@ -52,4 +52,11 @@ describe('notification message copy', () => {
     expect(message.ctaActions).toBeUndefined()
     expect(message).toMatchObject({ title: 'Доброго ранку, Віра', ctaText: 'Почати ранок', ctaUrl: buildMiniAppStartUrl('ai_morning'), ctaMode: 'web_app' })
   })
+
+  it.each([NotificationEvent.DAILY_EVENING_DUE, NotificationEvent.AI_INACTIVE])('%s has one button that opens the question screen', async event => {
+    const message = await buildNotificationMessage(event, recipient, { openTask: 'Крок' })
+    expect(message).toMatchObject({ ctaText: 'Відповісти', ctaMode: 'web_app' })
+    expect(message.ctaUrl).toMatch(/startapp=ai_(morning|evening)$/)
+    expect(message.ctaActions).toBeUndefined()
+  })
 })

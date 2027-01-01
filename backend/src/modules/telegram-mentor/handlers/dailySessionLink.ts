@@ -10,7 +10,7 @@ import { openAppKeyboard } from '../keyboards.js'
 
 const SESSION_BUTTON: Record<DailyReminderSession, string> = {
   morning: DAILY_REMINDER_BUTTONS.startMorning,
-  evening: DAILY_REMINDER_BUTTONS.answerEvening,
+  evening: DAILY_REMINDER_BUTTONS.answer,
 }
 
 /** Day answers live in the app only: the bot always gives a button that opens the exact question screen. */

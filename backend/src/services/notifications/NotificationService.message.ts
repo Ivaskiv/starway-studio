@@ -12,7 +12,7 @@ import { FOCUS_DOJIM_TIMER_IDS } from '../../modules/subscriptions/payments/busi
 import { resolveAbTestFollowupCopy } from '@/products/ab-system/content/abTest.followups.js'
 import { AB_TEST_OPEN_FOCUS_BUTTON_TEXT, AB_TEST_SHOW_INSIDE_CTA_TEXT, type TelegramContentBlock, } from '@/products/ab-system/content/abTest.shared.js'
 import type { EventPayload } from './NotificationService.foundation.js'
-import { asString, buildMiniAppStartUrl, buildMentorTelegramActions, buildWeeklySummaryPayload } from './NotificationService.foundation.js'
+import { asString, buildMiniAppStartUrl, buildWeeklySummaryPayload } from './NotificationService.foundation.js'
 import { LEVEL_RULES, RHYTHM_MILESTONES } from '../../modules/gamification/gamification.rules.js'
 import { buildTelegramCard } from './NotificationService.telegram.js'
 import { resolveTelegramWebappBaseUrl } from '../../config/webapp.js'
@@ -142,7 +142,7 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
             intro: copy.intro,
             ...(openTask ? { facts: [buildOpenTaskLine(openTask)] } : {}),
           }),
-          ctaText: DAILY_REMINDER_BUTTONS.answerEvening,
+          ctaText: DAILY_REMINDER_BUTTONS.answer,
           ctaUrl: buildMiniAppStartUrl('ai_evening'),
           ctaMode: 'web_app',
         }
@@ -239,24 +239,16 @@ export async function buildNotificationMessage(event: NotificationEvent, user: D
           ],
         }
       }
-      case NotificationEvent.AI_INACTIVE:
-      {
+      case NotificationEvent.AI_INACTIVE: {
+        const kyivHour = Number(new Date().toLocaleString('en-GB', { timeZone: 'Europe/Kyiv', hour: '2-digit', hour12: false }))
+        const intro = 'Попередні записи збережено. Продовжити можна з одного короткого питання.'
         return {
-          title: 'Повернись в ABsystem',
-          body: 'Ти давно не поверталась до ABsystem. Обери, де зручно продовжити далі: у мініапі або прямо тут у Telegram.',
-          telegramHtml: buildTelegramCard({
-            title: 'Повернись в ABsystem',
-            intro: `${firstName}, твій ритм зараз стоїть без руху.`,
-            facts: [
-              'Продовжити можна в мініапі',
-              'Або прямо тут у Telegram',
-            ],
-            note: 'Повернись до одного наступного кроку, а не до хаосу.',
-          }),
-          ctaActions: buildMentorTelegramActions({
-            miniAppUrl: buildMiniAppStartUrl('ai'),
-            telegramCallback: 'continue_ai_mentor_chat',
-          }),
+          title: 'Повернення в ABsystem',
+          body: intro,
+          telegramHtml: buildTelegramCard({ title: 'Повернення в ABsystem', intro: `${firstName}, ${intro.charAt(0).toLowerCase()}${intro.slice(1)}` }),
+          ctaText: DAILY_REMINDER_BUTTONS.answer,
+          ctaUrl: buildMiniAppStartUrl(kyivHour >= 17 ? 'ai_evening' : 'ai_morning'),
+          ctaMode: 'web_app',
         }
       }
       case NotificationEvent.ABSYSTEM_COMEBACK:

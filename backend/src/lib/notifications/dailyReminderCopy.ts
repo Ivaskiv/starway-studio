@@ -43,8 +43,6 @@ export const DAILY_SESSION_OPEN_COPY: Record<DailyReminderSession, string> = {
 
 /** Button labels of the daily reminders. */
 export const DAILY_REMINDER_BUTTONS = {
-  replyHere: 'Відповісти тут',
-  openApp: 'У застосунку',
   startMorning: 'Почати ранок',
-  answerEvening: 'Відповісти',
+  answer: 'Відповісти',
 } as const

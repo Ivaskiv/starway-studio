@@ -1,6 +1,5 @@
 import { NotificationChannel, type Prisma, type Notification, NotificationStatus, NotificationType, type NotificationJob, type User, } from '@starway/db/prisma-client'
 import { NotificationEvent } from './NotificationEvent.js'
-import { DAILY_REMINDER_BUTTONS } from '../../lib/notifications/dailyReminderCopy.js'
 import { buildTelegramDeepLink } from '../../modules/deeplinks/service.js'
 import { TelegramConversationRenderer } from '../../modules/telegram-mentor/conversation/renderers/telegramConversationRenderer.js'
 
@@ -101,26 +100,6 @@ export function buildMiniAppStartUrl(startapp: string) {
   const url = new URL(DEFAULT_MINIAPP_URL)
   url.searchParams.set('startapp', startapp)
   return url.toString()
-}
-
-/** Comeback message: continue the conversation in the chat or in the app. */
-export function buildMentorTelegramActions(input: {
-  miniAppUrl: string
-  telegramCallback: string
-}) {
-  return [
-    {
-      text: DAILY_REMINDER_BUTTONS.replyHere,
-      url: input.telegramCallback,
-      mode: 'callback' as const,
-    },
-    {
-      text: DAILY_REMINDER_BUTTONS.openApp,
-      url: input.miniAppUrl,
-      mode: 'web_app' as const,
-      row: 1,
-    },
-  ]
 }
 
 export function toPersistedJobPayload(payload: unknown): PersistedJobPayload {
