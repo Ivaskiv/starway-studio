@@ -335,6 +335,8 @@ export async function notifyAssignedPrivateSession(input: {
   userId: string
   checkoutUrl: string
   origin: 'user_approved' | 'coach_created'
+  /** False when the coach already sees the result on the card whose button they pressed. */
+  notifyCoach?: boolean
 }): Promise<void> {
   const [session, commerceRequest] = await Promise.all([
     prisma.zoomSession.findUnique({
@@ -392,7 +394,7 @@ export async function notifyAssignedPrivateSession(input: {
       : null,
   ])
   const userChatId = user?.telegramChatId ?? user?.telegramLinks[0]?.chatId ?? null
-  const coachChatId = session.expertId ? await resolveCoachChatId(session.expertId) : null
+  const coachChatId = session.expertId && input.notifyCoach !== false ? await resolveCoachChatId(session.expertId) : null
   const date = session.scheduledAt.toLocaleDateString('uk-UA', {
     timeZone: 'Europe/Kyiv', day: '2-digit', month: 'long', year: 'numeric',
   })

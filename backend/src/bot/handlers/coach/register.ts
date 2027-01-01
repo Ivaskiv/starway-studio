@@ -806,6 +806,7 @@ export function registerCoachBotHandlers(telegramBot: Telegraf): void {
           userId: approval.request.requesterUserId,
           checkoutUrl: approval.checkoutUrl,
           origin: 'user_approved',
+          notifyCoach: false,
         })
         await showIndividualTicketDecision(ctx, ticket.requestId, 'awaiting_payment')
         return ctx.answerCbQuery('Сесію підтверджено')

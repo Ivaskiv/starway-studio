@@ -213,4 +213,29 @@ describe('private booking commerce request', () => {
       expect.anything(),
     )
   })
+  it('skips the second coach message after the coach confirmed on the card, but not after the client agreed', async () => {
+    vi.stubEnv('TEST_COACH_MENTOR_TELEGRAM_ID', 'coach-chat')
+    prisma.zoomSession.findUnique.mockResolvedValue({
+      id: 'session-1', expertId: 'expert-1', topic: 'Індивідуальна сесія', scheduledAt: new Date(Date.now() + 86400000),
+    })
+    prisma.zoomCommerceRequest.findUnique.mockResolvedValue({
+      id: 'request-1', kind: 'INDIVIDUAL', status: 'APPROVED_PENDING_PAYMENT', requesterUserId: 'user-1',
+      zoomSessionId: 'session-1', amount: 60, currency: 'EUR', checkoutOrderReference: null,
+    })
+    prisma.user.findUnique.mockResolvedValue({ firstName: 'V3', lastName: null, telegramChatId: 'chat-1', telegramLinks: [] })
+    const input = {
+      commerceRequestId: 'request-1', sessionId: 'session-1', userId: 'user-1',
+      checkoutUrl: 'https://checkout.example', origin: 'user_approved' as const,
+    }
+    const recipients = () => mockSendDedupedTelegramMessage.mock.calls.map(([chatId]) => chatId)
+
+    mockSendDedupedTelegramMessage.mockClear()
+    await notifyAssignedPrivateSession({ ...input, notifyCoach: false })
+    expect(recipients()).toEqual(['chat-1'])
+
+    mockSendDedupedTelegramMessage.mockClear()
+    await notifyAssignedPrivateSession(input)
+    expect(recipients()).toEqual(['chat-1', 'coach-chat'])
+    vi.unstubAllEnvs()
+  })
 })
