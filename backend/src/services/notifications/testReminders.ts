@@ -8,6 +8,7 @@ import {
   MORNING_RHYTHM_TEST_PREFIX,
   type MorningFacts,
 } from '../../lib/notifications/morningMessage.content.js'
+import { isTestAccount } from '../../modules/subscriptions/payments/test-payer.js'
 import { replyWithTelegramMessage } from '../../lib/telegram/messageFormatter.js'
 import { buildMicroTaskReminder } from './microTaskReminder.js'
 import { NotificationEvent } from './NotificationEvent.js'
@@ -34,10 +35,14 @@ const MORNING_SAMPLES: ReadonlyArray<{ label: string; facts: Partial<MorningFact
   { label: 'три ранки тиші', facts: { askRhythm: true } },
 ]
 
-/** Only a super admin, only in the private chat where the command was typed. */
-export async function mayTestReminders(ctx: Context): Promise<boolean> {
+/**
+ * Only in the private chat where the command was typed: a super admin and, when `testAccounts` is set, the developer's
+ * test accounts. The coach bot must not set it, because its samples hold real numbers.
+ */
+export async function mayTestReminders(ctx: Context, options: { testAccounts?: boolean } = {}): Promise<boolean> {
   const telegramId = String(ctx.from?.id ?? '').trim()
   if (!telegramId || ctx.chat?.type !== 'private') return false
+  if (options.testAccounts && isTestAccount(telegramId)) return true
   const user = await prisma.user.findFirst({
     where: { role: 'SUPERADMIN', deletedAt: null, OR: [{ telegramUserId: telegramId }, { telegramChatId: telegramId }] },
     select: { id: true },

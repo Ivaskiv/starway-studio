@@ -207,7 +207,7 @@ export async function registerMentorBot(
   }
 
    bot.command(TEST_REMINDERS_COMMAND, async (ctx) => {
-   if (!(await mayTestReminders(ctx))) return
+   if (!(await mayTestReminders(ctx, { testAccounts: true }))) return
    await replyWithSamples(ctx, await buildUserReminderSamples())
    })
 

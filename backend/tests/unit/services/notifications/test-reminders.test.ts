@@ -34,3 +34,12 @@ it('replies with every variant in the same chat and marks each as a test', async
   expect(context.reply).toHaveBeenCalledTimes(9)
   for (const [text] of context.reply.mock.calls) expect(text).toMatch(/^🧪 Тест \d\/9/)
 })
+
+it('lets a named test account in only where the caller allows it', async () => {
+  vi.stubEnv('TEST_PAYER_TELEGRAM_IDS', '42')
+  mocks.findUser.mockResolvedValue(null)
+  expect(await mayTestReminders(ctx('private') as never, { testAccounts: true })).toBe(true)
+  expect(await mayTestReminders(ctx('supergroup') as never, { testAccounts: true })).toBe(false)
+  expect(await mayTestReminders(ctx('private') as never)).toBe(false)
+  vi.unstubAllEnvs()
+})
