@@ -46,7 +46,7 @@ it('tells the client once that the coach declined and offers another time', asyn
   expect(mocks.sendUser).toHaveBeenCalledTimes(2)
   const [chatId, text, options] = mocks.sendUser.mock.calls[1]!
   expect(chatId).toBe('7')
-  expect(text).toMatch(/не зможе провести сесію[\s\S]*15:00/)
+  expect(text).toMatch(/Відповідь на твій запит[\s\S]*15:00[\s\S]*не зможе провести сесію/)
   expect(JSON.stringify(options)).toContain('change=r')
   expect(mocks.send).not.toHaveBeenCalled()
 })

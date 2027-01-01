@@ -40,8 +40,16 @@ export function getDailySessionState({ completed, hasAnswers, dayKey, todayKey, 
   return { label: hasAnswers ? 'У процесі' : 'Очікує відповіді', tone: STATUS_TONES.awaiting }
 }
 
+const ukPlural = new Intl.PluralRules('uk')
+
+/** «1 подія, 2 події, 5 подій», also right for 21 and 22. */
+export function countLabel(count: number, one: string, few: string, many: string): string {
+  const form = ukPlural.select(count)
+  return `${count} ${form === 'one' ? one : form === 'few' ? few : many}`
+}
+
 export function getUserDayCountLabel(count: number): string {
-  return `${count} ${count === 1 ? 'сесія' : count >= 2 && count <= 4 ? 'сесії' : 'сесій'}`
+  return countLabel(count, 'сесія', 'сесії', 'сесій')
 }
 
 export function routeUserBookingAttempt({

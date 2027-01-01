@@ -4,6 +4,7 @@
 import { resolveUserLifecycle } from '@/modules/users/runtime/resolveUserLifecycle.js'
 import { aiSellerContent } from '@/products/ab-system/content/abTest.aiSeller.js'
 import type { Prisma } from '@starway/db/prisma-client'
+import { GROUP_PRACTICE_WHERE } from '../../modules/zoom/shared/zoom.session-selection.js'
 import { prisma } from '../../db/client.js'
 import { daysBetween,ensureNotificationPreferenceTableAvailability,getEndOfUtcDay,getSettingsObject,getStartOfUtcDay,readTimestamp,sendAiSellerTelegramMessage } from './common.js'
 
@@ -244,7 +245,7 @@ export async function aiSellerFocusDojimBeforeZoom2Cron(): Promise<void> {
     : new Map<string, number>()
 
   const nextZoom = await prisma.zoomSession.findFirst({
-    where: { scheduledAt: { gt: now } },
+    where: { scheduledAt: { gt: now }, status: 'SCHEDULED', ...GROUP_PRACTICE_WHERE },
     orderBy: { scheduledAt: 'asc' },
     select: { scheduledAt: true },
   })

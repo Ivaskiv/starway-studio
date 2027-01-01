@@ -1,3 +1,4 @@
+import { countLabel } from './userSessionPresentation'
 import { CalendarDays, ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState, type DragEvent, type TouchEvent } from 'react'
 import type { ZoomCalendarSession } from '../../zoom.types'
@@ -35,6 +36,16 @@ function getDayIndicatorTone(sessions: ZoomCalendarSession[]): string {
   if (sessions.some((session) => session.status === 'ACTIVE' || session.commerceStatus === 'PAID')) return 'bg-emerald-400'
   if (sessions.some((session) => session.status === 'SCHEDULED')) return 'bg-sky-400'
   return 'bg-slate-400/70'
+}
+
+/** A free slot is an offer, not a booking, so the coach sees them counted apart. */
+export function getCoachDayCountLabel(sessions: ZoomCalendarSession[]): string {
+  const free = sessions.filter((session) => session.isDisposableIndividualSlot === true).length
+  const booked = sessions.length - free
+  return [
+    booked > 0 || free === 0 ? countLabel(booked, 'запис', 'записи', 'записів') : null,
+    free > 0 ? countLabel(free, 'вільний слот', 'вільні слоти', 'вільних слотів') : null,
+  ].filter(Boolean).join(' · ')
 }
 
 function canProposeReschedule(session: ZoomCalendarSession): boolean {
@@ -256,7 +267,7 @@ export function CoachWeeklyDiary({ days, archivedSessions = [], onSelectSession,
         >
           <div className={`flex min-h-12 items-center gap-2 rounded-xl border px-3 py-2 transition ${isSelected ? 'border-sky-400/70 bg-sky-500/15 shadow-[inset_0_1px_12px_rgba(56,189,248,0.08)]' : 'border-sky-400/10 bg-slate-900/55'}`} data-coach-day-selected={isSelected || undefined}>
             <button type="button" onClick={() => day.sessions.length > 0 && toggleDay(day.key)} aria-expanded={day.sessions.length > 0 ? isExpanded : undefined} aria-controls={`coach-day-sessions-${day.key}`} data-coach-day-header={day.key} className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400">
-              <span className="min-w-0"><span className="block text-sm font-semibold text-white">{UK_DAY_LONG[day.label]} · {day.dateLabel}</span><span className="mt-0.5 block text-[10px] font-medium text-sky-100/60">{day.sessions.length} {day.sessions.length === 1 ? 'запис' : day.sessions.length >= 2 && day.sessions.length <= 4 ? 'записи' : 'записів'}</span><span className="sr-only">{day.availability?.windows.length ? `ON · ${day.availability.windows.map((slot) => `${String(slot.hour).padStart(2, '0')}:${String(slot.minute).padStart(2, '0')}–${String(slot.endHour ?? slot.hour + 1).padStart(2, '0')}:${String(slot.endMinute ?? slot.minute).padStart(2, '0')}`).join(', ')}` : 'OFF'}</span></span>
+              <span className="min-w-0"><span className="block text-sm font-semibold text-white">{UK_DAY_LONG[day.label]} · {day.dateLabel}</span><span className="mt-0.5 block text-[10px] font-medium text-sky-100/60">{getCoachDayCountLabel(day.sessions)}</span><span className="sr-only">{day.availability?.windows.length ? `ON · ${day.availability.windows.map((slot) => `${String(slot.hour).padStart(2, '0')}:${String(slot.minute).padStart(2, '0')}–${String(slot.endHour ?? slot.hour + 1).padStart(2, '0')}:${String(slot.endMinute ?? slot.minute).padStart(2, '0')}`).join(', ')}` : 'OFF'}</span></span>
               {day.sessions.length > 0 && <span className="flex items-center gap-2 text-xs font-semibold text-sky-100/75"><span>{day.sessions.length}</span><ChevronDown className={`h-4 w-4 transition-transform ${isExpanded ? 'rotate-180' : ''}`} aria-hidden="true" /></span>}
             </button>
             {canManageZoom && (day.sessions.length > 0 || Boolean(day.availability?.windows.length)) ? <button type="button" onClick={() => onCreateSession(day.date)} aria-label={`Додати сесію ${day.key}`} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-sky-400 bg-gradient-to-b from-sky-400 to-sky-700 text-white shadow-[inset_0_1px_5px_rgba(255,255,255,0.35)]"><Plus className="h-5 w-5" /></button> : <button type="button" aria-label={`Переглянути день ${day.key}`} aria-expanded={expandedEmptyDay === day.key} onClick={() => setExpandedEmptyDay(expandedEmptyDay === day.key ? null : day.key)} className="flex h-8 w-8 shrink-0 items-center justify-center text-sky-100/70"><ChevronRight className="h-4 w-4" /></button>}

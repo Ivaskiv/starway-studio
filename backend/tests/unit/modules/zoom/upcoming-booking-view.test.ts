@@ -48,7 +48,7 @@ describe('getUpcomingZoomBookingView', () => {
         status: 'SCHEDULED',
         OR: [
           { requests: { path: ['type'], equals: 'group_practice' } },
-          { type: 'GROUP' },
+          { type: 'GROUP', NOT: { requests: { path: ['type'], equals: 'individual' } } },
         ],
       },
       include: {

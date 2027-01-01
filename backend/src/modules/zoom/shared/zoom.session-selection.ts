@@ -1,4 +1,4 @@
-import type { ZoomSessionType } from '@starway/db/prisma-client'
+import type { Prisma, ZoomSessionType } from '@starway/db/prisma-client'
 import { KYIV_TIME_ZONE } from './zoom.time.utils.js'
 
 export function getKyivDateKey(date: Date): string {
@@ -27,6 +27,17 @@ export function resolveRequestedSessionType(requests: unknown): string | null {
 export function isGroupPracticeRequest(requests: unknown): boolean {
   return resolveRequestedSessionType(requests) === 'group_practice'
 }
+
+/**
+ * Group practices only. Older individual slots still carry GROUP in the enum column,
+ * so their own request type has the final word.
+ */
+export const GROUP_PRACTICE_WHERE = {
+  OR: [
+    { requests: { path: ['type'], equals: 'group_practice' } },
+    { type: 'GROUP', NOT: { requests: { path: ['type'], equals: 'individual' } } },
+  ],
+} satisfies Prisma.ZoomSessionWhereInput
 
 export function isKyivMonday(date: Date): boolean {
   return new Intl.DateTimeFormat('en-US', {

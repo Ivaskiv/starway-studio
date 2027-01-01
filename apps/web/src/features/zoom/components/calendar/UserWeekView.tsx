@@ -7,7 +7,7 @@ import { isToday } from '../../zoom.utils'
 
 import { UK_DAY_SHORT } from './calendarDates'
 import type { UserDailyCycle } from './UserDayEvents'
-import { getUserDayCountLabel } from './userSessionPresentation'
+import { countLabel, getUserDayCountLabel } from './userSessionPresentation'
 
 export interface UserWeekDay {
   day: Date
@@ -81,7 +81,7 @@ export function UserWeekView({
               <section key={key} ref={(node) => { daySectionRefs.current[key] = node }} tabIndex={-1} data-zoom-week-day={UK_DAY_SHORT[index]} data-user-week-date={key} className="scroll-mt-3 focus:outline-none">
                 <div className={['flex min-h-12 items-center rounded-xl border px-3 py-2 transition', isSelected ? 'border-sky-400/70 bg-sky-500/15 shadow-[inset_0_1px_12px_rgba(56,189,248,0.08)]' : 'border-sky-400/10 bg-slate-900/55'].join(' ')} data-user-day-selected={isSelected || undefined}>
                   <button type="button" onClick={() => toggleUserDay(key)} aria-expanded={isExpanded} aria-controls={'user-day-sessions-' + key} data-user-day-header={key} className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400">
-                    <span className="min-w-0"><span className="block text-sm font-semibold text-white">{UK_DAY_SHORT[index]} · {day.getDate()}.{String(day.getMonth() + 1).padStart(2, '0')}{today ? ' · Сьогодні' : ''}</span><span className="mt-0.5 block text-[10px] font-medium text-sky-100/60">{checkingDaily ? 'Перевірка доступу' : tasks.length || (isSelected && dailyCycle) ? `${count} подій` : getUserDayCountLabel(daySessions.length)}</span></span>
+                    <span className="min-w-0"><span className="block text-sm font-semibold text-white">{UK_DAY_SHORT[index]} · {day.getDate()}.{String(day.getMonth() + 1).padStart(2, '0')}{today ? ' · Сьогодні' : ''}</span><span className="mt-0.5 block text-[10px] font-medium text-sky-100/60">{checkingDaily ? 'Перевірка доступу' : tasks.length || (isSelected && dailyCycle) ? countLabel(count, 'подія', 'події', 'подій') : getUserDayCountLabel(daySessions.length)}</span></span>
                     <span className="flex shrink-0 items-center gap-2 text-xs font-semibold text-sky-100/75"><span>{checkingDaily ? '…' : count}</span><ChevronDown className={['h-4 w-4 transition-transform', isExpanded ? 'rotate-180' : ''].join(' ')} aria-hidden="true" /></span>
                   </button>
                 </div>

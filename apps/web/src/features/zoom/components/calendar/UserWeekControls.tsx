@@ -43,7 +43,7 @@ export function UserWeekNav({ weekLabel: userWeekLabel, currentDate, setCurrentD
         <button
           type="button"
           onClick={() => setCurrentDate(new Date())}
-          className="flex h-8 flex-shrink-0 items-center gap-1.5 rounded-lg border border-sky-300/25 bg-sky-500/12 px-2.5 text-[11px] font-semibold text-sky-100 transition-colors hover:bg-sky-500/18"
+          className="flex h-8 flex-shrink-0 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.035] px-2.5 text-[11px] font-semibold text-white/75 transition-colors hover:bg-white/[0.07] hover:text-white"
         >
           СЬОГОДНІ
         </button>
@@ -82,15 +82,15 @@ export function UserWeekSelector({ weekDays, currentDate, presentationMode, onPr
   return (
       <>
         <div className="grid grid-cols-3 rounded-xl border border-sky-400/20 bg-slate-950/55 p-1" role="group" aria-label="Режим календаря" data-user-calendar-modes="true">
-          {([['week', 'ТИЖДЕНЬ'], ['day', 'ДЕНЬ'], ['list', 'СПИСОК']] as const).map(([presentationMode, label]) => (
+          {([['week', 'ТИЖДЕНЬ'], ['day', 'ДЕНЬ'], ['list', 'СПИСОК']] as const).map(([mode, label]) => (
             <button
-              key={presentationMode}
+              key={mode}
               type="button"
-              onClick={() => onPresentationModeChange(presentationMode)}
-              aria-pressed={presentationMode === presentationMode}
+              onClick={() => onPresentationModeChange(mode)}
+              aria-pressed={presentationMode === mode}
               className={[
                 'rounded-lg px-2 py-2 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400',
-                presentationMode === presentationMode
+                presentationMode === mode
                   ? 'bg-sky-500/20 text-sky-50 shadow-[inset_0_0_0_1px_rgba(56,189,248,0.8)]'
                   : 'text-sky-100/65 hover:bg-white/[0.04]',
               ].join(' ')}

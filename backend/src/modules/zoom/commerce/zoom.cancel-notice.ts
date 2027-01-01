@@ -53,10 +53,17 @@ export async function notifyClientRequestRejected(requestId: string): Promise<vo
     const chatId = request.requester.telegramChatId ?? request.requester.telegramLinks[0]?.chatId
     if (!chatId) return
 
+    const context = await prisma.event.findUnique({ where: { id: `zoom-context:${requestId}` }, select: { payload: true } })
+    const question = (context?.payload as { questionText?: string } | undefined)?.questionText?.trim()
+    // The person's own request comes first: an answer without the question is unclear.
     const delivered = await sendUserTelegramMessage(String(chatId), [
-      bold('Коуч не зможе провести сесію в цей час'),
-      blockquote(`Індивідуальна сесія\n${formatWhen(request.scheduledAt)} за Києвом`),
-      'Твоє питання збережено. Обери інший час, який тобі підходить.',
+      bold('Відповідь на твій запит'),
+      blockquote([
+        'Індивідуальна сесія',
+        `${formatWhen(request.scheduledAt)} за Києвом`,
+        ...(question ? [`Питання: ${question}`] : []),
+      ].join('\n')),
+      'Коуч не зможе провести сесію в цей час. Обери інший, який тобі підходить. Питання вже збережено.',
     ].join('\n\n'), {
       parse_mode: 'HTML',
       reply_markup: { inline_keyboard: [[{

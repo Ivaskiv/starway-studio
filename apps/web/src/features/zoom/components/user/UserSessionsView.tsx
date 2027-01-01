@@ -139,11 +139,12 @@ function SessionFilterIcons({ model }: { model: UserZoomPanelModel }) {
             aria-label={`${label}: ${count}`}
             aria-pressed={active}
             onClick={() => setMySessionsFilter(id)}
-            className={`relative flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${active
-              ? 'border-[rgba(var(--accent-soft-rgb),0.7)] text-[var(--text-primary)]'
-              : 'border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}
+            className={`relative flex h-8 items-center justify-center gap-1.5 rounded-full border transition-colors ${active
+              ? 'border-[rgba(var(--accent-soft-rgb),0.7)] bg-[rgba(var(--accent-soft-rgb),0.18)] px-3 text-[var(--text-primary)]'
+              : 'w-8 border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}
           >
             <Icon aria-hidden="true" className="h-4 w-4" />
+            {active && <span className="text-[11px] font-semibold">{label}</span>}
             {count > 0 && (
               <span className="absolute -right-1 -top-1 min-w-4 rounded-full border border-[var(--border)] bg-[var(--surface)] px-1 text-[9px] leading-4 text-[var(--text-secondary)]">{count}</span>
             )}

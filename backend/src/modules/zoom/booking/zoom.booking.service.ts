@@ -2,7 +2,7 @@ import { hasPaidIndividualParticipation, isLegacyIndividualSession } from '../co
 import { ZoomSessionType, ZoomStatus, type Prisma } from '@starway/db/prisma-client'
 import { prisma } from '../../../db/client.js'
 import { getUserAccessState } from '../../subscriptions/payments/focus-access.js'
-import { selectTrialZoomEligibleSession } from '../shared/zoom.session-selection.js'
+import { GROUP_PRACTICE_WHERE, selectTrialZoomEligibleSession } from '../shared/zoom.session-selection.js'
 import type { ZoomSessionAttendee } from '../types.js'
 
 function isGroupPracticeSession(session: {
@@ -93,10 +93,7 @@ export async function getUpcomingZoomBookingView(userId: string) {
     where: {
       scheduledAt: { gte: new Date() },
       status: ZoomStatus.SCHEDULED,
-      OR: [
-        { requests: { path: ['type'], equals: 'group_practice' } },
-        { type: ZoomSessionType.GROUP },
-      ],
+      ...GROUP_PRACTICE_WHERE,
     },
     include: {
       _count: { select: { attendees: true } },
@@ -312,10 +309,7 @@ export async function assertCanBookGroupPracticeSession(args: {
       where: {
         status: ZoomStatus.SCHEDULED,
         scheduledAt: { gte: new Date() },
-        OR: [
-          { type: ZoomSessionType.GROUP },
-          { requests: { path: ['type'], equals: 'group_practice' } },
-        ],
+        ...GROUP_PRACTICE_WHERE,
       },
       select: {
         id: true,
@@ -447,10 +441,7 @@ export async function autoBookAllUpcomingGroupSessions(
     where: {
       status: ZoomStatus.SCHEDULED,
       scheduledAt: { gte: new Date() },
-      OR: [
-        { type: ZoomSessionType.GROUP },
-        { requests: { path: ['type'], equals: 'group_practice' } },
-      ],
+      ...GROUP_PRACTICE_WHERE,
     },
     select: { id: true },
     orderBy: { scheduledAt: 'asc' },
