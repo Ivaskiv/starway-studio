@@ -1,3 +1,4 @@
+vi.mock('@/features/subscription/components/TestPaymentButton', () => ({ TestPaymentButton: () => null }))
 vi.mock('@/features/daily-cycle/services/daily.api', () => ({
   useGetDailyHistoryQuery: () => ({ data: undefined }),
 }))

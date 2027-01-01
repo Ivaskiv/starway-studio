@@ -7,6 +7,7 @@ import { markWelcomeTestPaymentPending } from "../../../products/absystem/config
 import { coachBot } from "../../../lib/telegram.js"
 import { trackEvent } from "../../events/service.js"
 import { resolveUserState } from "../../telegram-mentor/handlers/start.js"
+import { TEST_PAYMENT_AMOUNT_UAH } from '../payments/test-payer.js'
 import { buildEcosystemPaymentCheckoutSession, resolveEcosystemPaymentPlan, type EcosystemPaymentPlanId } from "../payments/business/service.js"
 import { createWayForPayCheckout } from "../payments/wayforpay/checkout.js"
 import { readWayForPayCredentials } from "../payments/wayforpay/service.js"
@@ -70,14 +71,18 @@ export async function initiateSubscriptionPaymentHandler(req: AuthenticatedReque
         hasCallbackUrl: Boolean(process.env.WAYFORPAY_CALLBACK_URL),
       })
 
+      const testPayment = req.body?.testPayment === true
+      const amount = testPayment ? TEST_PAYMENT_AMOUNT_UAH : plan.amount
       let checkout: Awaited<ReturnType<typeof buildEcosystemPaymentCheckoutSession>>
       try {
         checkout = await buildEcosystemPaymentCheckoutSession('focus', planId, userId, {
           source,
           targetPath: targetPath || undefined,
+          ...(testPayment && { testPayment: true as const }),
         })
       } catch (err) {
         const reason = err instanceof Error ? err.message : String(err)
+        if (reason === 'TEST_PAYMENT_FORBIDDEN') return res.status(403).json({ error: 'forbidden' })
         console.error('[PAYMENT_INIT] ❌ Failed to build checkout URL', { reason })
         return res.status(500).json({ error: 'payment_not_configured', reason })
       }
@@ -104,7 +109,7 @@ export async function initiateSubscriptionPaymentHandler(req: AuthenticatedReque
         payload: {
           productId: 'focus',
           planCode: planId,
-          amount: plan.amount,
+          amount,
           orderReference,
           linkToken: linkToken || null,
         },
@@ -114,7 +119,7 @@ export async function initiateSubscriptionPaymentHandler(req: AuthenticatedReque
         ok: true,
         productId: 'focus',
         planCode: planId,
-        amount: plan.amount,
+        amount,
         currency: 'UAH',
         checkoutUrl: checkout.checkoutUrl,
         paymentUrl: checkout.checkoutUrl,

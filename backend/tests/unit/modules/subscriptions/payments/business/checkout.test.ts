@@ -9,9 +9,11 @@ const mockTxFocus = vi.fn()
 const mockTxPaidFocus = vi.fn()
 const mockTxHistory = vi.fn()
 const mockTxCredit = vi.fn()
+const mockUser = vi.fn()
 
 vi.mock('@/db/client.js', () => ({
   prisma: {
+    user: { findUnique: (...args: unknown[]) => mockUser(...args) },
     productSubscription: {
       findFirst: (...args: unknown[]) => mockProductSubscriptionFindFirst(...args),
     },
@@ -73,6 +75,36 @@ describe('buildEcosystemPaymentCheckoutSession', () => {
     process.env.PUBLIC_API_URL = 'https://api.starway.test'
     process.env.PUBLIC_FRONTEND_URL = 'https://app.starway.test'
     process.env.WAYFORPAY_CALLBACK_URL = 'https://api.starway.test/api/subscriptions/payments/wayforpay/callback'
+  })
+
+  it('opens a 1 UAH FOCUS checkout only for an approved test payer', async () => {
+    vi.stubEnv('TEST_PAYER_TELEGRAM_IDS', '555, 777')
+    try {
+      mockCheckoutSessionFindFirst.mockResolvedValue(null)
+      mockBuildPaymentRequest.mockImplementation((input: unknown) => ({ ...(input as object) }))
+      mockBuildShortWayForPayCheckoutUrl.mockResolvedValue('https://checkout.example/test')
+      const payer = { role: 'USER', deletedAt: null, telegramUserId: '777' }
+      mockUser.mockResolvedValue(payer)
+      await buildEcosystemPaymentCheckoutSession('focus', '1month', userId, { testPayment: true })
+      expect(mockBuildPaymentRequest).toHaveBeenLastCalledWith(expect.objectContaining({ productId: 'focus', amount: 1, product_price: [1] }))
+      expect(mockCheckoutSessionFindFirst).toHaveBeenLastCalledWith(expect.objectContaining({ where: expect.objectContaining({ amount: 1 }) }))
+
+      await buildEcosystemPaymentCheckoutSession('focus', '1month', userId)
+      expect(mockBuildPaymentRequest).toHaveBeenLastCalledWith(expect.objectContaining({ amount: 780 }))
+
+      const built = mockBuildPaymentRequest.mock.calls.length
+      for (const user of [
+        { ...payer, telegramUserId: '888' },
+        { ...payer, telegramUserId: null },
+        { ...payer, role: 'SUPERADMIN', deletedAt: new Date() },
+      ]) {
+        mockUser.mockResolvedValue(user)
+        await expect(buildEcosystemPaymentCheckoutSession('focus', '1month', userId, { testPayment: true })).rejects.toThrow('TEST_PAYMENT_FORBIDDEN')
+      }
+      mockUser.mockResolvedValue(payer)
+      await expect(buildEcosystemPaymentCheckoutSession('absystem_ai', '1year', userId, { testPayment: true })).rejects.toThrow('TEST_PAYMENT_FORBIDDEN')
+      expect(mockBuildPaymentRequest).toHaveBeenCalledTimes(built)
+    } finally { vi.unstubAllEnvs() }
   })
 
   it('persists server-owned promotion identity before exposing its checkout URL', async () => {

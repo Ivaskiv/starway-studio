@@ -8,6 +8,7 @@ import {
   activateSubscriptionGrantHandler,
   activateSuperadminPaymentTestHandler,
   getFocusSimulationHandler,
+  getTestPaymentHandler,
   activateFocusSimulationHandler,
   getSubscriptionStatus,
   initiateSubscriptionPaymentHandler,
@@ -34,6 +35,7 @@ router.post('/payments/wayforpay/initiate', authRequired, initiateSubscriptionPa
 router.post('/payments/wayforpay/report-issue', authRequired, reportFocusPaymentIssueHandler);
 router.post('/test/superadmin/trial', authRequired, startSuperadminTrialTestHandler);
 router.post('/test/superadmin/payment', authRequired, activateSuperadminPaymentTestHandler);
+router.get('/test/payment', authRequired, getTestPaymentHandler);
 router.get('/test/focus', authRequired, getFocusSimulationHandler);
 router.post('/test/focus', authRequired, activateFocusSimulationHandler);
 

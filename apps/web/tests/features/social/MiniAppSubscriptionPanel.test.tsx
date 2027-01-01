@@ -2,6 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 
+vi.mock('@/features/subscription/components/TestPaymentButton', () => ({ TestPaymentButton: () => null }))
 vi.mock('@/app/hooks', () => ({ useAppSelector: () => ({ id: 'admin' }) }))
 vi.mock('@/features/auth/hooks/useSystemState', () => ({ useSystemState: () => ({ accessControl: {}, subscription: null }) }))
 vi.mock('@/features/auth/services/auth.slice', () => ({ selectCurrentUser: vi.fn() }))

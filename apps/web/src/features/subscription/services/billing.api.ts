@@ -103,6 +103,10 @@ export const billingApi = api.injectEndpoints({
       }),
       invalidatesTags: ['Subscription', 'Payment'],
     }),
+    getTestPayment: builder.query<{ available: boolean }, void>({
+      query: () => '/subscriptions/test/payment',
+      providesTags: ['Subscription'],
+    }),
     createProductPayment: builder.mutation<
       (
       {
@@ -119,7 +123,7 @@ export const billingApi = api.injectEndpoints({
         orderReference?: string
       }
       ),
-      { productId: string; planCode: string; linkToken?: string; source?: 'web' | 'telegram'; targetPath?: string }
+      { productId: string; planCode: string; linkToken?: string; source?: 'web' | 'telegram'; targetPath?: string; testPayment?: true }
     >({
       query: (body) => ({
         url: '/subscriptions/payments/wayforpay/initiate',
@@ -157,5 +161,6 @@ export const {
   useCreatePaymentMutation,
   useCreateProductPaymentMutation,
   useGetSubscriptionQuery,
+  useGetTestPaymentQuery,
   useReportFocusPaymentIssueMutation,
 } = billingApi

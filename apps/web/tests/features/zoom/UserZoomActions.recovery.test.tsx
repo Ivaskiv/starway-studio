@@ -7,6 +7,7 @@ import { readCalendarSource } from './calendarSource'
 
 import type { ZoomCalendarSession } from '@/features/zoom/zoom.types'
 
+vi.mock('@/features/subscription/components/TestPaymentButton', () => ({ TestPaymentButton: () => null }))
 vi.mock('@/features/daily-cycle/services/daily.api', () => ({
   useGetDailyHistoryQuery: () => ({ data: undefined }),
 }))

@@ -5,7 +5,8 @@ import { invalidateFunnelStage } from "../../../lib/funnel/getUserFunnelStage.js
 import { trackEvent } from "../../events/service.js"
 import { syncLifecycleForUser } from "../../flow-control/service.js"
 import { resolveUserState } from "../../telegram-mentor/handlers/start.js"
-import { canSimulateFocus, focusSimulationId } from '../payments/focus-access.js'
+import { canSimulateFocus, focusSimulationId, hasActiveFocusSubscription } from '../payments/focus-access.js'
+import { canMakeTestPayment } from '../payments/test-payer.js'
 import { isGroupPracticeRequest } from '../../zoom/shared/zoom.session-selection.js'
 
 async function maySimulateFocus(userId: string) {
@@ -17,6 +18,13 @@ async function maySimulateFocus(userId: string) {
 export async function getFocusSimulationHandler(req: AuthenticatedRequest, res: Response) {
   if (!req.user?.id) return res.status(401).json({ error: 'unauthorized' })
   return res.json({ available: await maySimulateFocus(req.user.id) })
+}
+
+/** Tells the app whether to show this account the 1 UAH test payment. */
+export async function getTestPaymentHandler(req: AuthenticatedRequest, res: Response) {
+  if (!req.user?.id) return res.status(401).json({ error: 'unauthorized' })
+  const available = await canMakeTestPayment(req.user.id) && !(await hasActiveFocusSubscription(req.user.id))
+  return res.json({ available })
 }
 
 export async function activateFocusSimulationHandler(req: AuthenticatedRequest, res: Response) {

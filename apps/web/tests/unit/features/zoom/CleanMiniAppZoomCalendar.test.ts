@@ -113,6 +113,7 @@ let mockMySessionsResponse: ZoomMySessionsResponse = {
   },
 }
 
+vi.mock('@/features/subscription/components/TestPaymentButton', () => ({ TestPaymentButton: () => null }))
 vi.mock('@/features/guide/GuideTour', () => ({ default: () => null }))
 vi.mock('@/app/hooks', () => ({
   useAppDispatch: () => mockDispatch,

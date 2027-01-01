@@ -93,6 +93,7 @@ let rescheduleMutation = vi.fn(() => ({ unwrap: () => Promise.resolve() }))
 let loadCompletionDraft = vi.fn(() => ({ unwrap: () => Promise.resolve({ available: true, topic: 'Фактична тема', summary: null, keyPoints: [], recordingUrl: null }) }))
 let completeSession = vi.fn(() => ({ unwrap: () => Promise.resolve() }))
 
+vi.mock('@/features/subscription/components/TestPaymentButton', () => ({ TestPaymentButton: () => null }))
 vi.mock('@/features/gamification/services/gamification.api', () => ({
   useGetPathQuery: () => ({ data: undefined }),
 }))

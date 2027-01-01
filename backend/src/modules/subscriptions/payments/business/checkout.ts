@@ -3,6 +3,7 @@ import { prisma } from '../../../../db/client.js'
 import { buildPaymentRequest, readWayForPayCredentials } from '../wayforpay/service.js'
 import { buildShortWayForPayCheckoutUrl, buildShortWayForPayCheckoutUrlSync } from '../wayforpay/checkout.js'
 import { resolveEcosystemPaymentPlan } from './catalog.js'
+import { TEST_PAYMENT_AMOUNT_UAH, canMakeTestPayment } from '../test-payer.js'
 import type { Prisma } from '@starway/db/prisma-client'
 
 /** Read-only eligibility; callers creating checkout must hold the user lock. */
@@ -28,6 +29,8 @@ type CheckoutEntryOptions = {
   source?: CheckoutEntrySource
   targetPath?: string
   focusAiUpgrade?: true
+  /** FOCUS for 1 UAH; refused for anyone who is not an approved test payer. */
+  testPayment?: true
 }
 
 function normalizeCheckoutEntryOptions(
@@ -202,6 +205,14 @@ export async function buildEcosystemPaymentCheckoutSession(
     throw new Error('invalid_ecosystem_plan')
   }
 
+  const testPayment = typeof options === 'object' && options.testPayment === true
+  if (testPayment && (productId !== 'focus' || !(await canMakeTestPayment(userId)))) {
+    throw new Error('TEST_PAYMENT_FORBIDDEN')
+  }
+  const checkoutAmount = testPayment
+    ? TEST_PAYMENT_AMOUNT_UAH
+    : resolveDevelopmentPaymentAmount(productId, planId, plan.amount)
+
   if (productId === 'trial_zoom') {
     await assertTrialZoomPurchaseAvailable(userId)
   }
@@ -243,6 +254,8 @@ export async function buildEcosystemPaymentCheckoutSession(
       where: {
         userId,
         productCode: productId,
+        // A test checkout is never reused for a regular purchase, nor the other way round.
+        amount: checkoutAmount,
         orderReference: { startsWith: `${productId}_${planId}_${userId}_` },
         status: { in: ['CREATED', 'OPENED', 'PROCESSING'] },
         expiresAt: { gt: new Date() },
@@ -268,11 +281,6 @@ export async function buildEcosystemPaymentCheckoutSession(
     }
 
     const payRef = `${productId}_${planId}_${userId}_${Date.now()}`
-    const checkoutAmount = resolveDevelopmentPaymentAmount(
-      productId,
-      planId,
-      plan.amount
-    )
     const payment = buildPaymentRequest({
       userId,
       productId,

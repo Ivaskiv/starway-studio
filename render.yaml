@@ -35,6 +35,9 @@ services:
         sync: false
       - key: WAYFORPAY_MERCHANT_DOMAIN
         sync: false
+      # Telegram ids (comma separated) that may buy FOCUS for 1 UAH to test the payment path.
+      - key: TEST_PAYER_TELEGRAM_IDS
+        sync: false
       - key: TELEGRAM_BOT_TOKEN
         sync: false
       - key: COACH_BOT_TOKEN

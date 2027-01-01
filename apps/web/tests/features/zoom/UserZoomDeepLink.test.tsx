@@ -8,6 +8,7 @@ import type { ZoomCalendarSession } from '@/features/zoom/zoom.types'
 const state = vi.hoisted(() => ({ sessions: undefined as ZoomCalendarSession[] | undefined }))
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const mutation = () => [vi.fn(), { isLoading: false, isFetching: false }]
+vi.mock('@/features/subscription/components/TestPaymentButton', () => ({ TestPaymentButton: () => null }))
 vi.mock('@/features/microTask/hooks/useMicroTasks', () => ({ useMicroTasks: () => ({ tasks: [] }) }))
 
 vi.mock('@/features/daily-cycle/services/daily.api', () => ({

@@ -8,6 +8,7 @@ import { getUserZoomCommercePresentation } from '@/features/zoom/zoom.utils'
 import { getCoachPrimaryStatus } from '@/features/zoom/utils/coachCalendarPresentation'
 
 const simulation = vi.hoisted(() => ({ available: false }))
+vi.mock('@/features/subscription/components/TestPaymentButton', () => ({ TestPaymentButton: () => null }))
 vi.mock('@/features/auth/services/accessApi', () => ({
   useGetFocusSimulationQuery: (_arg: unknown, options: { skip: boolean }) => ({ data: options.skip ? undefined : { available: simulation.available } }),
   useActivateFocusSimulationMutation: () => [vi.fn(), { isLoading: false, isError: false }],

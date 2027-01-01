@@ -1,3 +1,4 @@
+import { TestPaymentButton } from '@/features/subscription/components/TestPaymentButton'
 import { openExternalPaymentUrl } from '@/features/subscription/utils/openExternalPaymentUrl'
 
 import { isPastDate } from '../../zoom.utils'
@@ -106,6 +107,7 @@ export function SessionCardBooking({ ctx }: { ctx: SessionCardCtx }) {
                   {activatingSimulation ? 'АКТИВАЦІЯ…' : 'ТЕСТОВА ОПЛАТА · 1 ГРН'}
                 </button>
               )}
+              {hasFocusAccess === false && !focusSimulation?.available && <TestPaymentButton />}
               {simulationFailed && <p role="alert" className="text-xs text-rose-300">Не вдалося виконати тестову активацію. Спробуйте ще раз.</p>}
               </div>
             )

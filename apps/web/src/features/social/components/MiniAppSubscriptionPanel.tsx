@@ -8,6 +8,7 @@ import { useTrackFrontendEventMutation } from '@/features/analytics/services/eve
 import { useGetTrialStatusQuery } from '@/features/trial/services/trial.api'
 import { SUBSCRIPTION_BADGE_CLASS, SUBSCRIPTION_PLANS } from '@/features/subscription/constants/plans'
 import { initiateSubscriptionCheckout, runSuperadminSubscriptionTest } from '@/features/subscription/utils/subscriptionCheckout'
+import { TestPaymentButton } from '@/features/subscription/components/TestPaymentButton'
 import { usePermissions } from '@/hooks/usePermissions'
 import { PATH_CARD, PATH_EYEBROW, PATH_GLOW, PATH_THEME } from '@/features/gamification/components/pathTheme'
 
@@ -118,6 +119,7 @@ export default function MiniAppSubscriptionPanel({
             </div>
           </div>
 
+          <TestPaymentButton />
           {canManageRoles && (
             <div className="rounded-[20px] border border-[var(--border)] bg-[rgba(255,255,255,0.02)] px-4 py-4">
               {testStatus && <p className="text-xs text-[rgb(var(--accent-soft-rgb))]">{testStatus}</p>}
