@@ -1,3 +1,4 @@
+import type { UserBalanceEntry } from '@starway/db/prisma-client'
 import { prisma } from '../../db/client.js'
 import type { Response } from 'express'
 import { trackEvent } from '../events/service.js'
@@ -5,23 +6,21 @@ import { resolveUserState } from '../telegram-mentor/handlers/start.js'
 import { createWheelPDF } from './pdf.js'
 import {
   executeWheelWorkflow,
-  findFocus,
-  findWeakest,
   getLatestWheel,
-  getPreviousWheel,
   getWheelAnalytics,
   getWheelCooldown,
   getWheelHistory,
-  scoresFromMap,
 } from './service.js'
-import { analyzeWheelScores, describeWheel } from './insights.js'
+import { getWheelFocus, saveWheelFocus } from './focus.js'
+import { getWheelBefore, isSamePass, listCompletedWheels, readSavedScores } from './history.js'
+import { describeWheel } from './insights.js'
 import { sendWheelNotification } from './telegram.js'
 import { bot } from '../../lib/telegram.js'
 import { verifyTelegramInitData } from '../auth/telegram.js'
 import { requireTelegramBotConfig } from '../telegram-mentor/runtime/botConfig.js'
-import type { WheelPDFData, WheelScore, WheelNotificationPayload } from './types.js'
+import type { WheelPDFData, WheelScore } from './types.js'
 import { AuthenticatedRequest } from '../../types/globalTypes.js'
-import { WHEEL_CONFIG } from './types.js'
+import { WHEEL_CONFIG, isWheelSphereId } from './types.js'
 
 const SYSTEM_EXPERT_EMAIL = process.env.SYSTEM_EXPERT_EMAIL ?? 'system@starway.ai'
 
@@ -99,9 +98,11 @@ const summarizeScores = (scores: unknown) => {
   }
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 export async function createWheelAssessment(req: AuthenticatedRequest, res: Response) {
   const userId = req.user?.id
-  const { scores } = (req.body as { scores?: WheelScore[] }) ?? {}
+  const { scores, submissionId } = (req.body as { scores?: WheelScore[]; submissionId?: unknown }) ?? {}
   const payloadSummary = summarizeScores(scores)
 
   if (!userId) {
@@ -114,6 +115,10 @@ export async function createWheelAssessment(req: AuthenticatedRequest, res: Resp
       error: 'wheel_invalid_spheres_count',
       detail: SCORE_ERROR_DETAILS.wheel_invalid_spheres_count
     })
+  }
+
+  if (submissionId !== undefined && (typeof submissionId !== 'string' || !UUID.test(submissionId))) {
+    return res.status(400).json({ error: 'wheel_invalid_submission_id' })
   }
 
   const user = await prisma.user.findUnique({
@@ -168,24 +173,28 @@ export async function createWheelAssessment(req: AuthenticatedRequest, res: Resp
       scores,
       userContext,
       bypassCooldown,
+      submissionId,
       firstFreeOnly: req.accessControl?.hasSubscription === false,
     })
 
-    const state = await resolveUserState(userId).catch(() => null)
-    await trackEvent({
-      userId,
-      type: 'web_wheel_completed',
-      source: 'web',
-      state,
-      payload: {
-        wheelId: result.entry.id,
-        weakestSphere: result.analytics.mostCommonWeakest ?? null,
-        focusSphere: result.analytics.mostCommonFocus ?? null,
-      },
-    })
+    if (!result.duplicate) {
+      const state = await resolveUserState(userId).catch(() => null)
+      // The wheel is saved; a failed analytics write must not look like a failed save.
+      await trackEvent({
+        userId,
+        type: 'web_wheel_completed',
+        source: 'web',
+        state,
+        payload: {
+          wheelId: result.entry.id,
+          weakestSphere: result.analytics.mostCommonWeakest ?? null,
+        },
+      }).catch(error => console.warn('[wheel] completion event was not saved', error))
+    }
 
-    return res.status(201).json({
+    return res.status(result.duplicate ? 200 : 201).json({
       success: true,
+      duplicate: result.duplicate,
       wheel: result.entry,
       insights: result.insights,
       analytics: result.analytics,
@@ -202,6 +211,8 @@ export async function createWheelAssessment(req: AuthenticatedRequest, res: Resp
     if (message === 'wheel_first_free_consumed') {
       return res.status(403).json({ error: 'forbidden', reason: 'SUBSCRIPTION_REQUIRED', message: 'Щоб відкрити цю частину, потрібно відновити доступ', currentFlow: req.accessControl?.currentFlow ?? null, accessLevel: req.accessControl?.accessLevel ?? 'GUEST' })
     }
+
+    if (message === 'wheel_submission_conflict') return res.status(409).json({ error: message })
 
     if (message === 'balance_config_not_found') {
       console.error('❌ createWheelAssessment missing balance config', {
@@ -297,6 +308,50 @@ export async function getWheelHistoryHandler(req: AuthenticatedRequest, res: Res
   }
 }
 
+async function readWheelView(userId: string, wheel: UserBalanceEntry) {
+  const scores = readSavedScores(wheel.scores)
+  const [previous, focusSphere, history] = await Promise.all([
+    getWheelBefore(userId, { id: wheel.id, createdAt: wheel.createdAt, scores }),
+    getWheelFocus(wheel.id),
+    listCompletedWheels(userId),
+  ])
+  const { parts, comparison } = describeWheel(scores, previous, focusSphere)
+  return {
+    success: true,
+    wheel,
+    analysis: parts,
+    comparison,
+    focusSphere,
+    // Old twin rows are shown once, under the record that is open now.
+    history: history.map(item => ({ id: isSamePass(item, { createdAt: wheel.createdAt, scores }) ? wheel.id : item.id, createdAt: item.createdAt })),
+  }
+}
+
+/** One completed wheel by its date in the history. */
+export async function getWheelByIdHandler(req: AuthenticatedRequest, res: Response) {
+  try {
+    const userId = req.user!.id
+    const wheel = await prisma.userBalanceEntry.findFirst({ where: { id: req.params.id, userId } })
+    if (!wheel) return res.status(404).json({ error: 'not_found' })
+    return res.json(await readWheelView(userId, wheel))
+  } catch (error) {
+    console.error('❌ getWheelById', error)
+    return res.status(500).json({ error: 'server_error' })
+  }
+}
+
+export async function saveWheelFocusHandler(req: AuthenticatedRequest, res: Response) {
+  try {
+    const sphere: unknown = req.body?.sphere
+    if (!isWheelSphereId(sphere)) return res.status(400).json({ error: 'wheel_invalid_focus' })
+    const saved = await saveWheelFocus(req.user!.id, req.params.id, sphere)
+    return saved ? res.json({ success: true, focusSphere: sphere }) : res.status(404).json({ error: 'not_found' })
+  } catch (error) {
+    console.error('❌ saveWheelFocus', error)
+    return res.status(500).json({ error: 'server_error' })
+  }
+}
+
 export async function getLatestWheelHandler(req: AuthenticatedRequest, res: Response) {
   try {
     const userId = req.user?.id
@@ -313,8 +368,7 @@ export async function getLatestWheelHandler(req: AuthenticatedRequest, res: Resp
       },
     }).catch(error => console.warn('[wheel] view event was not saved', error))
     if (!wheel) return res.json({ success: true, wheel: null })
-    const previous = await getPreviousWheel(userId, wheel.createdAt)
-    return res.json({ success: true, wheel, analysis: analyzeWheelScores(scoresFromMap(wheel.scores), previous) })
+    return res.json(await readWheelView(userId, wheel))
   } catch (error) {
     console.error('❌ getLatestWheel', error)
     return res.status(500).json({ error: 'server_error' })
@@ -350,17 +404,16 @@ async function buildOwnedWheelPdf(userId: string, id: string) {
     })
     if (!entry) return null
 
-    const scores = scoresFromMap(entry.scores)
-    const weakest = findWeakest(scores)
-    const focus = findFocus(scores, weakest)
-    const insights = describeWheel(scores, weakest, focus, await getPreviousWheel(userId, entry.createdAt))
+    const scores = readSavedScores(entry.scores)
+    const [previous, focusSphere] = await Promise.all([
+      getWheelBefore(userId, { id: entry.id, createdAt: entry.createdAt, scores }),
+      getWheelFocus(entry.id),
+    ])
 
     const pdfData: WheelPDFData = {
       userName: entry.user.firstName ?? entry.user.email ?? 'Користувач',
       scores,
-      weakestSphere: weakest.categoryId,
-      focusSphere: focus.categoryId,
-      insights,
+      insights: describeWheel(scores, previous, focusSphere),
       createdAt: entry.createdAt.toISOString(),
     }
 
@@ -429,20 +482,7 @@ export async function sendWheelTelegramReminderHandler(req: AuthenticatedRequest
     })
     if (!entry) return res.status(404).json({ error: 'Колесо не знайдено' })
 
-    const scores = scoresFromMap(entry.scores)
-    const weakest = findWeakest(scores)
-    const focus = findFocus(scores, weakest)
-    const insights = describeWheel(scores, weakest, focus)
-
-    const pdfUrl = `${process.env.FRONTEND_URL ?? 'http://localhost:5173'}/api/wheel/${id}/pdf`
-    const payload: WheelNotificationPayload = {
-      insights,
-      weakestSphere: weakest.categoryId,
-      focusSphere: focus.categoryId,
-      scores,
-      pdfUrl,
-    }
-    const result = await sendWheelNotification(userId, id, payload)
+    const result = await sendWheelNotification(userId, id, { insights: describeWheel(readSavedScores(entry.scores)) })
     if (!result.ok) {
       const status = result.code?.startsWith('telegram_') ? 409 : 400
       return res.status(status).json({

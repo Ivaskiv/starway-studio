@@ -8,6 +8,9 @@ import {
   normalizeWheelAnalysis,
   normalizeWheelAssessment,
   readWheelAnalysis,
+  readWheelComparison,
+  readWheelHistory,
+  toWheelSphereId,
 } from '@/features/wheel/types/wheel.types';
 import { api } from '@/services/api';
 import type { FetchBaseQueryError } from '@reduxjs/toolkit/query';
@@ -133,6 +136,24 @@ const normalizeWheel = (raw: unknown): WheelAssessment => {
   });
 };
 
+function readWheelView(data: unknown): { data: WheelAssessment | null } | { error: FetchBaseQueryError } {
+  const payload = data && typeof data === 'object' ? data : null;
+  const wheel: unknown = payload ? Reflect.get(payload, 'wheel') : undefined;
+  if (wheel === null) return { data: null };
+  if (!payload || !hasCompletePersistedScores(wheel)) {
+    return { error: { status: 'CUSTOM_ERROR', error: 'INVALID_WHEEL_ASSESSMENT' } };
+  }
+  return {
+    data: {
+      ...normalizeWheel(wheel),
+      analysis: readWheelAnalysis(Reflect.get(payload, 'analysis')),
+      comparison: readWheelComparison(Reflect.get(payload, 'comparison')),
+      focusSphere: toWheelSphereId(Reflect.get(payload, 'focusSphere')),
+      history: readWheelHistory(Reflect.get(payload, 'history')),
+    },
+  };
+}
+
 export const wheelApi = api.injectEndpoints({
   endpoints: builder => ({
     sendWheelPdfToTelegram: builder.mutation<{ success: boolean; botUsername?: string }, string>({
@@ -196,19 +217,37 @@ export const wheelApi = api.injectEndpoints({
         return { error };
         }
 
-        const payload =
-          result.data && typeof result.data === 'object'
-            ? result.data
-            : null;
-        const wheel = payload ? Reflect.get(payload, 'wheel') : undefined
-        if (wheel === null) return { data: null };
-        if (!hasCompletePersistedScores(wheel)) {
-          return { error: { status: 'CUSTOM_ERROR', error: 'INVALID_WHEEL_ASSESSMENT' } };
-        }
-        return { data: { ...normalizeWheel(wheel), analysis: readWheelAnalysis(payload ? Reflect.get(payload, 'analysis') : undefined) } };
+        return readWheelView(result.data);
       },
       keepUnusedDataFor: 300,
       providesTags: ['Wheel'],
+    }),
+
+    /** A completed wheel chosen by date; null when it is no longer available. */
+    getWheelAssessmentById: builder.query<WheelAssessment | null, string>({
+      queryFn: async (wheelId, _api, _extraOptions, fetchWithBQ) => {
+        const result = await fetchWithBQ({ url: `/wheel/${encodeURIComponent(wheelId)}` });
+        return result.error ? { error: result.error } : readWheelView(result.data);
+      },
+      providesTags: ['Wheel'],
+    }),
+
+    saveWheelFocus: builder.mutation<{ success: boolean }, { userId: string; wheelId: string; sphere: WheelSphereId }>({
+      query: ({ wheelId, sphere }) => ({ url: `/wheel/${encodeURIComponent(wheelId)}/focus`, method: 'PUT', body: { sphere } }),
+      // The goal map opens right after the choice and must already see it.
+      onQueryStarted: async ({ userId, wheelId, sphere }, { dispatch, queryFulfilled }) => {
+        try {
+          await queryFulfilled;
+          dispatch(wheelApi.util.updateQueryData('getLatestWheelAssessment', userId, draft => {
+            if (draft?.id === wheelId) draft.focusSphere = sphere;
+          }));
+          dispatch(wheelApi.util.updateQueryData('getWheelAssessmentById', wheelId, draft => {
+            if (draft) draft.focusSphere = sphere;
+          }));
+        } catch {
+          // The screen shows the failure; the saved choice stays as it was.
+        }
+      },
     }),
 
     /* =========================
@@ -293,6 +332,8 @@ export const {
   useDownloadWheelPdfMutation,
   useGetWheelEligibilityQuery,
   useGetLatestWheelAssessmentQuery,
+  useGetWheelAssessmentByIdQuery,
+  useSaveWheelFocusMutation,
   useCreateWheelAssessmentMutation,
   useGetWheelHistoryQuery,
   useGetWheelCooldownQuery,

@@ -1,12 +1,17 @@
-import { SPHERE_LABELS } from './types.js'
-import type { WheelAnalysisPart, WheelInsights, WheelScore } from './types.js'
+import type { CompletedWheel } from './history.js'
+import { wheelSphereName } from './types.js'
+import type { WheelAnalysisPart, WheelComparison, WheelInsights, WheelScore, WheelSphereId } from './types.js'
+import { WHEEL_SPHERES } from './types.js'
 
-export type PreviousWheel = { scores: WheelScore[]; createdAt: Date }
-
-const STRONG_FROM = 8
+// Working texts: to be approved by Nadya.
+export const FIRST_WHEEL_TEXT = 'Це твоє перше колесо. Порівняння з’явиться після наступного проходження.'
 const ATTENTION_TO = 5
+const EVEN_GAP = 2
 
-const format = (value: number) => Number(value.toFixed(1)).toLocaleString('uk-UA')
+const round = (value: number) => Number(value.toFixed(1))
+export const formatScore = (value: number) => round(value).toLocaleString('uk-UA')
+export const formatChange = (change: number) => change === 0 ? 'без змін' : `${change > 0 ? '+' : '−'}${formatScore(Math.abs(change))}`
+
 const pointsLabel = (value: number) => {
   if (!Number.isInteger(value)) return 'бала'
   const tens = value % 100
@@ -14,88 +19,69 @@ const pointsLabel = (value: number) => {
   if (ones === 1 && tens !== 11) return 'бал'
   return ones >= 2 && ones <= 4 && (tens < 12 || tens > 14) ? 'бали' : 'балів'
 }
-const points = (value: number) => `${format(value)} ${pointsLabel(Number(value.toFixed(1)))}`
-const named = ({ categoryId, score }: WheelScore) => `«${SPHERE_LABELS[categoryId]}» (${format(score)})`
-const list = (scores: WheelScore[]) => scores.map(named).join(', ')
-const average = (scores: WheelScore[]) => scores.reduce((sum, { score }) => sum + score, 0) / scores.length
-const range = (scores: WheelScore[]) => {
-  const values = scores.map(({ score }) => score)
-  return { low: Math.min(...values), top: Math.max(...values), gap: Number((Math.max(...values) - Math.min(...values)).toFixed(1)) }
-}
-
-function describeShape({ low, top, gap }: ReturnType<typeof range>): string {
-  if (low >= STRONG_FROM) return 'Усі сфери оцінено високо.'
-  if (top < ATTENTION_TO) return 'Усі сфери оцінено нижче середини шкали.'
-  if (gap <= 2) return 'Колесо рівне: оцінки близькі одна до одної.'
-  return 'Колесо нерівне: одні сфери наповнені більше, ніж інші.'
-}
-
-function describeChanges(scores: WheelScore[], previous: PreviousWheel): WheelAnalysisPart {
-  const before = new Map(previous.scores.map(({ categoryId, score }) => [categoryId, score]))
-  const changes = scores.flatMap(({ categoryId, score }) => {
-    const change = Number((score - (before.get(categoryId) ?? score)).toFixed(1))
-    return change === 0 ? [] : [{ categoryId, change }]
-  })
-  const show = (items: typeof changes) => items.map(({ categoryId, change }) => `«${SPHERE_LABELS[categoryId]}» (${change > 0 ? '+' : '−'}${format(Math.abs(change))})`).join(', ')
-  const grown = changes.filter(({ change }) => change > 0)
-  const fallen = changes.filter(({ change }) => change < 0)
-  const text = [
-    grown.length ? `Зросли: ${show(grown)}.` : '',
-    fallen.length ? `Знизилися: ${show(fallen)}.` : '',
-    changes.length ? '' : 'Оцінки не змінилися.',
-    `Різниця між сферами: було ${format(range(previous.scores).gap)}, стало ${format(range(scores).gap)}.`,
-  ].filter(Boolean).join(' ')
-  const date = previous.createdAt.toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Kyiv' })
-  return { title: `Зміни від ${date}`, text, question: changes.length ? 'Що в твоєму житті вплинуло на ці зміни?' : 'Що зараз утримує картину такою самою?' }
-}
+const list = (scores: WheelScore[]) => scores.map(({ categoryId, score }) => `«${wheelSphereName(categoryId)}» (${formatScore(score)})`).join(', ')
 
 /**
- * A coach's reading order: overall shape, support, areas of attention, links between areas, changes.
- * It states only what the scores show and asks open questions; the person explains the scores and
- * chooses the focus, which is not automatically the lowest one. Nothing is sent outside.
+ * A coach's reading order: overall shape, highest scores, lowest scores. It states only what the
+ * person's own scores show and asks open questions, without causes, advice or diagnoses.
  */
-export function analyzeWheelScores(scores: WheelScore[], previous?: PreviousWheel | null): WheelAnalysisPart[] {
+export function analyzeWheelScores(scores: WheelScore[]): WheelAnalysisPart[] {
   if (!scores.length) return []
-  const shape = range(scores)
-  const lowest = scores.filter(({ score }) => score === shape.low)
+  const values = scores.map(({ score }) => score)
+  const low = Math.min(...values)
+  const top = Math.max(...values)
+  const gap = round(top - low)
+  const average = values.reduce((sum, value) => sum + value, 0) / values.length
   const parts: WheelAnalysisPart[] = [{
     title: 'Загальна картина',
-    text: `${describeShape(shape)} Середній бал ${format(average(scores))} з 10. ${shape.gap === 0 ? 'Різниці між сферами немає.' : `Між найвищою та найнижчою оцінкою ${points(shape.gap)}.`}`,
+    text: [
+      `Середня оцінка: ${formatScore(average)} з 10.`,
+      gap === 0
+        ? `Ти однаково оцінюєш усі сфери: ${formatScore(low)}.`
+        : `${gap <= EVEN_GAP ? 'Твої оцінки близькі одна до одної' : 'Твої оцінки помітно різняться'}: між найвищою і найнижчою ${formatScore(gap)} ${pointsLabel(gap)}.`,
+    ].join(' '),
     question: 'Що тебе найбільше дивує, коли дивишся на колесо загалом?',
   }]
+  if (gap === 0) return parts
 
-  if (shape.gap > 0) {
-    const strong = scores.filter(({ score }) => score >= STRONG_FROM)
-    const support = strong.length ? strong : scores.filter(({ score }) => score === shape.top)
-    parts.push({
-      title: 'На що можна спертися',
-      text: `Найвищі оцінки: ${list(support)}.`,
+  const near = scores.filter(({ score }) => score > low && score <= ATTENTION_TO && score < top)
+  parts.push(
+    {
+      title: 'Найвища оцінка',
+      text: `${list(scores.filter(({ score }) => score === top))}.`,
       question: 'Що допомагає тобі тут і що з цього можна перенести в інші сфери?',
-    })
-
-    const others = scores.filter(({ score }) => score > shape.low && score <= ATTENTION_TO && score < shape.top)
-    parts.push({
-      title: 'Де зараз найменше наповнення',
-      text: `Найнижча оцінка: ${list(lowest)}.${others.length ? ` Поруч: ${list(others)}.` : ''}`,
-      question: shape.low > 1
-        ? `Чому саме ${format(shape.low)}, а не 1? Що мало б змінитися, щоб оцінка зросла на один бал?`
+    },
+    {
+      title: 'Найнижча оцінка',
+      text: `${list(scores.filter(({ score }) => score === low))}.${near.length ? ` Поруч: ${list(near)}.` : ''}`,
+      question: low > 1
+        ? `Чому саме ${formatScore(low)}, а не 1? Що мало б змінитися, щоб оцінка зросла на один бал?`
         : 'Що мало б змінитися, щоб оцінка зросла на один бал?',
-    })
-    parts.push({
-      title: 'Вибір фокусу',
-      text: 'Найнижча оцінка не завжди означає, що починати треба саме з неї. Фокус обираєш ти.',
-      question: 'Зміна в якій одній сфері підтримала б одразу кілька інших?',
-    })
-  }
-
-  if (previous?.scores.length) parts.push(describeChanges(scores, previous))
+    },
+  )
   return parts
 }
 
-/** The short summary is stored with the wheel and read by the app; the full reading goes to the report. */
-export function describeWheel(scores: WheelScore[], weakest: WheelScore, focus: WheelScore, previous?: PreviousWheel | null): WheelInsights {
+export function compareWheels(current: WheelScore[], previous: CompletedWheel | null): WheelComparison | null {
+  if (!previous) return null
+  const scoreIn = (scores: WheelScore[], id: WheelSphereId) => scores.find(({ categoryId }) => categoryId === id)?.score ?? null
   return {
-    analysis: `Сфера фокусу — ${SPHERE_LABELS[focus.categoryId]}. Більше уваги варто приділити сфері «${SPHERE_LABELS[weakest.categoryId]}».`,
-    parts: analyzeWheelScores(scores, previous),
+    previousId: previous.id,
+    previousCreatedAt: previous.createdAt.toISOString(),
+    rows: WHEEL_SPHERES.map((categoryId) => {
+      const before = scoreIn(previous.scores, categoryId)
+      const after = scoreIn(current, categoryId)
+      return { categoryId, before, after, change: before === null || after === null ? null : round(after - before) }
+    }),
   }
+}
+
+export function describeWheel(
+  scores: WheelScore[],
+  previous: CompletedWheel | null = null,
+  focusSphere: WheelSphereId | null = null,
+): WheelInsights {
+  const parts = analyzeWheelScores(scores)
+  const summary = parts.slice(1).map(({ title, text }) => `${title}: ${text}`).join(' ')
+  return { analysis: summary || parts[0]?.text || '', parts, comparison: compareWheels(scores, previous), focusSphere }
 }

@@ -1,3 +1,4 @@
+import { findCompletedWheels } from '../wheel/history.js'
 import { prisma } from '../../db/client.js';
 import type { DailyState, Prisma } from '@starway/db/prisma-client';
 import { openai } from '../../lib/openai.js';
@@ -553,19 +554,13 @@ export async function generateWeeklyReport(
         createdAt: { gte: weekStart },
       },
     }),
-    prisma.userBalanceEntry.findMany({
-      where: { userId, createdAt: { gte: weekStart } },
-      select: { scores: true },
-    }),
+    findCompletedWheels(userId, weekStart, weekEnd),
   ]);
 
   // Середній бал колеса (якщо є записи)
   let avgWheelScore: number | null = null;
   if (wheelEntries.length > 0) {
-    const allScores = wheelEntries.flatMap(entry => {
-      const scores = entry.scores as Record<string, number> | null;
-      return scores ? Object.values(scores) : [];
-    });
+    const allScores = wheelEntries.flatMap(({ scores }) => scores.map(({ score }) => score));
     if (allScores.length > 0) {
       avgWheelScore = Math.round(
         (allScores.reduce((a, b) => a + b, 0) / allScores.length) * 10,

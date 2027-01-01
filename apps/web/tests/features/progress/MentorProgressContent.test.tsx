@@ -17,6 +17,7 @@ const routeState = { search: '' }
 let webMapStatus = 'active'
 const entryQuery = vi.fn(() => ({ data: undefined, isLoading: false, isFetching: false, isError: false }))
 const latestWheel = vi.fn(() => ({ data: undefined, isLoading: false, isFetching: false, isError: false }))
+const wheelById = vi.fn((..._args: unknown[]): { data: unknown; isError: boolean } => ({ data: undefined, isError: false }))
 const wheelEligibility = vi.fn(() => ({ data: { eligibility: 'subscription_required' }, isLoading: false, isFetching: false, isError: false, refetch: vi.fn() }))
 const downloadWheelPdf = vi.fn(() => ({ unwrap: () => Promise.resolve() }))
 const navigate = vi.fn()
@@ -80,6 +81,8 @@ vi.mock('@/features/trial/services/trial.api', () => ({
 vi.mock('@/features/wheel/services/wheel.api', () => ({
   useGetWheelHistoryQuery: progressQueries.wheelHistory,
   useGetLatestWheelAssessmentQuery: (...args: unknown[]) => latestWheel(...args),
+  useGetWheelAssessmentByIdQuery: (...args: unknown[]) => wheelById(...args),
+  useSaveWheelFocusMutation: () => [vi.fn(), { isLoading: false }],
   useGetWheelEligibilityQuery: (...args: unknown[]) => wheelEligibility(...args),
   useDownloadWheelPdfMutation: () => [downloadWheelPdf],
   useSendWheelPdfToTelegramMutation: () => [vi.fn()],
@@ -310,43 +313,37 @@ describe('MentorProgressContent', () => {
     expect(latestWheel).toHaveBeenLastCalledWith('user-1', { skip: false })
     routeState.search = ''
   })
-  it('keeps the compact priority cards tied to the saved assessment and responsive layout', async () => {
+  it('does not assign a focus from old notes and keeps the lowest score as a fact', async () => {
     routeState.search = '?panel=wheel'
     const ids = ['finance', 'career', 'relationships', 'energy', 'freedom', 'mind', 'health', 'selfDevelopment']
-    latestWheel.mockReturnValueOnce({ data: { id: 'w1', createdAt: '2026-01-15T12:00:00Z', averageScore: 6.9, notes: 'Фокус на сфері career. Слабка сфера mind потребує системної уваги.', scores: ids.map((categoryId, index) => ({ categoryId, score: [7, 9, 9, 7, 8, 4, 5, 6][index] })) }, isLoading: false, isFetching: false, isError: false } as any)
+    latestWheel.mockReturnValueOnce({ data: { id: 'w1', createdAt: '2026-01-15T12:00:00Z', averageScore: 6.9, notes: 'Фокус на сфері career. Слабка сфера mind потребує системної уваги.', scores: ids.map((categoryId, index) => ({ categoryId, score: [7, 9, 9, 7, 8, 4, 5, 6][index] })), analysis: [{ title: 'Найнижча оцінка', text: '«Духовність» (4).' }], comparison: null, focusSphere: null }, isLoading: false, isFetching: false, isError: false } as any)
     const { default: MiniAppTrackerSection } = await import('@/features/social/components/MiniAppTrackerSection')
     const markup = renderToStaticMarkup(createElement(MiniAppTrackerSection, { currentDay: 9 }))
     expect(markup).toContain('6,9')
-    expect(markup).toContain('min-[375px]:grid-cols-2')
-    expect(markup).toMatch(/border-green-500\/40[^>]*>.*?СФЕРА ФОКУСУ.*?Реалізація/)
-    expect(markup).toMatch(/border-red-500\/40[^>]*>.*?ПОТРЕБУЄ УВАГИ.*?Духовність/)
-    expect((markup.match(/role="meter"/g) ?? [])).toHaveLength(8)
-    const doc = new DOMParser().parseFromString(markup, 'text/html')
-    const focusScore = doc.querySelector('[data-priority-score="focus"]')!
-    const attentionScore = doc.querySelector('[data-priority-score="attention"]')!
-    expect(focusScore.textContent).toBe('9/10')
-    expect(attentionScore.textContent).toBe('4/10')
-    expect(focusScore.classList.contains('text-green-400')).toBe(true)
-    expect(attentionScore.classList.contains('text-red-400')).toBe(true)
-    for (const score of [focusScore, attentionScore]) {
-      expect(score.parentElement?.classList.contains('relative')).toBe(true)
-      for (const token of ['absolute', 'top-0', 'right-4', '-translate-y-1/2']) expect(score.classList.contains(token)).toBe(true)
-      expect([...score.classList].some(token => token.startsWith('bg-'))).toBe(false)
-      expect(score.parentElement?.classList.contains('border-t-transparent')).toBe(true)
-      expect(score.parentElement?.querySelector('[data-priority-border]')).toBeTruthy()
-    }
-    expect([...doc.querySelectorAll('[role="meter"]')].map(meter => Number(meter.getAttribute('aria-valuenow')))).toEqual([7, 9, 9, 7, 8, 4, 5, 6])
+    expect(markup).not.toContain('СФЕРА ФОКУСУ')
+    expect(markup).toContain('«Духовність» (4).')
+    expect(markup).toContain('Порівняння з’явиться після наступного проходження')
+    expect(markup).not.toContain('aria-pressed="true"')
     routeState.search = ''
   })
-  it('does not invent a score for an unrecognized priority sphere', async () => {
+  it('does not take an earlier wheel for a confirmation of the new pass', async () => {
+    ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
     routeState.search = '?panel=wheel'
     const ids = ['finance', 'career', 'relationships', 'energy', 'freedom', 'mind', 'health', 'selfDevelopment']
-    latestWheel.mockReturnValueOnce({ data: { id: 'w1', createdAt: '2026-01-15', averageScore: 3.5, notes: 'Сфера фокусу — Невідома. Більше уваги варто приділити сфері «Гроші».', scores: ids.map((categoryId, score) => ({ categoryId, score })) }, isLoading: false, isFetching: false, isError: false } as any)
+    const old = { id: 'old', createdAt: '2026-01-15T12:00:00Z', averageScore: 5, scores: ids.map(categoryId => ({ categoryId, score: 5 })) }
+    latestWheel.mockReturnValue({ data: old, isLoading: false, isFetching: false, isError: false, refetch: vi.fn(async () => ({ data: old })) } as any)
+    wheelEligibility.mockReturnValue({ data: { eligibility: 'paid_access' }, isLoading: false, isFetching: false, isError: false, refetch: vi.fn(async () => ({ data: { eligibility: 'paid_access' } })) } as any)
     const { default: MiniAppTrackerSection } = await import('@/features/social/components/MiniAppTrackerSection')
-    const doc = new DOMParser().parseFromString(renderToStaticMarkup(createElement(MiniAppTrackerSection, { currentDay: 9 })), 'text/html')
-    expect(doc.querySelector('[data-priority-score="focus"]')).toBeNull()
-    expect(doc.querySelector('[data-priority-score="attention"]')?.textContent).toBe('0/10')
+    const container = document.createElement('div'), root = createRoot(container)
+    await act(async () => root.render(createElement(MiniAppTrackerSection, { currentDay: 9 })))
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-wheel-retake]')!.click())
+    await act(async () => [...container.querySelectorAll('button')].find(item => item.textContent === 'UNCERTAIN')!.click())
+    expect(container.textContent).toContain('WHEEL FORM')
+    expect(container.textContent).toContain('Можна повторити спробу')
+    await act(async () => root.unmount())
     routeState.search = ''
+    latestWheel.mockReset(); latestWheel.mockReturnValue({ data: undefined, isLoading: false, isFetching: false, isError: false })
+    wheelEligibility.mockReset(); wheelEligibility.mockReturnValue({ data: { eligibility: 'subscription_required' }, isLoading: false, isFetching: false, isError: false, refetch: vi.fn() })
   })
   it.each([
     [{ data: null, isLoading: false, isFetching: false, isError: false }, 'Ти ще не заповнювала Колесо балансу'],

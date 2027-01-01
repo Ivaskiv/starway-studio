@@ -1,7 +1,6 @@
 import { prisma } from '../../db/client.js'
 import { bot } from '../../lib/telegram.js'
 import { sendTelegramMessage } from '../../lib/telegram/messageFormatter.js'
-import { SPHERE_LABELS } from './types.js'
 import type { WheelNotificationPayload } from './types.js'
 import type { Telegraf } from 'telegraf'
 import { buildMiniAppStartUrl } from '../../services/notifications/NotificationService.foundation.js'
@@ -52,8 +51,6 @@ export async function sendWheelNotification(
     const messageLines = [
       'Колесо балансу збережено.',
       payload.insights.analysis,
-      `Потребує уваги: ${SPHERE_LABELS[payload.weakestSphere]}`,
-      `Сфера фокусу: ${SPHERE_LABELS[payload.focusSphere]}`,
     ].filter(Boolean)
 
     await sendTelegramMessage(

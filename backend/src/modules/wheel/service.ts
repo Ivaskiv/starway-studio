@@ -1,7 +1,7 @@
 import type { Prisma, UserBalanceEntry } from '@starway/db/prisma-client'
 import { prisma } from '../../db/client.js'
-import { createWheelPDF } from './pdf.js'
-import { describeWheel, type PreviousWheel } from './insights.js'
+import { getWheelBefore, isSamePass, readSavedScores } from './history.js'
+import { describeWheel } from './insights.js'
 import { sendWheelNotification } from './telegram.js'
 import { rewardEngine } from '../gamification/reward.engine.js'
 import { getProfile, getStreakSummary, getLevelState } from '../gamification/service.js'
@@ -10,8 +10,6 @@ import { isOpenAIQuotaError, updateUserState } from '../ai-mentor/state.service.
 import type {
   WheelAnalytics,
   WheelGamificationSnapshot,
-  WheelNotificationPayload,
-  WheelPDFData,
   WheelScore,
   WheelScoreMap,
   WheelSphereId,
@@ -29,13 +27,16 @@ export interface WheelWorkflowOptions {
   userContext: WheelUserContext
   bypassCooldown?: boolean
   firstFreeOnly?: boolean
+  /** Created once by the app for one finished pass; a repeated request carries the same id. */
+  submissionId?: string
 }
 
 export interface WheelWorkflowResult {
   entry: UserBalanceEntry
   insights: WheelInsights
   analytics: WheelAnalytics
-  pdf: Buffer
+  /** true: this pass had already been saved, nothing new happened. */
+  duplicate: boolean
   pdfUrl: string
   gamification?: WheelGamificationSnapshot
   cooldown: WheelCooldownStatus
@@ -44,7 +45,6 @@ export interface WheelWorkflowResult {
 const COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000
 const MAX_REGEN_COUNT = 3
 const APP_URL = process.env.FRONTEND_URL ?? 'http://localhost:5173'
-const processedWheelWorkflowIds = new Set<string>()
 
 const SCORE_ERROR = 'wheel_invalid_spheres_set'
 const SCORE_VALUE_ERROR = 'wheel_invalid_score'
@@ -171,16 +171,6 @@ export function getLatestWheel(userId: string): Promise<UserBalanceEntry | null>
   })
 }
 
-/** The wheel filled in before the given one, for comparing the two. */
-export async function getPreviousWheel(userId: string, before: Date): Promise<PreviousWheel | null> {
-  const entry = await prisma.userBalanceEntry.findFirst({
-    where: { userId, createdAt: { lt: before } },
-    orderBy: { createdAt: 'desc' },
-    select: { scores: true, createdAt: true },
-  })
-  return entry ? { scores: scoresFromMap(entry.scores), createdAt: entry.createdAt } : null
-}
-
 export function getWheelHistory(userId: string, limit = 10) {
   return prisma.userBalanceEntry.findMany({
     where: { userId },
@@ -277,24 +267,6 @@ async function gatherGamificationSnapshot(userId: string): Promise<WheelGamifica
   }
 }
 
-function buildNotificationPayload(params: {
-  insights: WheelInsights
-  scores: WheelScore[]
-  weakest: WheelScore
-  focus: WheelScore
-  pdfUrl: string
-  gamification?: WheelGamificationSnapshot
-}): WheelNotificationPayload {
-  return {
-    insights: params.insights,
-    weakestSphere: params.weakest.categoryId,
-    focusSphere: params.focus.categoryId,
-    scores: params.scores,
-    pdfUrl: params.pdfUrl,
-    gamification: params.gamification,
-  }
-}
-
 const MICROTASK_TEMPLATES: Record<WheelSphereId, string[]> = {
   finance: ['Записати всі витрати сьогодні', 'Перевірити підписки'],
   career: ['Зробити крок у проєкті', 'Написати план наступного тижня'],
@@ -326,101 +298,59 @@ export async function addWheelMicroTasks(userId: string, weakest: WheelScore) {
   await prisma.microTask.createMany({ data: microTasks })
 }
 
-export async function executeWheelWorkflow(options: WheelWorkflowOptions): Promise<WheelWorkflowResult> {
-  const { userId, expertId, balanceConfigId, scores, userContext, bypassCooldown = false, firstFreeOnly = false } = options
-  validateScores(scores)
-  
-  const weakest = findWeakest(scores)
-  const focus = findFocus(scores, weakest)
+type SavedPass = { entry: UserBalanceEntry; duplicate: boolean }
 
-  const insights = describeWheel(scores, weakest, focus)
+/**
+ * Every finished pass becomes its own row; earlier rows are never changed. The user row is locked,
+ * so two deliveries of one request meet here one after another and the second finds the first.
+ */
+async function saveCompletedPass(options: WheelWorkflowOptions, note: string): Promise<SavedPass> {
+  const { userId, expertId, balanceConfigId, scores, bypassCooldown = false, firstFreeOnly = false, submissionId } = options
+  return prisma.$transaction(async (tx) => {
+    const users = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`
+    if (!users.length) throw new Error('wheel_user_not_found')
 
-  let entry: UserBalanceEntry
+    if (submissionId) {
+      const sameId = await tx.userBalanceEntry.findUnique({ where: { id: submissionId } })
+      if (sameId && sameId.userId !== userId) throw new Error('wheel_submission_conflict')
+      if (sameId) return { entry: sameId, duplicate: true }
+    }
 
-  if (firstFreeOnly) {
-    const saved = await prisma.$transaction(async (tx) => {
-      const users = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`
-      if (!users.length) throw new Error('wheel_user_not_found')
-      if (await tx.userBalanceEntry.findFirst({ where: { userId }, select: { id: true } })) throw new Error('wheel_first_free_consumed')
-      return tx.userBalanceEntry.create({ data: { userId, expertId, balanceConfigId, scores: buildStoredScoreMap(scores, 0), note: insights.analysis } })
+    const latest = await tx.userBalanceEntry.findFirst({ where: { userId }, orderBy: { createdAt: 'desc' } })
+    // Covers app versions without a submission id and a form reopened after a lost answer.
+    if (latest && isSamePass({ createdAt: latest.createdAt, scores: readSavedScores(latest.scores) }, { createdAt: new Date(), scores })) {
+      return { entry: latest, duplicate: true }
+    }
+    if (firstFreeOnly && latest) throw new Error('wheel_first_free_consumed')
+
+    const withinMonth = latest ? Date.now() - latest.createdAt.getTime() < COOLDOWN_MS : false
+    const regenCount = latest && withinMonth && !bypassCooldown ? extractRegenCount(latest.scores) + 1 : 0
+    const entry = await tx.userBalanceEntry.create({
+      data: {
+        ...(submissionId && { id: submissionId }),
+        userId,
+        expertId,
+        balanceConfigId,
+        scores: buildStoredScoreMap(scores, regenCount),
+        note,
+      },
     })
-    entry = saved
-  } else {
-    const analysis = insights.analysis
-    const cooldownBeforeSave = await getWheelCooldown(userId)
-    if (!bypassCooldown && !cooldownBeforeSave.canFill && cooldownBeforeSave.regenLeft <= 0) {
-      console.warn('quota soft-limit', { userId })
-    }
-    if (!bypassCooldown && !cooldownBeforeSave.canFill) {
-      const latest = await prisma.userBalanceEntry.findFirst({
-        where: { userId },
-        orderBy: { createdAt: 'desc' },
-      })
-
-      if (latest) {
-        entry = await prisma.userBalanceEntry.update({
-          where: { id: latest.id },
-          data: {
-            scores: buildStoredScoreMap(scores, cooldownBeforeSave.regenCount + 1),
-            note: analysis,
-          },
-        })
-      } else {
-        entry = await prisma.userBalanceEntry.create({
-          data: {
-            userId,
-            expertId,
-            balanceConfigId,
-            scores: buildStoredScoreMap(scores, 0),
-            note: analysis,
-          },
-        })
-      }
-    } else {
-      entry = await prisma.userBalanceEntry.create({
-        data: {
-          userId,
-          expertId,
-          balanceConfigId,
-          scores: buildStoredScoreMap(scores, 0),
-          note: analysis,
-        },
-      })
-    }
-  }
-
-  const analytics = await getWheelAnalytics(userId)
-  const gamification = await gatherGamificationSnapshot(userId)
-
-  const pdfData: WheelPDFData = {
-    userName: userContext.name,
-    createdAt: entry.createdAt.toISOString(),
-    scores,
-    weakestSphere: weakest.categoryId,
-    focusSphere: focus.categoryId,
-    insights,
-    gamification,
-  }
-
-  const pdf = await createWheelPDF(pdfData)
-  const pdfUrl = `${APP_URL}/api/wheel/${entry.id}/pdf`
-  const payload = buildNotificationPayload({
-    insights,
-    scores,
-    weakest,
-    focus,
-    pdfUrl,
-    gamification,
+    return { entry, duplicate: false }
   })
+}
 
-  if (processedWheelWorkflowIds.has(entry.id)) {
-    console.warn('[wheel] side effects already processed, skipping', {
-      userId,
-      entryId: entry.id,
-    })
-  } else {
-    processedWheelWorkflowIds.add(entry.id)
+export async function executeWheelWorkflow(options: WheelWorkflowOptions): Promise<WheelWorkflowResult> {
+  const { userId, expertId } = options
+  validateScores(options.scores)
 
+  const { entry, duplicate } = await saveCompletedPass(options, describeWheel(options.scores).analysis)
+  // A repeated request is answered with what was really saved, not with what it carried.
+  const scores = duplicate ? readSavedScores(entry.scores) : options.scores
+  const weakest = findWeakest(scores)
+  const previous = await getWheelBefore(userId, { id: entry.id, createdAt: entry.createdAt, scores })
+  const insights = describeWheel(scores, previous)
+
+  if (!duplicate) {
     const sideEffects = await Promise.allSettled([
       addWheelMicroTasks(userId, weakest),
       registerStreakActivity(userId, expertId, 'wheel_activity'),
@@ -430,7 +360,6 @@ export async function executeWheelWorkflow(options: WheelWorkflowOptions): Promi
         source: 'wheel',
         answers: {
           weakestSphere: weakest.categoryId,
-          focusSphere: focus.categoryId,
           scores: JSON.stringify(scores),
           analysis: JSON.stringify(insights.analysis),
         },
@@ -439,30 +368,31 @@ export async function executeWheelWorkflow(options: WheelWorkflowOptions): Promi
     for (const sideEffect of sideEffects) {
       if (sideEffect.status === 'rejected') {
         if (isOpenAIQuotaError(sideEffect.reason)) {
-          console.warn('[updateUserState] skipped enrichment due to OpenAI quota', {
-            userId,
-            source: 'wheel',
-          })
+          console.warn('[updateUserState] skipped enrichment due to OpenAI quota', { userId, source: 'wheel' })
           continue
         }
         console.error('Wheel side effect error', sideEffect.reason)
       }
     }
+
+    const telegramResult = await sendWheelNotification(userId, entry.id, { insights })
+    if (!telegramResult.ok) {
+      console.error('Telegram notification failed at wheel creation', telegramResult)
+    }
   }
 
-  const telegramResult = await sendWheelNotification(userId, entry.id, payload)
-  if (!telegramResult.ok) {
-    console.error('Telegram notification failed at wheel creation', telegramResult)
-  }
-
-  const cooldown = await getWheelCooldown(userId)
+  const [analytics, gamification, cooldown] = await Promise.all([
+    getWheelAnalytics(userId),
+    gatherGamificationSnapshot(userId),
+    getWheelCooldown(userId),
+  ])
 
   return {
     entry,
+    duplicate,
     insights,
     analytics,
-    pdf,
-    pdfUrl,
+    pdfUrl: `${APP_URL}/api/wheel/${entry.id}/pdf`,
     gamification,
     cooldown,
   }

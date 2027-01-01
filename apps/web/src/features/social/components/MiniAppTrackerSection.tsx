@@ -4,7 +4,7 @@ import { useGetEntryHistoryQuery } from '@/features/progress/services/progress.a
 import { useSessionOrchestrator } from '@/features/auth/context/SessionOrchestratorContext'
 import { useAuth } from '@/features/auth/hooks/useAuth'
 import WheelChart from '@/features/wheel/components/WheelChart'
-import { useDownloadWheelPdfMutation, useGetLatestWheelAssessmentQuery, useGetWheelEligibilityQuery, useSendWheelPdfToTelegramMutation } from '@/features/wheel/services/wheel.api'
+import { useDownloadWheelPdfMutation, useGetLatestWheelAssessmentQuery, useGetWheelAssessmentByIdQuery, useGetWheelEligibilityQuery, useSendWheelPdfToTelegramMutation } from '@/features/wheel/services/wheel.api'
 import { WheelAnalysisCard } from '@/features/wheel/components/WheelAnalysisCard'
 import { WheelForm } from '@/features/wheel/components/WheelForm'
 import { WHEEL_TEXTS } from '@/features/wheel/constants/texts'
@@ -107,7 +107,7 @@ export default function MiniAppTrackerSection({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [selectedSphere])
-  useEffect(() => { if (!showingWheel) setSelectedSphere(null) }, [showingWheel, userId])
+  useEffect(() => { if (!showingWheel) { setSelectedSphere(null); setSelectedWheelId(null) } }, [showingWheel, userId])
   useEffect(() => {
     setPdfPreviewUrl(null)
     return () => {
@@ -117,7 +117,10 @@ export default function MiniAppTrackerSection({
       pdfCache.current = null
     }
   }, [showingWheel, userId])
+  const [selectedWheelId, setSelectedWheelId] = useState<string | null>(null)
+  const knownWheelId = useRef<string | null>(null)
   const latestWheel = useGetLatestWheelAssessmentQuery(userId, { skip: !showingWheel || appState !== 'authenticated' || !userId })
+  const selectedWheel = useGetWheelAssessmentByIdQuery(selectedWheelId ?? '', { skip: !showingWheel || !selectedWheelId })
   const eligibility = useGetWheelEligibilityQuery(undefined, { skip: !showingWheel || appState !== 'authenticated' || !userId, refetchOnMountOrArgChange: true })
   const { data, isLoading, isFetching, isError, error } = useGetEntryHistoryQuery(undefined, {
     skip: !showingEntry || appState !== 'authenticated',
@@ -127,12 +130,14 @@ export default function MiniAppTrackerSection({
     setWheelCheck('checking')
     try {
       const latest = await latestWheel.refetch()
-      if (latest.data) {
+      // An earlier wheel proves nothing: only a new record means that this pass was saved.
+      if (latest.data && latest.data.id !== knownWheelId.current) {
+        setSelectedWheelId(null)
         setWheelFormOpen(false)
         setWheelCheck(null)
         return
       }
-      if (latest.error || latest.data !== null) { setWheelCheck('unconfirmed'); return }
+      if (latest.error || latest.data === undefined) { setWheelCheck('unconfirmed'); return }
       const access = await eligibility.refetch()
       if (!access.error && (access.data?.eligibility === 'first_free_available' || access.data?.eligibility === 'paid_access')) setWheelCheck('ready')
       else setWheelCheck('unconfirmed')
@@ -172,7 +177,7 @@ export default function MiniAppTrackerSection({
   if (showingWebMap) return <div className="min-w-0 space-y-4 px-4 pt-2 pb-4"><div className="sticky top-0 z-20 -mx-4 bg-[var(--bg-primary)] px-4 py-2"><button type="button" onClick={() => navigate('/miniapp/tracker')} className="flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)]"><ArrowLeft className="h-4 w-4" aria-hidden="true" /> ABSYSTEM</button></div>{appState === 'authenticated' && userId ? <ProtectedRoute ability="dashboard.view" showDeniedScreen><VisionPage embedded /></ProtectedRoute> : <><h1 className="text-xl font-semibold text-[var(--text-primary)]">WEB-КАРТА</h1><p role="status">Для перегляду потрібен вхід.</p></>}</div>
 
   if (showingWheel) {
-    const wheel = latestWheel.data
+    const wheel = (selectedWheelId && selectedWheel.data) || latestWheel.data
     const sphereScore = wheel?.scores.find(score => score.categoryId === selectedSphere)
     const sphereCategory = WHEEL_CATEGORIES.find(category => category.id === selectedSphere)
     if (pdfPreviewUrl && wheel) return <div className="min-w-0 px-4 py-2"><PdfPreviewPanel iconClose pdfBlob={pdfCache.current?.blob} pdfPreviewUrl={pdfPreviewUrl} pdfPreviewTitle="Колесо балансу" pdfDownloadFilename={`wheel-report-${new Date(wheel.createdAt).toISOString().slice(0, 10)}.pdf`} onTelegramDownload={async () => { const result = await sendWheelPdfToTelegram(wheel.id).unwrap(); if (!result.success) throw new Error('delivery failed'); return result.botUsername }} onClose={() => { URL.revokeObjectURL(pdfPreviewUrl); pdfUrl.current = null; setPdfPreviewUrl(null) }} /></div>
@@ -180,24 +185,10 @@ export default function MiniAppTrackerSection({
     const complete = wheel && Array.isArray(wheel.scores) && wheel.scores.length === WHEEL_CATEGORIES.length && WHEEL_CATEGORIES.every(({ id }) => wheel.scores.filter(score => score.categoryId === id && Number.isFinite(score.score) && score.score >= 0 && score.score <= 10).length === 1)
     const date = wheel?.createdAt ? new Date(wheel.createdAt) : null
     const dateLabel = date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString('uk-UA') : 'Дата недоступна'
-    const legacySummary = wheel?.notes?.match(
-      /^Фокус на сфері ([A-Za-z]+)\. Слабка сфера ([A-Za-z]+) потребує системної уваги\.$/
-    )
-    const currentSummary = wheel?.notes?.match(
-      /^Сфера фокусу — (.+)\. Більше уваги варто приділити сфері «(.+)»\.$/
-    )
-    const focusLabel = legacySummary
-      ? WHEEL_CATEGORIES.find(category => category.id === legacySummary[1])?.nameUk
-      : currentSummary?.[1]
-    const weakLabel = legacySummary
-      ? WHEEL_CATEGORIES.find(category => category.id === legacySummary[2])?.nameUk
-      : currentSummary?.[2]
-    const focusScore = wheel?.scores.find(score => WHEEL_CATEGORIES.some(category => category.id === score.categoryId && category.nameUk === focusLabel))?.score
-    const weakScore = wheel?.scores.find(score => WHEEL_CATEGORIES.some(category => category.id === score.categoryId && category.nameUk === weakLabel))?.score
     return <div className="space-y-4 px-4 pt-2 pb-4">
       <div className="sticky top-0 z-20 -mx-4 bg-[var(--bg-primary)] px-4 py-2"><button type="button" onClick={() => navigate('/miniapp/tracker')} className="flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)]"><ArrowLeft className="h-4 w-4" aria-hidden="true" /> ABSYSTEM</button></div>
       <h1 className="text-xl font-semibold text-[var(--text-primary)]">КОЛЕСО БАЛАНСУ</h1>
-      {wheelFormOpen ? <><div hidden={wheelCheck === 'checking' || wheelCheck === 'unconfirmed'}><WheelForm responsive userId={userId} retryDisabled={wheelCheck === 'checking' || wheelCheck === 'unconfirmed'} onCancel={() => { setWheelFormOpen(false); setWheelCheck(null) }} onComplete={() => { setWheelFormOpen(false); setWheelCheck(null); void latestWheel.refetch() }} onUnconfirmed={() => { void reconcileWheel() }} /></div>{wheelCheck === 'checking' && <p role="status">Перевіряємо збереження…</p>}{wheelCheck === 'unconfirmed' && <div role="alert"><p>Не вдалося підтвердити збереження</p><button type="button" onClick={() => void reconcileWheel()}>ПЕРЕВІРИТИ ЩЕ РАЗ</button></div>}{wheelCheck === 'ready' && <p role="status">Збереженого колеса не знайдено. Можна повторити спробу.</p>}</> : appState !== 'authenticated' || !userId ? <p role="status">Для перегляду потрібен вхід.</p> : latestWheel.isLoading || latestWheel.isFetching ? <p role="status">Завантажуємо колесо балансу…</p> : (wheel === null || (errorStatus === 403 && eligibility.data?.eligibility === 'first_free_available')) ? <section className="rounded-2xl border border-[var(--border)] bg-[var(--bg-secondary)] p-4"><p>Ти ще не заповнювала Колесо балансу.</p>{eligibility.isLoading || eligibility.isFetching ? <p role="status">Перевіряємо доступ…</p> : eligibility.isError || !eligibility.data ? <div role="alert"><p>Не вдалося перевірити доступ.</p><button type="button" onClick={() => void eligibility.refetch()}>СПРОБУВАТИ ЩЕ РАЗ</button></div> : <button type="button" disabled={eligibility.data.eligibility !== 'first_free_available' && eligibility.data.eligibility !== 'paid_access'} onClick={() => { setWheelCheck(null); setWheelFormOpen(true) }} className="mt-3">ПРОЙТИ КОЛЕСО</button>}</section> : latestWheel.isError ? <p role="alert">{errorStatus === 403 ? (eligibility.isLoading || eligibility.isFetching ? 'Перевіряємо доступ…' : eligibility.isError && (!eligibility.error || !('status' in eligibility.error) || eligibility.error.status !== 403) ? <>Не вдалося перевірити доступ. <button type="button" onClick={() => void eligibility.refetch()}>СПРОБУВАТИ ЩЕ РАЗ</button></> : 'Доступ обмежено.') : errorStatus === 'CUSTOM_ERROR' ? 'Некоректні дані збереженого колеса.' : 'Не вдалося завантажити колесо. Спробуйте пізніше.'}</p> : !complete ? <p role="alert">{wheel === undefined ? 'Завантажуємо колесо балансу…' : 'Некоректні дані збереженого колеса.'}</p> : <section className="min-w-0">
+      {wheelFormOpen ? <><div hidden={wheelCheck === 'checking' || wheelCheck === 'unconfirmed'}><WheelForm responsive userId={userId} retryDisabled={wheelCheck === 'checking' || wheelCheck === 'unconfirmed'} onCancel={() => { setWheelFormOpen(false); setWheelCheck(null) }} onComplete={() => { setSelectedWheelId(null); setWheelFormOpen(false); setWheelCheck(null); void latestWheel.refetch() }} onUnconfirmed={() => { void reconcileWheel() }} /></div>{wheelCheck === 'checking' && <p role="status">Перевіряємо збереження…</p>}{wheelCheck === 'unconfirmed' && <div role="alert"><p>Не вдалося підтвердити збереження</p><button type="button" onClick={() => void reconcileWheel()}>ПЕРЕВІРИТИ ЩЕ РАЗ</button></div>}{wheelCheck === 'ready' && <p role="status">Збереженого колеса не знайдено. Можна повторити спробу.</p>}</> : appState !== 'authenticated' || !userId ? <p role="status">Для перегляду потрібен вхід.</p> : latestWheel.isLoading || latestWheel.isFetching ? <p role="status">Завантажуємо колесо балансу…</p> : (wheel === null || (errorStatus === 403 && eligibility.data?.eligibility === 'first_free_available')) ? <section className="rounded-2xl border border-[var(--border)] bg-[var(--bg-secondary)] p-4"><p>Ти ще не заповнювала Колесо балансу.</p>{eligibility.isLoading || eligibility.isFetching ? <p role="status">Перевіряємо доступ…</p> : eligibility.isError || !eligibility.data ? <div role="alert"><p>Не вдалося перевірити доступ.</p><button type="button" onClick={() => void eligibility.refetch()}>СПРОБУВАТИ ЩЕ РАЗ</button></div> : <button type="button" disabled={eligibility.data.eligibility !== 'first_free_available' && eligibility.data.eligibility !== 'paid_access'} onClick={() => { knownWheelId.current = latestWheel.data?.id ?? null; setWheelCheck(null); setWheelFormOpen(true) }} className="mt-3">ПРОЙТИ КОЛЕСО</button>}</section> : latestWheel.isError ? <p role="alert">{errorStatus === 403 ? (eligibility.isLoading || eligibility.isFetching ? 'Перевіряємо доступ…' : eligibility.isError && (!eligibility.error || !('status' in eligibility.error) || eligibility.error.status !== 403) ? <>Не вдалося перевірити доступ. <button type="button" onClick={() => void eligibility.refetch()}>СПРОБУВАТИ ЩЕ РАЗ</button></> : 'Доступ обмежено.') : errorStatus === 'CUSTOM_ERROR' ? 'Некоректні дані збереженого колеса.' : 'Не вдалося завантажити колесо. Спробуйте пізніше.'}</p> : !complete ? <p role="alert">{wheel === undefined ? 'Завантажуємо колесо балансу…' : 'Некоректні дані збереженого колеса.'}</p> : <section className="min-w-0">
         <div className="grid min-w-0 items-center gap-3 min-[560px]:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
         <div className="order-2 min-w-0">
           <WheelChart scores={wheel.scores} size={320} responsive showDetails showInsights={false} />
@@ -212,22 +203,6 @@ export default function MiniAppTrackerSection({
           </p>
         </div>
         </div>
-        {focusLabel && weakLabel ? (
-          <div className="mt-3 grid min-w-0 gap-3 min-[375px]:grid-cols-2">
-            <div className={`relative rounded-2xl border border-green-500/40 ${focusScore != null ? 'border-t-transparent' : ''} bg-green-500/10 p-4 shadow-[0_0_18px_rgba(34,197,94,0.08)]`}>
-              {focusScore != null && <><div aria-hidden="true" data-priority-border className="pointer-events-none absolute top-0 left-4 right-4 flex -translate-y-1/2 items-center"><span className="flex-1 border-t border-green-500/40" /><span className="invisible px-1 text-sm font-semibold">{focusScore}/10</span></div><span data-priority-score="focus" className="absolute top-0 right-4 -translate-y-1/2 px-1 text-sm font-semibold text-green-400">{focusScore}/10</span></>}
-              <p className="text-xs font-semibold uppercase tracking-wide text-green-400">СФЕРА ФОКУСУ</p>
-              <p className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{focusLabel}</p>
-            </div>
-            <div className={`relative rounded-2xl border border-red-500/40 ${weakScore != null ? 'border-t-transparent' : ''} bg-red-500/10 p-4 shadow-[0_0_18px_rgba(239,68,68,0.08)]`}>
-              {weakScore != null && <><div aria-hidden="true" data-priority-border className="pointer-events-none absolute top-0 left-4 right-4 flex -translate-y-1/2 items-center"><span className="flex-1 border-t border-red-500/40" /><span className="invisible px-1 text-sm font-semibold">{weakScore}/10</span></div><span data-priority-score="attention" className="absolute top-0 right-4 -translate-y-1/2 px-1 text-sm font-semibold text-red-400">{weakScore}/10</span></>}
-              <p className="text-xs font-semibold uppercase tracking-wide text-red-400">ПОТРЕБУЄ УВАГИ</p>
-              <p className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{weakLabel}</p>
-            </div>
-          </div>
-        ) : wheel.notes ? (
-          <p className="mt-3 whitespace-pre-line text-sm text-[var(--text-muted)]">{wheel.notes}</p>
-        ) : null}
         <div className="mt-5">
           <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">РЕЗУЛЬТАТИ СФЕР ЖИТТЯ</h2>
           <ul className="space-y-1.5">
@@ -246,8 +221,8 @@ export default function MiniAppTrackerSection({
             })}
           </ul>
         </div>
-        <WheelAnalysisCard parts={wheel.analysis ?? []} onOpenMap={() => navigate('/miniapp/tracker?panel=web-map')} />
-        <button type="button" data-wheel-retake disabled={eligibility.isLoading} onClick={() => { if (eligibility.data?.eligibility === 'subscription_required') { navigate('/miniapp/profile?panel=subscription'); return } setWheelCheck(null); setWheelFormOpen(true) }} className="mt-4 min-h-11 w-full rounded-xl border border-[var(--border-accent)] bg-[rgba(var(--accent-rgb),0.12)] px-4 py-2 text-sm font-semibold text-[var(--text-primary)] disabled:opacity-60">{WHEEL_TEXTS.retake.cta}</button>
+        <WheelAnalysisCard key={wheel.id} userId={userId} wheel={wheel} onSelectWheel={setSelectedWheelId} selectFailed={Boolean(selectedWheelId) && (selectedWheel.isError || selectedWheel.data === null)} onOpenMap={() => navigate('/miniapp/tracker?panel=web-map')} />
+        <button type="button" data-wheel-retake disabled={eligibility.isLoading} onClick={() => { if (eligibility.data?.eligibility === 'subscription_required') { navigate('/miniapp/profile?panel=subscription'); return } knownWheelId.current = latestWheel.data?.id ?? null; setWheelCheck(null); setWheelFormOpen(true) }} className="mt-4 min-h-11 w-full rounded-xl border border-[var(--border-accent)] bg-[rgba(var(--accent-rgb),0.12)] px-4 py-2 text-sm font-semibold text-[var(--text-primary)] disabled:opacity-60">{WHEEL_TEXTS.retake.cta}</button>
         <button type="button" disabled={pdfStatus === 'loading'} onClick={() => void handlePreviewPdf(wheel.id, wheel.createdAt)} className="mt-2 min-h-11 w-full rounded-xl border border-[var(--border-accent)] px-4 py-2 text-sm font-semibold text-[var(--text-primary)] disabled:opacity-60">{pdfStatus === 'loading' ? 'ГОТУЄМО PDF…' : 'ПЕРЕГЛЯНУТИ PDF'}</button>
         {pdfStatus === 'forbidden' && <p role="alert" className="mt-2 text-sm text-[var(--text-muted)]">Завантаження PDF потребує доступу.</p>}
         {pdfStatus === 'unauthorized' && <p role="alert" className="mt-2 text-sm text-[var(--text-muted)]">Увійдіть, щоб завантажити PDF.</p>}

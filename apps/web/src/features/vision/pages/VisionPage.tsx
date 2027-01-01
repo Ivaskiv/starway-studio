@@ -174,16 +174,19 @@ export default function VisionPage({ embedded = false }: { embedded?: boolean })
     : false
 
   const wheelScores = useMemo(() => vm.latestWheel?.scores ?? [], [vm.latestWheel])
+  // The focus chosen after the wheel leads; the lowest score is only the fallback while nothing is chosen.
+  const chosenFocus = vm.latestWheel?.focusSphere ?? null
   const weakestSphere = useMemo(() => [...wheelScores].sort((a, b) => a.score - b.score)[0]?.categoryId ?? null, [wheelScores])
+  const leadSphere = chosenFocus ?? weakestSphere
   const systemScore = useMemo(() => {
     if (!wheelScores.length) return 0
     const values = wheelScores.map((item) => item.score)
     return 10 - (Math.max(...values) - Math.min(...values))
   }, [wheelScores])
-  const goal = useMemo(() => mapSphereToGoal(state.activeSphere ?? weakestSphere, vm.goals.goals), [state.activeSphere, vm.goals.goals, weakestSphere])
+  const goal = useMemo(() => mapSphereToGoal(state.activeSphere ?? leadSphere, vm.goals.goals), [leadSphere, state.activeSphere, vm.goals.goals])
   const monthPlan = useMemo(() => buildMonthPlan(goal, vm.months.months), [goal, vm.months.months])
   const todayAction = useMemo(() => pickTodayAction(monthPlan, goal), [goal, monthPlan])
-  const impactChain = useMemo(() => IMPACT_MAP[state.activeSphere ?? weakestSphere ?? ''] ?? [], [state.activeSphere, weakestSphere])
+  const impactChain = useMemo(() => IMPACT_MAP[state.activeSphere ?? leadSphere ?? ''] ?? [], [leadSphere, state.activeSphere])
   const impactDescription = impactChain.length ? `Це б'є по: ${impactChain.map(id => isWheelSphereId(id) ? WHEEL_CATEGORY_MAP.get(id)?.nameUk ?? id : id).join(', ')}` : 'Після вибору фокусу тут зʼявиться ланцюг наслідків.'
   const visionSummary = getVisionSummary(savedVision.data?.idealLife)
   const strategyPeriod = formatStrategyPeriod(vm.webMap?.createdAt)
@@ -230,8 +233,8 @@ export default function VisionPage({ embedded = false }: { embedded?: boolean })
   }
 
   useEffect(() => {
-    dispatch({ type: 'DATA_UPDATE', data: { weakestSphere, goalId: goal?.id ?? null, plan: monthPlan, action: todayAction } })
-  }, [goal?.id, monthPlan, todayAction, weakestSphere])
+    dispatch({ type: 'DATA_UPDATE', data: { weakestSphere: leadSphere, goalId: goal?.id ?? null, plan: monthPlan, action: todayAction } })
+  }, [goal?.id, leadSphere, monthPlan, todayAction])
 
   useEffect(() => {
     if (!vm.webMap || vm.isDraft || vm.locked) return
@@ -290,6 +293,12 @@ export default function VisionPage({ embedded = false }: { embedded?: boolean })
     <div className={embedded ? 'min-w-0 space-y-3' : visionTokens.shell}>
       {embedded && strategyHeader}
       {embedded && tabs}
+      {embedded && chosenFocus && (
+        <p className="rounded-2xl border border-[var(--border)] bg-[var(--bg-secondary)] px-4 py-3 text-sm text-[var(--text-secondary)]">
+          Мій фокус з колеса: <strong className="font-semibold text-[var(--text-primary)]">{WHEEL_CATEGORY_MAP.get(chosenFocus)?.nameUk}</strong>.
+          {orderedGoals.some(item => item.sphere === chosenFocus) ? ' Ціль цієї сфери ведеться першою.' : ' Цілі для цієї сфери ще немає, її можна додати нижче.'}
+        </p>
+      )}
       {shouldShowUpgradeCta ? (
         <section className={visionTokens.trialBanner}>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

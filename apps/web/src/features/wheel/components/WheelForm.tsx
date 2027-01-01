@@ -6,6 +6,7 @@ import { useAppSelector } from '@/app/hooks'
 import { useAppFlowStore } from '@/features/app/useAppFlowStore'
 import { WHEEL_SPHERE_QUESTIONS } from '@/features/wheel/constants/wheelContent'
 import { useCreateWheelAssessmentMutation } from '@/features/wheel/services/wheel.api'
+import { resolveSubmissionId, type WheelSubmission } from '@/features/wheel/utils/submissionId'
 import {
   WHEEL_CATEGORIES,
   isWheelSphereId,
@@ -78,6 +79,7 @@ export const WheelForm = ({
   const resolvedUserId = userId || authUserId || ''
   const [confirmZeroScore, setConfirmZeroScore] = useState<number | null>(null)
   const submitting = useRef(false)
+  const submission = useRef<WheelSubmission | null>(null)
   const [infoModal, setInfoModal] = useState<{
     title: string
     text: string
@@ -149,9 +151,11 @@ export const WheelForm = ({
         comment: sphere.note,
       }))
 
+      submission.current = resolveSubmissionId(submission.current, scores)
       const result = await withMinimumDelay(
         saveWheel({
           userId: resolvedUserId,
+          submissionId: submission.current.id,
           scores,
         }).unwrap(),
         900,

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import express from 'express'
 
 const state = vi.hoisted(() => ({ user: vi.fn(), link: vi.fn(), wheel: vi.fn(), send: vi.fn(), verify: vi.fn(), pdf: vi.fn(), ai: vi.fn() }))
-vi.mock('@/db/client.js', () => ({ prisma: { user: { findUnique: state.user }, telegramLink: { findFirst: state.link }, userBalanceEntry: { findFirst: state.wheel } } }))
+vi.mock('@/db/client.js', () => ({ prisma: { user: { findUnique: state.user }, telegramLink: { findFirst: state.link }, userBalanceEntry: { findFirst: state.wheel, findMany: async () => [] }, event: { findUnique: async () => null } } }))
 vi.mock('@/lib/telegram.js', () => ({ bot: { telegram: { sendDocument: state.send } } }))
 vi.mock('@/modules/auth/telegram.js', () => ({ verifyTelegramInitData: state.verify }))
 vi.mock('@/modules/telegram-mentor/runtime/botConfig.js', () => ({ requireTelegramBotConfig: () => ({ token: 'test-token' }) }))

@@ -71,6 +71,52 @@ export interface WheelAnalysisPart {
   question?: string
 }
 
+export interface WheelComparisonRow {
+  categoryId: WheelSphereId
+  before: number | null
+  after: number | null
+  change: number | null
+}
+
+export interface WheelComparison {
+  previousCreatedAt: string
+  rows: WheelComparisonRow[]
+}
+
+export interface WheelHistoryItem {
+  id: string
+  createdAt: string
+}
+
+const field = (value: unknown, key: string): unknown => typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined
+const numberOrNull = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : null
+
+/** undefined: the server did not send a comparison; null: it confirmed that this is the first wheel. */
+export function readWheelComparison(value: unknown): WheelComparison | null | undefined {
+  if (value === null) return null
+  const previousCreatedAt = field(value, 'previousCreatedAt')
+  const rows = field(value, 'rows')
+  if (typeof previousCreatedAt !== 'string' || !Array.isArray(rows)) return undefined
+  return {
+    previousCreatedAt,
+    rows: rows.flatMap((row: unknown) => {
+      const categoryId = field(row, 'categoryId')
+      return isWheelSphereId(categoryId)
+        ? [{ categoryId, before: numberOrNull(field(row, 'before')), after: numberOrNull(field(row, 'after')), change: numberOrNull(field(row, 'change')) }]
+        : []
+    }),
+  }
+}
+
+export function readWheelHistory(value: unknown): WheelHistoryItem[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item: unknown) => {
+    const id = field(item, 'id')
+    const createdAt = field(item, 'createdAt')
+    return typeof id === 'string' && typeof createdAt === 'string' ? [{ id, createdAt }] : []
+  })
+}
+
 export function readWheelAnalysis(value: unknown): WheelAnalysisPart[] {
   if (!Array.isArray(value)) return []
   return value.flatMap((item: unknown) => {
@@ -96,6 +142,12 @@ export interface WheelAssessment {
   notes?: string
   /** Written reading of the scores, prepared by the server and shared with the PDF. */
   analysis?: WheelAnalysisPart[]
+  /** null: this is the first wheel, there is nothing to compare with yet. */
+  comparison?: WheelComparison | null
+  /** Chosen by the person for this wheel. */
+  focusSphere?: WheelSphereId | null
+  /** Dates of all completed wheels, newest first. */
+  history?: WheelHistoryItem[]
 }
 
 export interface WheelAnalysis {
@@ -314,6 +366,8 @@ export const NAV_ITEMS: NavItem[] = [
 
 export interface CreateWheelAssessmentInput {
   userId: string
+  /** One id per finished pass, so a repeated request cannot create a second result. */
+  submissionId?: string
   scores: WheelScore[]
 }
 

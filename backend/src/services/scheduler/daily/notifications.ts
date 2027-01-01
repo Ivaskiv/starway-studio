@@ -241,7 +241,7 @@ export async function weeklySummaryCron(): Promise<void> {
         { subscriptions: { some: {} } },
         { userMentors: { some: {} } },
         { dailyEntries: { some: {} } },
-        { wheelAssessments: { some: {} } },
+        { userBalanceEntries: { some: {} } },
       ],
     },
     select: {

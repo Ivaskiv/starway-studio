@@ -13,7 +13,9 @@ import {
   getLatestWheelHandler,
   getWheelAnalyticsHandler,
   getWheelCooldownHandler,
+  getWheelByIdHandler,
   getWheelHistoryHandler,
+  saveWheelFocusHandler,
   sendWheelTelegramReminderHandler
 } from './controller.js'
 
@@ -70,5 +72,12 @@ router.post('/:id/telegram-reminder', requireClientAccess, sendWheelTelegramRemi
  */
 router.get('/:id/pdf', requireClientAccess, generateWheelPDFHandler)
 router.post('/:id/pdf/telegram', requireClientAccess, sendWheelPdfToTelegramHandler)
+
+/**
+ * One completed wheel and the focus chosen for it
+ * GET /api/wheel/:id · PUT /api/wheel/:id/focus
+ */
+router.get('/:id', requireBehavioralReadAccess('wheel_history'), getWheelByIdHandler)
+router.put('/:id/focus', requireBehavioralReadAccess('wheel_history'), saveWheelFocusHandler)
 
 export default router

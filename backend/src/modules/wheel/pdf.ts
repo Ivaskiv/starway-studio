@@ -2,7 +2,8 @@ import PDFDocument from 'pdfkit'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import type { WheelPDFData, WheelScore } from './types.js'
-import { SPHERE_LABELS, WHEEL_SPHERES, isWheelSphereId } from './types.js'
+import { FIRST_WHEEL_TEXT, formatChange, formatScore } from './insights.js'
+import { WHEEL_SPHERES, isWheelSphereId, wheelSphereName } from './types.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -97,7 +98,7 @@ function fillPageBackground(doc: PDFDoc) {
 }
 
 function labelForSphere(value: string) {
-  return isWheelSphereId(value) ? SPHERE_LABELS[value] : value
+  return isWheelSphereId(value) ? wheelSphereName(value) : value
 }
 
 // ─────────────────────────────────────────────────────────
@@ -128,14 +129,15 @@ function drawHeader(doc: PDFDoc, data: WheelPDFData) {
 // STAT CARDS
 // ─────────────────────────────────────────────────────────
 
-function drawStatCards(doc: PDFDoc, scores: WheelScore[], weakest: string, focus: string, y: number) {
+function drawStatCards(doc: PDFDoc, scores: WheelScore[], y: number) {
+  const values = scores.map(({ score }) => score)
   const total = scores.reduce((a, s) => a + s.score, 0)
   const avg   = (total / scores.length).toFixed(1)
   const cards = [
     { val: avg,                    lbl: 'Середній бал' },
     { val: `${total}/80`,          lbl: 'Загальний бал' },
-    { val: labelForSphere(weakest), lbl: 'Потребує уваги' },
-    { val: labelForSphere(focus),   lbl: 'Сфера фокусу' },
+    { val: `${formatScore(Math.min(...values))}/10`, lbl: 'Найнижча оцінка' },
+    { val: `${formatScore(Math.max(...values))}/10`, lbl: 'Найвища оцінка' },
   ]
   const cw = (pageW - 12) / 4
   cards.forEach((c, i) => {
@@ -369,9 +371,6 @@ export async function createWheelPDF(data: WheelPDFData): Promise<Buffer> {
     .concat(data.scores.filter(s => !WHEEL_SPHERES.some(id => id === s.categoryId)))
 
   const scores    = orderedScores.length ? orderedScores : data.scores
-  const sorted    = [...scores].sort((a, b) => a.score - b.score)
-  const weakestId = data.weakestSphere ?? sorted[0]?.categoryId ?? ''
-  const focusId   = data.focusSphere   ?? sorted[sorted.length - 1]?.categoryId ?? ''
 
   // All content shares one cursor.  The footer is outside this printable area.
   const contentTop = 90
@@ -424,7 +423,7 @@ export async function createWheelPDF(data: WheelPDFData): Promise<Buffer> {
   }
 
   newPage()
-  y = drawStatCards(doc, scores, weakestId, focusId, y)
+  y = drawStatCards(doc, scores, y)
   y += 6
 
   heading('Оцінки по сферах · Радарна діаграма', 180)
@@ -448,6 +447,29 @@ export async function createWheelPDF(data: WheelPDFData): Promise<Buffer> {
     if (data.insights.diagnosis) writeCard('Різниця між сферами', data.insights.diagnosis)
   }
   y += 4
+
+  if (data.insights.comparison !== undefined) {
+    const { comparison, focusSphere } = data.insights
+    heading('Обраний фокус', cardHeight(' '))
+    writeCard('Фокус', focusSphere ? `«${wheelSphereName(focusSphere)}»` : 'Фокус ще не обрано. Його можна обрати у застосунку під аналізом колеса.')
+    y += 4
+    if (!comparison) {
+      heading('Порівняння', cardHeight(FIRST_WHEEL_TEXT))
+      writeCard('Перше колесо', FIRST_WHEEL_TEXT)
+    } else {
+      const date = new Date(comparison.previousCreatedAt).toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Kyiv' })
+      heading(`Порівняння з колесом від ${date}`, comparison.rows.length * 16)
+      for (const row of comparison.rows) {
+        ensure(16)
+        reg(doc)
+        doc.fontSize(9.5).fillColor(C.textSec).text(wheelSphereName(row.categoryId), 48, y, { width: 150 })
+        doc.text(`${row.before === null ? 'немає' : formatScore(row.before)} → ${row.after === null ? 'немає' : formatScore(row.after)}`, 210, y, { width: 120 })
+        doc.fillColor(C.white).text(row.change === null ? 'не порівнюється' : formatChange(row.change), 340, y, { width: 150 })
+        y += 16
+      }
+    }
+    y += 4
+  }
 
   const pp = data.insights.personalityProfile
   if (pp) {
@@ -489,7 +511,7 @@ export async function createWheelPDF(data: WheelPDFData): Promise<Buffer> {
   }
 
   if (data.insights.actionPlan?.length) {
-    heading(`7-денний план дій · ${labelForSphere(weakestId)}`, Math.max(16, measureHeight(doc, data.insights.actionPlan[0].action, pageW - 30, 9.5) + 4))
+    heading('7-денний план дій', Math.max(16, measureHeight(doc, data.insights.actionPlan[0].action, pageW - 30, 9.5) + 4))
     for (const item of data.insights.actionPlan) {
       const height = Math.max(16, measureHeight(doc, item.action, pageW - 30, 9.5) + 4)
       if (height > contentBottom - contentTop) writeCard(`День ${item.day}`, item.action)

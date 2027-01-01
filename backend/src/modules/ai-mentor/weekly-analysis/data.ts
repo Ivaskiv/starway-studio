@@ -5,6 +5,8 @@ import {
 
 import { prisma } from '../../../db/client.js'
 import { extractProgressPercent } from '../../microTask/service.js'
+import { findCompletedWheels, getWheelBefore, resolveReportWeek } from '../../wheel/history.js'
+import { wheelSphereName } from '../../wheel/types.js'
 import { parseZoomPostReport } from '../../zoom/reports/zoomPostReport.types.js'
 import type { WeeklyRawData } from './types.js'
 import {
@@ -17,14 +19,14 @@ export async function collectWeeklyData(
   weekStart: Date,
   weekEnd:   Date,
 ): Promise<WeeklyRawData> {
+  const preference = await prisma.notificationPreference.findUnique({ where: { userId }, select: { timezone: true } }).catch(() => null)
+  const wheelWeek = resolveReportWeek(weekEnd, preference?.timezone)
 
   const [
     user,
     dailyEntries,
     goalsSet,
-    wheelEntries,
-    prevWheelEntries,
-    wheelCheckins,
+    wheels,
     microTasks,
     messages,
     sessionCount,
@@ -51,19 +53,7 @@ export async function collectWeeklyData(
       orderBy: { createdAt: 'desc' },
     }),
 
-    prisma.wheelAssessment.findFirst({
-      where: { userId, createdAt: { gte: weekStart, lte: weekEnd } },
-      orderBy: { createdAt: 'desc' },
-    }),
-
-    prisma.wheelAssessment.findFirst({
-      where: { userId, createdAt: { lt: weekStart } },
-      orderBy: { createdAt: 'desc' },
-    }),
-
-    prisma.wheelAssessment.count({
-      where: { userId, createdAt: { gte: weekStart, lte: weekEnd } },
-    }),
+    findCompletedWheels(userId, wheelWeek.from, wheelWeek.to),
 
     prisma.microTask.findMany({
       where: { userId, createdAt: { gte: weekStart, lte: weekEnd } },
@@ -111,14 +101,13 @@ export async function collectWeeklyData(
     }),
   ])
 
-  // Формуємо wheelScores з delta
-  const currentSpheres = (wheelEntries?.scores as Record<string, number>) ?? {}
-  const prevSpheres    = (prevWheelEntries?.scores as Record<string, number>) ?? {}
-
-  const wheelScores = Object.entries(currentSpheres).map(([sphere, score]) => ({
-    sphere,
+  // The latest wheel of the week against the one completed before it.
+  const latestWheel = wheels[0] ?? null
+  const previousWheel = latestWheel ? await getWheelBefore(userId, latestWheel) : null
+  const wheelScores = (latestWheel?.scores ?? []).map(({ categoryId, score }) => ({
+    sphere: wheelSphereName(categoryId),
     score,
-    prev: prevSpheres[sphere],
+    prev: previousWheel?.scores.find(item => item.categoryId === categoryId)?.score,
   }))
   const primaryGoal = Array.isArray(goalsSet?.goals)
     ? (goalsSet.goals as Array<{ text?: unknown; isPrimary?: unknown }>).find(
@@ -187,7 +176,7 @@ export async function collectWeeklyData(
         : 'paused',
     reflectionCount: dailyEntries.length,
     sessionCount,
-    wheelCheckins,
+    wheelCheckins: wheels.length,
     morningReflections,
     eveningReflections,
 

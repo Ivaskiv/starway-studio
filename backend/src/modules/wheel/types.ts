@@ -54,6 +54,11 @@ export const WHEEL_CONFIG: WheelConfigItem[] = [
   { id: 'selfDevelopment', label: 'Розвиток', emoji: '📚', description: 'Навчання та зростання' },
 ]
 
+/** The sphere name as the Mini App shows it. */
+export function wheelSphereName(id: WheelSphereId): string {
+  return WHEEL_CONFIG.find(item => item.id === id)?.label ?? SPHERE_LABELS[id]
+}
+
 export interface WheelScore {
   categoryId: WheelSphereId
   score: number
@@ -99,9 +104,26 @@ export interface WheelAnalysisPart {
   question?: string
 }
 
+export interface WheelComparisonRow {
+  categoryId: WheelSphereId
+  /** null: the sphere has no score in one of the two wheels, so there is nothing to compare. */
+  before: number | null
+  after: number | null
+  change: number | null
+}
+
+export interface WheelComparison {
+  previousId: string
+  previousCreatedAt: string
+  rows: WheelComparisonRow[]
+}
+
 export interface WheelInsights {
   analysis: string
   parts?: WheelAnalysisPart[]
+  comparison?: WheelComparison | null
+  /** Chosen by the person; never filled in by the system. */
+  focusSphere?: WheelSphereId | null
   diagnosis?: string
   personalityProfile?: PersonalityProfile
   trajectoryPrediction?: TrajectoryPrediction
@@ -124,8 +146,6 @@ export interface WheelPDFData {
   userName: string
   createdAt: string
   scores: WheelScore[]
-  weakestSphere: WheelSphereId
-  focusSphere: WheelSphereId
   insights: WheelInsights
   gamification?: WheelGamificationSnapshot
 }
@@ -142,11 +162,6 @@ export interface WheelAnalytics {
 
 export interface WheelNotificationPayload {
   insights: WheelInsights
-  weakestSphere: WheelSphereId
-  focusSphere: WheelSphereId
-  scores: WheelScore[]
-  pdfUrl: string
-  gamification?: WheelGamificationSnapshot
 }
 
 export interface WheelCooldownStatus {

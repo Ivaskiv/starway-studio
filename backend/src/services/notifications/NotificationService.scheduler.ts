@@ -1,3 +1,4 @@
+import { findCompletedWheels, resolveReportWeek } from '../../modules/wheel/history.js'
 import { NotificationChannel, type Prisma, type Notification, NotificationStatus, NotificationType, type NotificationJob, type User, } from '@starway/db/prisma-client'
 import { buildMicroTaskReminder } from './microTaskReminder.js'
 import { DAILY_REMINDER_BUTTONS, getDailyReminderCopy } from '../../lib/notifications/dailyReminderCopy.js'
@@ -42,15 +43,14 @@ export abstract class NotificationServiceScheduler extends NotificationServiceQu
       const preferences = await notificationPreferenceRepository.ensureForUser(user.id)
       if (!preferences.telegramEnabled || !preferences.weeklySummaryEnabled) continue
 
+      const wheelWeek = resolveReportWeek(new Date(), preferences.timezone)
       const [streak, wheels, sessions] = await Promise.all([
         prisma.streak.findFirst({
           where: { userId: user.id, ruleKey: 'daily_checkin', endAt: null },
           orderBy: { updatedAt: 'desc' },
           select: { current: true },
         }),
-        prisma.wheelAssessment.count({
-          where: { userId: user.id, createdAt: { gte: weekStart } },
-        }),
+        findCompletedWheels(user.id, wheelWeek.from, wheelWeek.to),
         prisma.dailyEntry.count({
           where: { userId: user.id, createdAt: { gte: weekStart } },
         }),
@@ -58,7 +58,7 @@ export abstract class NotificationServiceScheduler extends NotificationServiceQu
 
       await this.schedule(NotificationEvent.WEEKLY_SUMMARY, user.id, new Date(), {
         streak: streak?.current ?? 0,
-        wheels,
+        wheels: wheels.length,
         sessions,
       })
     }
