@@ -299,43 +299,66 @@ async function resolveFocusLabel(userId: string): Promise<string | null> {
     : 'активний'
 }
 
+export interface IndividualTicketFacts {
+  name: string
+  username: string | null
+  phone: string | null
+  testResult: string | null
+  focus: string | null
+  scheduledAt: Date
+  topic: string | null
+  price: string | null
+  question: string | null
+}
+
 /** The one coach card for an individual request. Facts without a value are left out, never faked. */
-async function individualTicketText(
-  request: NonNullable<Awaited<ReturnType<typeof requestContext>>>,
-  status: IndividualTicketStatus,
-): Promise<string> {
-  const [context, focusLabel] = await Promise.all([
-    prisma.event.findUnique({ where: { id: `zoom-context:${request.id}` } }),
-    resolveFocusLabel(request.requesterUserId),
-  ])
-  const question = (context?.payload as { questionText?: string } | undefined)?.questionText?.trim()
-  const { telegramUserName, phone, testResultType } = request.requester
-  const testResult = Object.entries(AB_TEST_RESULTS)
-    .find(([key]) => key === testResultType?.trim().toLowerCase())?.[1].title
-  const topic = request.zoomSession?.topic?.trim()
+export function renderIndividualTicket(facts: IndividualTicketFacts, status: IndividualTicketStatus): string {
   const fact = (label: string, value: string | null | undefined) =>
     value ? `• ${label}: ${escapeTelegramHtml(value)}` : null
-  const section = (title: string, facts: Array<string | null>) =>
-    [bold(title), facts.filter(Boolean).join('\n')].join('\n\n')
+  const section = (title: string, lines: Array<string | null>) =>
+    [bold(title), lines.filter(Boolean).join('\n')].join('\n\n')
 
   return [
     bold('НОВИЙ ЗАПИТ НА ІНДИВІДУАЛЬНУ СЕСІЮ'),
     section('Клієнт', [
-      fact('Ім’я', requesterName(request)),
-      fact('Telegram', telegramUserName ? `@${telegramUserName}` : 'без імені користувача'),
-      fact('Телефон', phone),
-      fact('Результат тесту', testResult ?? 'тест не пройдено'),
-      fact('ФОКУС', focusLabel),
+      fact('Ім’я', facts.name),
+      fact('Telegram', facts.username ? `@${facts.username}` : 'без імені користувача'),
+      fact('Телефон', facts.phone),
+      fact('Результат тесту', facts.testResult ?? 'тест не пройдено'),
+      fact('ФОКУС', facts.focus),
     ]),
     section('Сесія', [
-      fact('Дата', formatTicketDay(request.scheduledAt)),
-      fact('Час', formatTicketTimeRange(request.scheduledAt)),
-      fact('Тема', topic === DEFAULT_INDIVIDUAL_TOPIC ? null : topic),
-      fact('Вартість', commercePriceLabel(request)),
+      fact('Дата', formatTicketDay(facts.scheduledAt)),
+      fact('Час', formatTicketTimeRange(facts.scheduledAt)),
+      fact('Тема', facts.topic === DEFAULT_INDIVIDUAL_TOPIC ? null : facts.topic),
+      fact('Вартість', facts.price),
     ]),
-    ...(question ? [`${bold('Питання клієнта')}\n\n${blockquote(question)}`] : []),
+    ...(facts.question ? [`${bold('Питання клієнта')}\n\n${blockquote(facts.question)}`] : []),
     bold(INDIVIDUAL_TICKET_STATUS_LABEL[status]),
   ].join('\n\n')
+}
+
+async function individualTicketText(
+  request: NonNullable<Awaited<ReturnType<typeof requestContext>>>,
+  status: IndividualTicketStatus,
+): Promise<string> {
+  const [context, focus] = await Promise.all([
+    prisma.event.findUnique({ where: { id: `zoom-context:${request.id}` } }),
+    resolveFocusLabel(request.requesterUserId),
+  ])
+  const { telegramUserName, phone, testResultType } = request.requester
+  return renderIndividualTicket({
+    name: requesterName(request),
+    username: telegramUserName,
+    phone,
+    testResult: Object.entries(AB_TEST_RESULTS)
+      .find(([key]) => key === testResultType?.trim().toLowerCase())?.[1].title ?? null,
+    focus,
+    scheduledAt: request.scheduledAt,
+    topic: request.zoomSession?.topic?.trim() ?? null,
+    price: commercePriceLabel(request),
+    question: (context?.payload as { questionText?: string } | undefined)?.questionText?.trim() ?? null,
+  }, status)
 }
 
 /** Rebuilds the card after the coach's decision, so its status never contradicts the buttons. */

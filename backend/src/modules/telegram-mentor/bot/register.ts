@@ -7,6 +7,12 @@ import {
 import { prisma } from '../../../db/client.js'
 import { bot } from '../../../lib/telegram.js'
 import { replyWithTelegramMessage } from '../../../lib/telegram/messageFormatter.js'
+import {
+  buildUserReminderSamples,
+  mayTestReminders,
+  replyWithSamples,
+  TEST_REMINDERS_COMMAND,
+} from '../../../services/notifications/testReminders.js'
 import { logger } from '../../../utils/logger.js'
 import { isProductionRuntime } from '../runtime/botConfig.js'
 import { switchLocalTestPersona } from '../../../scripts/user-sync-test-state.js'
@@ -199,6 +205,11 @@ export async function registerMentorBot(
    await showLocalTestRoleMenu(ctx as OrchestratedContext)
    })
   }
+
+   bot.command(TEST_REMINDERS_COMMAND, async (ctx) => {
+   if (!(await mayTestReminders(ctx))) return
+   await replyWithSamples(ctx, await buildUserReminderSamples())
+   })
 
    bot.use(guard)
 

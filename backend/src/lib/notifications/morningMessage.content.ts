@@ -44,6 +44,8 @@ export const MORNING_RHYTHM_OPTIONS = [
 ] as const
 export type MorningRhythmMode = (typeof MORNING_RHYTHM_OPTIONS)[number]['mode']
 export const MORNING_RHYTHM_CALLBACK_PREFIX = 'morning_rhythm:'
+/** Buttons of a test sample: they show the confirmation but never change anyone's rhythm. */
+export const MORNING_RHYTHM_TEST_PREFIX = 'test_'
 
 export function getRhythmSavedText(mode: string, now = new Date()): string | null {
   const option = MORNING_RHYTHM_OPTIONS.find(item => item.mode === mode)

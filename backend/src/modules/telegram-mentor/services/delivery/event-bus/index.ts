@@ -20,7 +20,7 @@ import { handleStatus } from '../../../handlers/status.js'
 import { handleTaskDone,handleTasks } from '../../../handlers/tasks.js'
 import { renderTelegram } from '../../../renderers/decisionTelegram.js'
 import { getSession } from '../../../session.js'
-import { getRhythmSavedText,MORNING_RHYTHM_CALLBACK_PREFIX,MORNING_RHYTHM_OPTIONS } from '../../../../../lib/notifications/morningMessage.content.js'
+import { getRhythmSavedText,MORNING_RHYTHM_CALLBACK_PREFIX,MORNING_RHYTHM_OPTIONS,MORNING_RHYTHM_TEST_PREFIX } from '../../../../../lib/notifications/morningMessage.content.js'
 import { saveMorningRhythm } from '../../../../../services/notifications/morning.js'
 import { dismissNudges } from '../../engagement/nudge.js'
 import { renderDecisionForContext } from './render.js'
@@ -403,10 +403,13 @@ export async function dispatchTelegramCallbackEvent(ctx: Context, action: string
       }
 
       if (action.startsWith(MORNING_RHYTHM_CALLBACK_PREFIX)) {
-        const option = MORNING_RHYTHM_OPTIONS.find(item => item.mode === action.slice(MORNING_RHYTHM_CALLBACK_PREFIX.length))
+        const choice = action.slice(MORNING_RHYTHM_CALLBACK_PREFIX.length)
+        const isSample = choice.startsWith(MORNING_RHYTHM_TEST_PREFIX)
+        const mode = isSample ? choice.slice(MORNING_RHYTHM_TEST_PREFIX.length) : choice
+        const option = MORNING_RHYTHM_OPTIONS.find(item => item.mode === mode)
         const savedText = option ? getRhythmSavedText(option.mode) : null
         if (userId && option && savedText) {
-          await saveMorningRhythm(userId, option.mode)
+          if (!isSample) await saveMorningRhythm(userId, option.mode)
           await ctx.editMessageText(`<b>${savedText}</b>`, {
             parse_mode: 'HTML', reply_markup: { inline_keyboard: [] },
           }).catch(() => undefined)

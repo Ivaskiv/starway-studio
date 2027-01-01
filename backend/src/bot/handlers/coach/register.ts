@@ -33,6 +33,12 @@ import {
   removeTelegramReplyKeyboard,
   replyWithTelegramMessage,
 } from '../../../lib/telegram/messageFormatter.js'
+import {
+  buildCoachReminderSamples,
+  mayTestReminders,
+  replyWithSamples,
+  TEST_REMINDERS_COMMAND,
+} from '../../../services/notifications/testReminders.js'
 import { coachBotContent } from '../../content/coachBot.content.js'
 import {
   handleCoachAudioCommand,
@@ -250,6 +256,13 @@ export function registerCoachBotHandlers(telegramBot: Telegraf): void {
       }
       await removeTelegramReplyKeyboard(ctx)
       await showCoachMenu(ctx, { suppressRepeatedWeeklyDigest: true })
+    })
+  )
+  telegramBot.command(
+    TEST_REMINDERS_COMMAND,
+    withCoachRuntimeProtection('command:test-reminders', async (ctx) => {
+      if (!(await mayTestReminders(ctx))) return
+      await replyWithSamples(ctx, await buildCoachReminderSamples())
     })
   )
   if (!isProductionRuntime()) {

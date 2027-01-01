@@ -1,0 +1,31 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+
+const mocks = vi.hoisted(() => ({ findUser: vi.fn() }))
+vi.mock('@/db/client.js', () => ({ prisma: { user: { findFirst: mocks.findUser } } }))
+
+import { buildUserReminderSamples, mayTestReminders, replyWithSamples } from '@/services/notifications/testReminders.ts'
+
+const ctx = (type: string) => ({ from: { id: 42 }, chat: { id: 42, type }, reply: vi.fn().mockResolvedValue({}) })
+
+beforeEach(() => vi.clearAllMocks())
+
+it('is open only to a super admin in a private chat', async () => {
+  mocks.findUser.mockResolvedValue({ id: 'admin' })
+  expect(await mayTestReminders(ctx('private') as never)).toBe(true)
+  expect(mocks.findUser.mock.calls[0]![0].where).toMatchObject({ role: 'SUPERADMIN' })
+  expect(await mayTestReminders(ctx('supergroup') as never)).toBe(false)
+  mocks.findUser.mockResolvedValue(null)
+  expect(await mayTestReminders(ctx('private') as never)).toBe(false)
+})
+
+it('replies with every variant in the same chat and marks each as a test', async () => {
+  const samples = await buildUserReminderSamples()
+  expect(samples).toHaveLength(8)
+  const rhythm = JSON.stringify(samples[5]!.replyMarkup)
+  expect(rhythm).toContain('morning_rhythm:test_pause')
+
+  const context = ctx('private')
+  await replyWithSamples(context as never, samples)
+  expect(context.reply).toHaveBeenCalledTimes(8)
+  for (const [text] of context.reply.mock.calls) expect(text).toMatch(/^🧪 Тест \d\/8/)
+})
