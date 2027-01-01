@@ -151,7 +151,8 @@ const CANONICAL_CRON_REGISTRATIONS: readonly CanonicalCronRegistration[] = [
   { key: 'referralCheckCron', expression: '5 12 1 * *', task: referralCheckCron },
   { key: 'microTaskReminderCron', expression: '6 * * * *', task: microTaskReminderCron },
   { key: 'expireMicroTasksCron', expression: '7-57/10 * * * *', task: expireMicroTasksCron },
-  { key: 'nudgeCron', expression: '15 * * * *', task: nudgeCron },
+  // Daytime only: no overdue-task lookups or messages at night.
+  { key: 'nudgeCron', expression: '15 9-20 * * *', task: nudgeCron },
   { key: 'monthlyContentResearchRefresh', expression: '0 3 1 * *', task: async () => { const result = await refreshMarketResearch(); console.info('[scheduler] monthly content research refresh completed', result) } },
   { key: 'webMapMonthStartReminderCron', expression: '17 9 1 * *', task: webMapMonthStartReminderCron },
   { key: 'webMapMonthEndAnalysisCron', expression: '0 20 28-31 * *', task: webMapMonthEndAnalysisCron },
