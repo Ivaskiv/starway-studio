@@ -92,7 +92,7 @@ export async function saveDailyAnswer(
       userId_date: { userId, date: dateObj },
     },
     create: {
-      id: existingEntry?.id ?? data.entryId,
+      // The id comes from the database: the client may still hold the id of another row of the same day.
       userId,
       expertId,
       date: dateObj,

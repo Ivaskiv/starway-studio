@@ -183,6 +183,12 @@ function mergeDailyEntries(left: DailyEntryLike, right: DailyEntryLike): DailyEn
   }
 }
 
+/** Older releases kept a technical row next to the day after every wheel: it holds no answers and is not a diary day. */
+export function isTechnicalStateRow(entry: { content: unknown; dayFact: string | null }): boolean {
+  if (!entry.dayFact?.startsWith('State sync from ')) return false
+  return Object.keys(asRecord(entry.content) ?? {}).every(key => key === 'stateLog')
+}
+
 function mergeHistoryByJournalDay(entries: DailyEntryLike[]) {
   const merged = new Map<string, DailyEntryLike>()
 
@@ -296,7 +302,7 @@ export async function getCachedDailyHistory(userId: string) {
     }
   })()
 
-  const mergedEntries = mergeHistoryByJournalDay(entries)
+  const mergedEntries = mergeHistoryByJournalDay(entries.filter(entry => !isTechnicalStateRow(entry)))
   await cacheSet(key, mergedEntries, 300)
   return mergedEntries
 }

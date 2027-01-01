@@ -1,8 +1,8 @@
 import { useId, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useGetDailyEntryByDateQuery } from '@/features/daily-cycle/services/daily.api'
 import { EVENING_QUESTIONS, STATIC_MORNING_QUESTIONS_LIST } from '@/features/daily-cycle/helpers/dailyCycleFlow.constants'
-import { getSessionAnswersFromContent } from '@/features/daily-cycle/helpers/dailyCycleFlow.utils'
+import { getSessionAnswersFromContent, getSessionCompletedAt } from '@/features/daily-cycle/helpers/dailyCycleFlow.utils'
 import { useGetJournalRangeQuery } from '@/features/journal/journal.api'
 import { addDays, parseDateKey, toDateKey } from '@/features/journal/utils'
 import { useGetMicroTaskResponsesQuery } from '@/features/microTask/services/microTask.api'
@@ -27,6 +27,26 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
     </button>
     <div id={contentId} hidden={!open} className="mt-3 text-sm leading-6 text-[var(--text-secondary)]">{children}</div>
   </section>
+}
+
+const SESSION_TITLE = { morning: 'РАНКОВІ ВІДПОВІДІ', evening: 'ВЕЧІРНІ ВІДПОВІДІ' } as const
+
+/** Answers of one session. While the day can still be answered, an empty session is one tap away from its question. */
+function SessionBlock({ content, session, date }: { content: unknown; session: 'morning' | 'evening'; date: string }) {
+  const answered = Object.values(getSessionAnswersFromContent(content, session) ?? {}).some(value => typeof value === 'string' && value.trim())
+  const now = new Date()
+  const canAnswer = (date === toDateKey(now) || date === toDateKey(addDays(now, -1)))
+    && !getSessionCompletedAt(content, session)
+  const to = `/miniapp/daily-cycle?session=${session}&date=${date}`
+  if (canAnswer && !answered) {
+    return <Link to={to} className="dashboard-liquid-card--soft flex min-h-14 items-center justify-between gap-3 rounded-2xl px-4 py-3 text-sm font-semibold text-[var(--text-primary)]">
+      {SESSION_TITLE[session]}<span className="text-[rgb(var(--accent-soft-rgb))]">ВІДПОВІСТИ</span>
+    </Link>
+  }
+  return <Block title={SESSION_TITLE[session]}>
+    <Answers content={content} session={session} />
+    {canAnswer && <Link to={to} className="mt-3 flex min-h-11 items-center font-semibold text-[rgb(var(--accent-soft-rgb))]">ПРОДОВЖИТИ</Link>}
+  </Block>
 }
 
 export default function MiniAppJournalSection({ showHeader = true }: { showHeader?: boolean }) {
@@ -64,13 +84,17 @@ export default function MiniAppJournalSection({ showHeader = true }: { showHeade
     </div>
     {(entryLoading || journalLoading || responsesLoading) && <p className="text-sm text-[var(--text-muted)]">Завантаження…</p>}
     {(entryError || journalError || responsesError) && <p role="alert" className="text-sm text-rose-200">Не вдалося завантажити всі дані щоденника. Спробуйте оновити сторінку.</p>}
-    <Block title="РАНКОВІ ВІДПОВІДІ">{entryError ? <p>Дані недоступні.</p> : entryLoading ? <p>Завантаження…</p> : <Answers content={entry?.content} session="morning" />}</Block>
+    {entryError || entryLoading
+      ? <Block title={SESSION_TITLE.morning}><p>{entryError ? 'Дані недоступні.' : 'Завантаження…'}</p></Block>
+      : <SessionBlock content={entry?.content} session="morning" date={date} />}
     <Block title="МІКРОЗАВДАННЯ">{journalError ? <p>Дані недоступні.</p> : journalLoading ? <p>Завантаження…</p> : day?.microTasks.items.length ? <div className="space-y-3">{day.microTasks.items.map(task => {
       const taskId = task.id.split(':')[1]
       const result = responses?.find(response => response.microTaskId === taskId)
       return <div key={task.id} className="break-words"><p className="font-medium">{task.title}</p>{result?.reflection && <p className="mt-1 whitespace-pre-wrap">Мій результат: {result.reflection}</p>}</div>
     })}</div> : <p>На цей день мікрозавдань немає.</p>}</Block>
-    <Block title="ВЕЧІРНІ ВІДПОВІДІ">{entryError ? <p>Дані недоступні.</p> : entryLoading ? <p>Завантаження…</p> : <Answers content={entry?.content} session="evening" />}</Block>
-    <Block title="ПІДСУМОК ДНЯ">{entryError ? <p>Дані недоступні.</p> : entryLoading ? <p>Завантаження…</p> : summaryText || worked.length || energySummary || tomorrow.length ? <div className="space-y-2 whitespace-pre-wrap break-words">{summaryText && <p>{summaryText}</p>}{worked.length > 0 && <p>Що вдалося: {worked.join('; ')}</p>}{energySummary && <p>{energySummary}</p>}{tomorrow.length > 0 && <p>На завтра: {tomorrow.join('; ')}</p>}</div> : <p>Підсумок ще не сформовано.</p>}</Block>
+    {entryError || entryLoading
+      ? <Block title={SESSION_TITLE.evening}><p>{entryError ? 'Дані недоступні.' : 'Завантаження…'}</p></Block>
+      : <SessionBlock content={entry?.content} session="evening" date={date} />}
+    <Block title="ПІДСУМОК ДНЯ">{entryError ? <p>Дані недоступні.</p> : entryLoading ? <p>Завантаження…</p> : summaryText || worked.length || energySummary || tomorrow.length ? <div className="space-y-2 whitespace-pre-wrap break-words">{summaryText && <p>{summaryText}</p>}{worked.length > 0 && <p>Що вдалося: {worked.join('; ')}</p>}{energySummary && <p>{energySummary}</p>}{tomorrow.length > 0 && <p>На завтра: {tomorrow.join('; ')}</p>}</div> : <p>Підсумок з’явиться після вечірніх відповідей.</p>}</Block>
   </div>
 }

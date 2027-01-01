@@ -8,16 +8,6 @@ export function getTodayKyiv(): string {
   })
 }
 
-export const todayRange = () => {
-  const start = new Date()
-  start.setHours(0, 0, 0, 0)
-
-  const end = new Date(start)
-  end.setDate(end.getDate() + 1)
-
-  return { start, end }
-}
-
 export function getPreviousJournalDayAnchor(input: Date) {
   const previous = new Date(input)
   previous.setUTCDate(previous.getUTCDate() - 1)

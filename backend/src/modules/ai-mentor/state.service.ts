@@ -1,11 +1,7 @@
 import { prisma } from '../../db/client.js'
-import {
-  DailyChoice,
-  DailyState,
-  Prisma,
-} from '@starway/db/prisma-client'
+import { Prisma } from '@starway/db/prisma-client'
 import { openai } from '../../lib/openai.js'
-import { ensureMentor, ensureUserExpertId } from './helpers.js'
+import { ensureMentor } from './helpers.js'
 import { runGuardedAiTask } from '../../services/aiGuard.service.js'
 export { isOpenAIQuotaError } from '../../services/aiGuard.service.js'
 
@@ -192,21 +188,6 @@ function normalizeEnum(value: string | null, allowed: Set<string>): string | nul
   return allowed.has(value) ? value : null
 }
 
-function mapBehaviorToDailyState(currentState: string | null): DailyState {
-  switch (currentState) {
-    case 'fear':
-      return DailyState.FEAR
-    case 'clarity':
-    case 'action':
-      return DailyState.STABILITY
-    case 'avoidance':
-    case 'conflict':
-    case 'stagnation':
-    default:
-      return DailyState.TENSION
-  }
-}
-
 function normalizeActionType(value: string | null): RankedMicroAction['type'] {
   switch (value) {
     case 'physical':
@@ -311,73 +292,7 @@ async function analyzeState(input: {
   )
 }
 
-async function logStateToDailyEntry(input: {
-  userId: string
-  source: StateSource
-  answers: Record<string, string>
-  analyzedAt: Date
-  normalized: Omit<UserAIMentorState, 'userId' | 'lastAnalyzedAt' | 'context' | 'source'>
-}): Promise<void> {
-  const expertId = await ensureUserExpertId(input.userId)
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-
-  const existing = await prisma.dailyEntry.findUnique({
-    where: {
-      userId_date: {
-        userId: input.userId,
-        date: today,
-      },
-    },
-  })
-
-  const existingContent = toJsonObject(existing?.content)
-  const stateLog = {
-    source: input.source,
-    analyzedAt: input.analyzedAt.toISOString(),
-    normalized: {
-      currentState: input.normalized.currentState,
-      behaviorPattern: input.normalized.behaviorPattern,
-      clarityLevel: input.normalized.clarityLevel,
-      stage: input.normalized.stage,
-      insight: input.normalized.insight,
-      blocker: input.normalized.blocker,
-      realGoal: input.normalized.realGoal,
-      recommendedFocus: input.normalized.recommendedFocus,
-    },
-    answers: toInputJsonValue(input.answers),
-  }
-
-  const nextContent: Prisma.InputJsonValue = {
-    ...existingContent,
-    stateLog,
-  } as Prisma.InputJsonValue
-
-  await prisma.dailyEntry.upsert({
-    where: {
-      userId_date: {
-        userId: input.userId,
-        date: today,
-      },
-    },
-    create: {
-      userId: input.userId,
-      expertId,
-      date: today,
-      state: mapBehaviorToDailyState(input.normalized.currentState),
-      choice: DailyChoice.PENDING,
-      dayFact: `State sync from ${input.source}`,
-      aiAnalysis: input.normalized.insight,
-      content: nextContent,
-      microSupport: Prisma.JsonNull,
-    },
-    update: {
-      aiAnalysis: input.normalized.insight,
-      content: nextContent,
-    },
-  })
-}
-
+/** State after the wheel, voice or a day lives in the mentor context only: the diary row belongs to the day answers. */
 export async function updateUserState(input: StateInput): Promise<UserAIMentorState> {
   const userMentor = await ensureMentor(input.userId)
   const previousContext = toJsonObject(userMentor.context)
@@ -446,14 +361,6 @@ export async function updateUserState(input: StateInput): Promise<UserAIMentorSt
     select: {
       context: true,
     },
-  })
-
-  await logStateToDailyEntry({
-    userId: input.userId,
-    source: input.source,
-    answers: input.answers,
-    analyzedAt,
-    normalized,
   })
 
   return {

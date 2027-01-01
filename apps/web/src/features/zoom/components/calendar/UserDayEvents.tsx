@@ -1,4 +1,5 @@
 import type { DailyCycleEntry } from '@/features/daily-cycle/types/daily.types'
+import { getSessionAnswersFromContent } from '@/features/daily-cycle/helpers/dailyCycleFlow.utils'
 import type { MicroTask } from '@/features/microTask/types/types'
 
 import { formatKyivTime, getKyivDateKey } from '../../utils/zoomDateTime.utils'
@@ -50,6 +51,7 @@ export function UserDailySessionRows({ dayKey, selectedDayKey, dailyCycle, daily
   }
   if (!dailyCycle || dayKey !== selectedDayKey) return null
   const entry = dailyCycle.history.find(item => item.date.slice(0, 10) === dayKey)
+  const hasDayAnswers = (['morning', 'evening'] as const).some(session => Object.keys(getSessionAnswersFromContent(entry?.content, session) ?? {}).length > 0)
   return (
     <>
       {(['morning', 'evening'] as const).map(session => {
@@ -78,7 +80,7 @@ export function UserDailySessionRows({ dayKey, selectedDayKey, dailyCycle, daily
           />
         )
       })}
-      {entry ? <UserDaySummaryLink to={`/miniapp/journal?date=${dayKey}`} /> : null}
+      {hasDayAnswers ? <UserDaySummaryLink to={`/miniapp/journal?date=${dayKey}`} /> : null}
     </>
   )
 }

@@ -30,7 +30,6 @@ import {
   getJournalDayAnchor,
   getPreviousJournalDayAnchor,
   toPrismaJson,
-  todayRange,
 } from './helpers.js'
 
 export async function ensureYesterdayResolvedForToday(userId: string, date: Date): Promise<void> {
@@ -196,12 +195,8 @@ export async function getOrCreateTodayEntry(userId: string, _expertId?: string):
   const cachedEntry = await getCachedTodayEntry(userId)
   if (cachedEntry) return cachedEntry as DailyEntryRow
 
-  const { start, end } = todayRange()
-  const existing = await prisma.dailyEntry.findFirst({
-    where: {
-      userId,
-      date: { gte: start, lt: end },
-    },
+  const existing = await prisma.dailyEntry.findUnique({
+    where: { userId_date: { userId, date: getJournalDayAnchor(new Date()) } },
   })
   if (existing) {
     await setCachedTodayEntry(userId, existing as unknown as Record<string, unknown>)
