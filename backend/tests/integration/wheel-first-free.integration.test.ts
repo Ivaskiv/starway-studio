@@ -4,7 +4,7 @@ import { PrismaClient } from '@starway/db/prisma-client'
 
 const state = vi.hoisted(() => ({ db: null as any, notify: vi.fn(async () => ({ ok: true })), generate: vi.fn(async () => ({ analysis: 'test', diagnosis: 'test', personalityProfile: {}, trajectoryPrediction: {}, actionPlan: [], adaptiveMissions: [] })) }))
 vi.mock('@/db/client.js', () => ({ prisma: state.db }))
-vi.mock('@/modules/wheel/ai.js', () => ({ generateWheelInsights: state.generate }))
+vi.mock('@/modules/wheel/insights.js', () => ({ describeWheel: state.generate }))
 vi.mock('@/modules/wheel/pdf.js', () => ({ createWheelPDF: vi.fn(async () => Buffer.from('test')) }))
 vi.mock('@/modules/wheel/telegram.js', () => ({ sendWheelNotification: state.notify }))
 vi.mock('@/modules/gamification/reward.engine.js', () => ({ rewardEngine: { onWheelCompleted: vi.fn() } }))

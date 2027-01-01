@@ -95,10 +95,10 @@ export interface AdaptiveMission {
 export interface WheelInsights {
   analysis: string
   diagnosis: string
-  personalityProfile: PersonalityProfile
-  trajectoryPrediction: TrajectoryPrediction
-  actionPlan: ActionPlanItem[]
-  adaptiveMissions: AdaptiveMission[]
+  personalityProfile?: PersonalityProfile
+  trajectoryPrediction?: TrajectoryPrediction
+  actionPlan?: ActionPlanItem[]
+  adaptiveMissions?: AdaptiveMission[]
 }
 
 export interface WheelGamificationSnapshot {

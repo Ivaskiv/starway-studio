@@ -11,38 +11,81 @@ import { checkCoachAccess, resolveLinkedCoachUserByTelegramId } from './access.j
 // Only the reply workflow is process-local; the question itself is an Event.
 const TTL = 24 * 60 * 60 * 1000
 const EVENT_TYPE = 'WEB_MAP_COACH_QUESTION'
-type Workflow = { promptId?: number; operator?: string; busy?: boolean; delivered?: boolean }
-type Request = Workflow & { userId: string; expertId: string; coachId: string; chatId: string; question: string; aiConsent: boolean; messageId?: number; draftId?: number; createdAt: number }
+// Each recipient sees an own copy of one question; the first answer closes it for everyone.
+type Copy = { coachId: string; chatId: string; messageId?: number; draftId?: number }
+type Workflow = { promptId?: number; operator?: string; busy?: boolean }
+type Request = Workflow & Copy & { userId: string; expertId: string; question: string; aiConsent: boolean; createdAt: number }
 const workflows = new Map<string, Workflow>()
 const eventId = (token: string) => `web-map-question:${token}`
+const workflowKey = (token: string, chatId: string) => `${token}:${chatId}`
 
-export async function createWebMapReplyRequest(data: { userId: string; expertId: string; coachId: string; chatId: string; question: string; aiConsent: boolean }): Promise<string> {
+type QuestionData = { userId: string; expertId: string; recipients: Array<{ id: string; chatId: string }>; question: string; aiConsent: boolean }
+
+export async function createWebMapReplyRequest(data: QuestionData): Promise<string> {
   const token = randomBytes(16).toString('base64url')
-  await prisma.event.create({ data: { id: eventId(token), userId: data.userId, type: EVENT_TYPE, source: 'web-map', state: 'PENDING', payload: { expertId: data.expertId, coachId: data.coachId, chatId: data.chatId, question: data.question, aiConsent: data.aiConsent } } })
+  const copies = data.recipients.map(({ id, chatId }) => ({ coachId: id, chatId }))
+  await prisma.event.create({ data: { id: eventId(token), userId: data.userId, type: EVENT_TYPE, source: 'web-map', state: 'PENDING', payload: { expertId: data.expertId, question: data.question, aiConsent: data.aiConsent, privacyConsentAt: new Date().toISOString(), copies } } })
   return token
 }
-export async function setWebMapQuestionMessage(token: string, messageId: number): Promise<void> {
+
+// Questions saved before copies existed keep a single recipient at the top level.
+function readCopies(payload: Record<string, unknown>): Copy[] {
+  const source: unknown[] = Array.isArray(payload.copies) ? payload.copies : [payload]
+  return source.flatMap((item) => {
+    if (!item || typeof item !== 'object') return []
+    const { coachId, chatId, messageId, draftId } = item as Record<string, unknown>
+    if (typeof coachId !== 'string' || typeof chatId !== 'string') return []
+    return [{ coachId, chatId, ...(typeof messageId === 'number' && { messageId }), ...(typeof draftId === 'number' && { draftId }) }]
+  })
+}
+
+async function updateCopy(token: string, chatId: string, change: { messageId?: number; draftId?: number | null }, state?: string): Promise<void> {
   const event = await prisma.event.findUnique({ where: { id: eventId(token) } })
   if (!event || event.type !== EVENT_TYPE || !event.payload || typeof event.payload !== 'object' || Array.isArray(event.payload)) throw new Error('question unavailable')
-  await prisma.event.update({ where: { id: event.id }, data: { state: 'DELIVERED', payload: { ...event.payload, messageId } } })
+  const copies = readCopies(event.payload).map((copy) => {
+    if (copy.chatId !== chatId) return copy
+    const { draftId, ...rest } = copy
+    const nextDraft = change.draftId === undefined ? draftId : change.draftId
+    return { ...rest, ...(change.messageId !== undefined && { messageId: change.messageId }), ...(typeof nextDraft === 'number' && { draftId: nextDraft }) }
+  })
+  await prisma.event.update({ where: { id: event.id }, data: { ...(state && { state }), payload: { ...event.payload, copies } } })
 }
-async function setDraftMessage(token: string, draftId: number | null): Promise<void> {
-  const event = await prisma.event.findUnique({ where: { id: eventId(token) } })
-  if (!event || event.type !== EVENT_TYPE || !event.payload || typeof event.payload !== 'object' || Array.isArray(event.payload)) throw new Error('question unavailable')
-  await prisma.event.update({ where: { id: event.id }, data: { payload: { ...event.payload, draftId } } })
-}
-async function getRequest(token: string): Promise<Request | undefined> {
+export const setWebMapQuestionMessage = (token: string, chatId: string, messageId: number): Promise<void> =>
+  updateCopy(token, chatId, { messageId }, 'DELIVERED')
+const setDraftMessage = (token: string, chatId: string, draftId: number | null): Promise<void> => updateCopy(token, chatId, { draftId })
+
+async function getRequest(token: string, chatId: string): Promise<Request | undefined> {
   const event = await prisma.event.findUnique({ where: { id: eventId(token) } })
   if (!event || event.type !== EVENT_TYPE || event.state !== 'DELIVERED' || !event.userId || !event.payload || typeof event.payload !== 'object' || Array.isArray(event.payload)) return
   const p = event.payload
-  if (typeof p.expertId !== 'string' || typeof p.coachId !== 'string' || typeof p.chatId !== 'string' || typeof p.question !== 'string' || typeof p.aiConsent !== 'boolean' || typeof p.messageId !== 'number') return
-  let workflow = workflows.get(token)
-  if (!workflow) { workflow = {}; workflows.set(token, workflow) }
-  const request: Request = { userId: event.userId, expertId: p.expertId, coachId: p.coachId, chatId: p.chatId, question: p.question, aiConsent: p.aiConsent, messageId: p.messageId, draftId: typeof p.draftId === 'number' ? p.draftId : undefined, createdAt: event.createdAt.getTime() }
-  for (const key of ['promptId', 'operator', 'busy', 'delivered'] as const) {
-    Object.defineProperty(request, key, { get: () => workflow![key], set: value => { Object.assign(workflow!, { [key]: value }) } })
+  const copy = readCopies(p).find(item => item.chatId === chatId)
+  if (!copy?.messageId || typeof p.expertId !== 'string' || typeof p.question !== 'string' || typeof p.aiConsent !== 'boolean') return
+  const key = workflowKey(token, chatId)
+  let workflow = workflows.get(key)
+  if (!workflow) { workflow = {}; workflows.set(key, workflow) }
+  const request: Request = { ...copy, userId: event.userId, expertId: p.expertId, question: p.question, aiConsent: p.aiConsent, createdAt: event.createdAt.getTime() }
+  for (const field of ['promptId', 'operator', 'busy'] as const) {
+    Object.defineProperty(request, field, { get: () => workflow![field], set: value => { Object.assign(workflow!, { [field]: value }) } })
   }
   return request
+}
+
+/** Takes the question for one answer, so two people cannot reply to the client twice. */
+async function claimAnswer(token: string): Promise<boolean> {
+  const { count } = await prisma.event.updateMany({ where: { id: eventId(token), state: 'DELIVERED' }, data: { state: 'ANSWERED' } })
+  return count === 1
+}
+async function releaseAnswer(token: string): Promise<void> {
+  await prisma.event.updateMany({ where: { id: eventId(token), state: 'ANSWERED' }, data: { state: 'DELIVERED' } })
+}
+
+const emoji = /[\p{Extended_Pictographic}\p{Emoji_Presentation}\uFE0F]/gu
+/** The coach reviews every draft, so only an empty or oversized one is refused. */
+function readDraft(content: string | null | undefined): string {
+  const draft = (content ?? '').replace(emoji, '').replace(/[ \t]{2,}/g, ' ').replace(/ +([.,!?])/g, '$1').trim()
+  if (!draft) throw new Error('draft_empty')
+  if (draft.length > 1500) throw new Error('draft_too_long')
+  return draft
 }
 
 async function authorized(ctx: any, request: Request): Promise<boolean> {
@@ -61,13 +104,13 @@ async function authorized(ctx: any, request: Request): Promise<boolean> {
 export function registerWebMapReplyHandlers(bot: Telegraf): void {
   bot.action(/^wmr:([A-Za-z0-9_-]{22})$/, async (ctx) => {
     const token = ctx.match[1]
-    const request = await getRequest(token)
-    if (!request || Date.now() - request.createdAt > TTL || request.delivered || request.busy || !request.messageId || ctx.callbackQuery.message?.message_id !== request.messageId || !(await authorized(ctx, request))) {
+    const request = await getRequest(token, String(ctx.chat?.id ?? ''))
+    if (!request || Date.now() - request.createdAt > TTL || request.busy || !request.messageId || ctx.callbackQuery.message?.message_id !== request.messageId || !(await authorized(ctx, request))) {
       await ctx.answerCbQuery('Запит недоступний').catch(() => undefined)
       return
     }
     // Claim synchronously before awaiting the prompt, preventing duplicate callbacks.
-    if (request.busy || request.delivered) return void await ctx.answerCbQuery('Запит обробляється').catch(() => undefined)
+    if (request.busy) return void await ctx.answerCbQuery('Запит обробляється').catch(() => undefined)
     request.busy = true
     try {
       const prompt = await replyWithTelegramMessage(ctx, 'Напиши відповідь користувачу:', {
@@ -81,12 +124,12 @@ export function registerWebMapReplyHandlers(bot: Telegraf): void {
   })
   bot.action(/^wma:([A-Za-z0-9_-]{22})$/, async (ctx) => {
     const token = ctx.match[1]
-    const request = await getRequest(token)
-    if (!request || !request.aiConsent || Date.now() - request.createdAt > TTL || request.delivered || request.busy || !request.messageId || ctx.callbackQuery.message?.message_id !== request.messageId || !(await authorized(ctx, request))) {
+    const request = await getRequest(token, String(ctx.chat?.id ?? ''))
+    if (!request || !request.aiConsent || Date.now() - request.createdAt > TTL || request.busy || !request.messageId || ctx.callbackQuery.message?.message_id !== request.messageId || !(await authorized(ctx, request))) {
       await ctx.answerCbQuery('Запит недоступний').catch(() => undefined)
       return
     }
-    if (request.busy || request.delivered) return void await ctx.answerCbQuery('Запит обробляється').catch(() => undefined)
+    if (request.busy) return void await ctx.answerCbQuery('Запит обробляється').catch(() => undefined)
     request.busy = true
     try {
       const user = await prisma.user.findUnique({ where: { id: request.userId }, select: { expertId: true, deletedAt: true } })
@@ -98,7 +141,7 @@ export function registerWebMapReplyHandlers(bot: Telegraf): void {
       const methodology = loadCoachMethodology()
       const response = await openai.chat.completions.create({
         model: 'gpt-4.1-mini',
-        max_tokens: 300,
+        max_tokens: 500,
         messages: [
           { role: 'system', content: [
             'Дотримуйся методології нижче; у разі суперечностей найвищий пріоритет має STARWAY DNA Lexicon.',
@@ -112,29 +155,33 @@ export function registerWebMapReplyHandlers(bot: Telegraf): void {
       }, { maxRetries: 0 })
       const usage = response.usage
       console.info('WEB_MAP_COACH_AI_USAGE', { model: response.model, prompt_tokens: usage?.prompt_tokens, completion_tokens: usage?.completion_tokens, total_tokens: usage?.total_tokens })
-      const draft = response.choices[0]?.message.content?.trim()
-      const sentences = draft ? (draft.match(/[.!?…]+(?=\s|$)/gu) ?? []).length + (/[.!?…]$/u.test(draft) ? 0 : 1) : 0
-      if (!draft || sentences < 3 || sentences > 4 || !draft.includes('?') || /[\p{Extended_Pictographic}\p{Emoji_Presentation}]/u.test(draft)) throw new Error('invalid draft')
+      const draft = readDraft(response.choices[0]?.message.content)
       const sent = await replyWithTelegramMessage(ctx, draft, {
         reply_markup: { inline_keyboard: [[{ text: 'РЕДАГУВАТИ', callback_data: `wme:${token}` }, { text: 'СКАСУВАТИ', callback_data: `wmc:${token}` }]] },
       })
-      await setDraftMessage(token, sent.message_id)
+      await setDraftMessage(token, request.chatId, sent.message_id)
     } catch (error) {
-      const rateLimited = (error as { status?: unknown })?.status === 429
+      const status = (error as { status?: unknown } | null)?.status
+      // Codes only: the provider's text may repeat the client's question.
+      console.error('[web-map] coach draft failed', {
+        status: typeof status === 'number' ? status : null,
+        reason: error instanceof Error && /^[a-z0-9_]+$/i.test(error.message) ? error.message : 'unexpected_error',
+      })
+      const rateLimited = status === 429
       await replyWithTelegramMessage(ctx, rateLimited ? 'Сервіс тимчасово перевантажений. Спробуй пізніше або відповідай вручну.' : 'Не вдалося підготувати чернетку. Спробуй ще раз або відповідай вручну.').catch(() => undefined)
     } finally { request.busy = false }
   })
   bot.action(/^wm([ec]):([A-Za-z0-9_-]{22})$/, async (ctx) => {
-    const request = await getRequest(ctx.match[2])
-    if (!request || Date.now() - request.createdAt > TTL || request.delivered || request.busy || !request.draftId || ctx.callbackQuery.message?.message_id !== request.draftId || !(await authorized(ctx, request))) {
+    const request = await getRequest(ctx.match[2], String(ctx.chat?.id ?? ''))
+    if (!request || Date.now() - request.createdAt > TTL || request.busy || !request.draftId || ctx.callbackQuery.message?.message_id !== request.draftId || !(await authorized(ctx, request))) {
       await ctx.answerCbQuery('Запит недоступний').catch(() => undefined)
       return
     }
-    if (request.busy || request.delivered || !request.draftId) return void await ctx.answerCbQuery('Запит обробляється').catch(() => undefined)
+    if (request.busy || !request.draftId) return void await ctx.answerCbQuery('Запит обробляється').catch(() => undefined)
     request.busy = true
     try {
       if (ctx.match[1] === 'c') {
-        await setDraftMessage(ctx.match[2], null)
+        await setDraftMessage(ctx.match[2], request.chatId, null)
         await ctx.editMessageReplyMarkup({ inline_keyboard: [] }).catch(() => undefined)
         await ctx.answerCbQuery('Чернетку скасовано').catch(() => undefined)
       } else {
@@ -151,12 +198,13 @@ export function registerWebMapReplyHandlers(bot: Telegraf): void {
   bot.use(async (ctx, next) => {
     const message = ctx.message
     if (!message || !('text' in message) || !message.text.trim() || !('reply_to_message' in message) || !message.reply_to_message) return next()
-    const entry = [...workflows.entries()].find(([, item]) => item.promptId === message.reply_to_message?.message_id && item.operator === String(ctx.from?.id ?? ''))
+    const entry = [...workflows.entries()].find(([key, item]) => key.endsWith(`:${String(ctx.chat?.id ?? '')}`) && item.promptId === message.reply_to_message?.message_id && item.operator === String(ctx.from?.id ?? ''))
     if (!entry) return next()
-    const request = await getRequest(entry[0])
+    const token = entry[0].slice(0, entry[0].lastIndexOf(':'))
+    const request = await getRequest(token, String(ctx.chat?.id ?? ''))
     if (!request || request.chatId !== String(ctx.chat?.id ?? '')) return next()
-    if (request.busy || request.delivered || Date.now() - request.createdAt > TTL || !(await authorized(ctx, request))) return
-    if (request.busy || request.delivered) return
+    if (request.busy || Date.now() - request.createdAt > TTL || !(await authorized(ctx, request))) return
+    if (request.busy) return
     request.busy = true
     try {
       const user = await prisma.user.findUnique({
@@ -168,10 +216,14 @@ export function registerWebMapReplyHandlers(bot: Telegraf): void {
         await replyWithTelegramMessage(ctx, '❌ Користувач недоступний для відповіді.')
         return
       }
+      if (!(await claimAnswer(token))) {
+        await replyWithTelegramMessage(ctx, 'На це запитання вже надіслано відповідь.')
+        return
+      }
       let sent = false
       try { sent = await sendUserTelegramMessage(target, message.text, { entities: [] }) } catch { /* Retry remains available. */ }
-      if (sent) request.delivered = true
-      await replyWithTelegramMessage(ctx, sent ? '✅ ВІДПОВІДЬ НАДІСЛАНО КОРИСТУВАЧУ' : '❌ НЕ ВДАЛОСЯ НАДІСЛАТИ ВІДПОВІДЬ')
+      if (!sent) await releaseAnswer(token)
+      await replyWithTelegramMessage(ctx, sent ? 'ВІДПОВІДЬ НАДІСЛАНО КОРИСТУВАЧУ' : 'НЕ ВДАЛОСЯ НАДІСЛАТИ ВІДПОВІДЬ. Спробуй ще раз.')
     } finally { request.busy = false }
   })
 }

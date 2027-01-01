@@ -1,7 +1,7 @@
 import type { Response } from 'express'
 import { prisma } from '../../db/client.js'
 import { coachBot } from '../../lib/telegram.js'
-import { resolveCoachQuestionRecipient } from '../../bot/handlers/coach/web-map-recipient.js'
+import { resolveCoachQuestionRecipients } from '../../bot/handlers/coach/web-map-recipient.js'
 import { createWebMapReplyRequest, setWebMapQuestionMessage } from '../../bot/handlers/coach/web-map-reply.js'
 import type { AuthenticatedRequest } from '../../types/globalTypes.js'
 import {
@@ -206,13 +206,14 @@ export async function getDailyQuestionHandler(req: AuthenticatedRequest, res: Re
   }
 }
 
-// The configured coach chat wins; otherwise the sender's persisted expertId is the only scope.
+// Recipients come only from the sender's persisted expertId and the configured coach chat.
 const coachQuestionsInFlight = new Set<string>()
 export async function sendCoachQuestionHandler(req: AuthenticatedRequest, res: Response) {
   const userId = req.user?.id
   if (!userId) return res.status(401).json({ error: 'unauthorized' })
   const message = typeof req.body?.message === 'string' ? req.body.message.trim() : ''
   if (!message || message.length > 2000) return res.status(400).json({ error: 'invalid_message' })
+  if (req.body?.privacyConsent !== true) return res.status(400).json({ error: 'privacy_consent_required' })
   if (coachQuestionsInFlight.has(userId)) return res.status(409).json({ error: 'send_in_progress' })
   coachQuestionsInFlight.add(userId)
   try {
@@ -221,19 +222,23 @@ export async function sendCoachQuestionHandler(req: AuthenticatedRequest, res: R
       select: { expertId: true, firstName: true, lastName: true },
     })
     if (!sender?.expertId) return res.status(404).json({ error: 'coach_unavailable' })
-    const recipient = await resolveCoachQuestionRecipient(sender.expertId)
-    if (!recipient) return res.status(404).json({ error: 'coach_unavailable' })
-    const { chatId } = recipient
+    const recipients = await resolveCoachQuestionRecipients(sender.expertId)
+    if (!recipients.length) return res.status(404).json({ error: 'coach_unavailable' })
     const name = [sender.firstName, sender.lastName].filter(Boolean).join(' ').trim() || 'Користувач'
     const aiConsent = req.body?.aiConsent === true
-    const token = await createWebMapReplyRequest({ userId, expertId: sender.expertId, coachId: recipient.id, chatId, question: message, aiConsent })
-    try {
-      const sent = await coachBot.telegram.sendMessage(chatId, `НОВЕ ЗАПИТАННЯ\n\nКлієнт: ${name}\nДжерело: WEB-Карта\n\n${message}`, { reply_markup: { inline_keyboard: [[{ text: 'ВІДПОВІСТИ', callback_data: `wmr:${token}` }, ...(aiConsent ? [{ text: 'ПІДГОТУВАТИ ВІДПОВІДЬ', callback_data: `wma:${token}` }] : [])]] } })
-      await setWebMapQuestionMessage(token, sent.message_id)
-    } catch (error) {
-      const code = (error as { response?: { error_code?: unknown } } | null)?.response?.error_code
-      console.error('[web-map] coach question Telegram send failed', { errorCode: typeof code === 'number' && Number.isInteger(code) && code >= 100 && code <= 599 ? code : null })
-      throw error
+    const token = await createWebMapReplyRequest({ userId, expertId: sender.expertId, recipients, question: message, aiConsent })
+    const text = `НОВЕ ЗАПИТАННЯ\n\nКлієнт: ${name}\nДжерело: WEB-Карта\n\n${message}`
+    const keyboard = [[{ text: 'ВІДПОВІСТИ', callback_data: `wmr:${token}` }, ...(aiConsent ? [{ text: 'ПІДГОТУВАТИ ВІДПОВІДЬ', callback_data: `wma:${token}` }] : [])]]
+    for (const [index, { chatId }] of recipients.entries()) {
+      try {
+        const sent = await coachBot.telegram.sendMessage(chatId, text, { reply_markup: { inline_keyboard: keyboard } })
+        await setWebMapQuestionMessage(token, chatId, sent.message_id)
+      } catch (error) {
+        const code = (error as { response?: { error_code?: unknown } } | null)?.response?.error_code
+        console.error('[web-map] coach question Telegram send failed', { errorCode: typeof code === 'number' && Number.isInteger(code) && code >= 100 && code <= 599 ? code : null })
+        // Success is promised only when the coach has it; a failed copy does not cancel a delivered question.
+        if (index === 0) throw error
+      }
     }
     return res.status(200).json({ success: true })
   } catch {

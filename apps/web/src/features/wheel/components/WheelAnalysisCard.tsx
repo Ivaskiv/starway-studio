@@ -3,7 +3,7 @@ import { useMemo } from 'react'
 import { buildWheelAnalysis } from '@/features/wheel/content/wheelAnalysis'
 import type { WheelScore } from '@/features/wheel/types/wheel.types'
 
-export function WheelAnalysisCard({ scores }: { scores: WheelScore[] }) {
+export function WheelAnalysisCard({ scores, onOpenMap }: { scores: WheelScore[]; onOpenMap: () => void }) {
   const parts = useMemo(() => buildWheelAnalysis(scores), [scores])
   if (!parts.length) return null
 
@@ -18,6 +18,7 @@ export function WheelAnalysisCard({ scores }: { scores: WheelScore[] }) {
           </div>
         ))}
       </dl>
+      <button type="button" onClick={onOpenMap} className="hero-cta-primary mt-4 min-h-11 w-full rounded-xl px-4 text-sm font-semibold">ПЕРЕЙТИ ДО КАРТИ ЦІЛЕЙ</button>
     </section>
   )
 }

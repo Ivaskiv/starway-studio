@@ -214,7 +214,7 @@ type DailyQuestionResponse = {
 // ── API ───────────────────────────────────────────────────────
 export const webMapApi = api.injectEndpoints({
   endpoints: builder => ({
-    sendCoachQuestion: builder.mutation<{ success: true }, { message: string; aiConsent: boolean }>({
+    sendCoachQuestion: builder.mutation<{ success: true }, { message: string; aiConsent: boolean; privacyConsent: true }>({
       query: body => ({ url: '/web-map/coach-question', method: 'POST', body }),
     }),
     getWebMap: builder.query<WebMap | null, void>({

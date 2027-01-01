@@ -23,7 +23,7 @@
 | `backend/src/core/mentor/interventionSelector.ts` | system | Core mentor engine | `backend/src/prompts/system/mentor-interventions.ts` |
 | `backend/src/modules/ai-mentor/prompt.ts` | system | AI mentor | `backend/src/prompts/system/ai-mentor-runtime.ts` |
 | `backend/src/modules/ai-mentor/weekly-analysis/service.ts` | system | AI mentor weekly analysis | `backend/src/prompts/system/weekly-analysis.ts` |
-| `backend/src/modules/wheel/ai.ts` | system | Wheel / balance analysis | `backend/src/prompts/system/wheel.ts` |
+| `backend/src/modules/wheel/insights.ts` | no prompt | Wheel facts computed from scores | —  |
 | `backend/src/modules/daily-cycle/ai.ts` | system | Daily cycle analysis | `backend/src/prompts/system/daily-cycle.ts` |
 | `backend/src/modules/vision/service.ts` | system | Vision / roadmap AI | `backend/src/prompts/system/vision.ts` |
 | `backend/src/modules/vision/system.ts` | system | Vision system schema/prompt | `backend/src/prompts/system/vision-system.ts` |

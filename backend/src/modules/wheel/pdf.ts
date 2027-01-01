@@ -260,7 +260,7 @@ function tagPill(doc: PDFDoc, text: string, x: number, y: number, type: 'red' | 
 // ACTION PLAN
 // ─────────────────────────────────────────────────────────
 
-function drawActionPlan(doc: PDFDoc, plan: WheelPDFData['insights']['actionPlan'], x: number, y: number, w: number): number {
+function drawActionPlan(doc: PDFDoc, plan: NonNullable<WheelPDFData['insights']['actionPlan']>, x: number, y: number, w: number): number {
   let cy = y
   plan.forEach(item => {
     filledRect(doc, x, cy, 20, 14, C.accent, 3)
@@ -276,7 +276,7 @@ function drawActionPlan(doc: PDFDoc, plan: WheelPDFData['insights']['actionPlan'
 // MISSIONS
 // ─────────────────────────────────────────────────────────
 
-function drawMissions(doc: PDFDoc, missions: WheelPDFData['insights']['adaptiveMissions'], x: number, y: number, w: number): number {
+function drawMissions(doc: PDFDoc, missions: NonNullable<WheelPDFData['insights']['adaptiveMissions']>, x: number, y: number, w: number): number {
   let cy = y
   missions.forEach(m => {
     const textH = measureHeight(doc, m.mission, w - 20, 10)
@@ -441,7 +441,7 @@ export async function createWheelPDF(data: WheelPDFData): Promise<Buffer> {
 
   heading('Аналіз балансу', cardHeight(data.insights.analysis || data.insights.diagnosis || ' '))
   if (data.insights.analysis) writeCard('Загальна картина', data.insights.analysis)
-  if (data.insights.diagnosis) writeCard('Що впливає на баланс', data.insights.diagnosis)
+  if (data.insights.diagnosis) writeCard('Різниця між сферами', data.insights.diagnosis)
   y += 4
 
   const pp = data.insights.personalityProfile

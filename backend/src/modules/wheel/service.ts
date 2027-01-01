@@ -1,9 +1,7 @@
 import type { Prisma, UserBalanceEntry } from '@starway/db/prisma-client'
 import { prisma } from '../../db/client.js'
 import { createWheelPDF } from './pdf.js'
-import {
-  generateWheelInsights,
-} from './ai.js'
+import { describeWheel } from './insights.js'
 import { sendWheelNotification } from './telegram.js'
 import { rewardEngine } from '../gamification/reward.engine.js'
 import { getProfile, getStreakSummary, getLevelState } from '../gamification/service.js'
@@ -325,7 +323,7 @@ export async function executeWheelWorkflow(options: WheelWorkflowOptions): Promi
   const weakest = findWeakest(scores)
   const focus = findFocus(scores, weakest)
 
-  const insights = await generateWheelInsights(userId, scores, weakest, focus)
+  const insights = describeWheel(scores, weakest, focus)
 
   let entry: UserBalanceEntry
 

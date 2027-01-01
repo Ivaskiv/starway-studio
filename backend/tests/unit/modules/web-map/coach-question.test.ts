@@ -12,7 +12,7 @@ function response() {
   res.status.mockReturnValue(res)
   return res
 }
-function request(message: unknown = 'Питання') { return { user: { id: 'f0e2d890-578f-4d61-9a31-10b0cefee932' }, body: { message, expertId: 'other' } } as any }
+function request(message: unknown = 'Питання') { return { user: { id: 'f0e2d890-578f-4d61-9a31-10b0cefee932' }, body: { message, expertId: 'other', privacyConsent: true } } as any }
 
 describe('WEB map coach question', () => {
   beforeEach(() => {
@@ -34,21 +34,38 @@ describe('WEB map coach question', () => {
     expect(mocks.userSend).not.toHaveBeenCalled()
     expect(res.status).toHaveBeenCalledWith(200)
   })
-  it('delivers to the configured coach chat, like the session messages', async () => {
+  it('sends the question to the coach and a copy to the configured coach chat', async () => {
     vi.stubEnv('TEST_COACH_MENTOR_TELEGRAM_ID', '777')
     mocks.findFirst.mockResolvedValue({ id: 'admin', role: 'SUPERADMIN', activeRole: 'USER', expertId: null })
     const res = response()
     await sendCoachQuestionHandler(request(), res as any)
-    expect(mocks.send).toHaveBeenCalledWith('777', expect.stringContaining('Питання'), expect.anything())
-    expect([...mocks.events.values()][0].payload).toMatchObject({ coachId: 'admin', chatId: '777' })
+    expect(mocks.send.mock.calls.map(([chatId]) => chatId)).toEqual(['owner-chat', '777'])
+    expect(mocks.events.size).toBe(1)
+    expect([...mocks.events.values()][0]).toMatchObject({ state: 'DELIVERED', payload: { copies: [{ coachId: 'coach', chatId: 'owner-chat', messageId: 1 }, { coachId: 'admin', chatId: '777', messageId: 1 }] } })
     expect(res.status).toHaveBeenCalledWith(200)
   })
-  it('never delivers a question to a configured chat that belongs to a client', async () => {
+  it('keeps the question delivered when only the copy fails', async () => {
     vi.stubEnv('TEST_COACH_MENTOR_TELEGRAM_ID', '777')
-    mocks.findFirst.mockResolvedValue({ id: 'client', role: 'USER', activeRole: 'USER', expertId: null })
+    mocks.findFirst.mockResolvedValue({ id: 'admin', role: 'SUPERADMIN', activeRole: 'USER', expertId: null })
+    mocks.send.mockResolvedValueOnce({ message_id: 1 }).mockRejectedValueOnce(new Error('blocked'))
     const res = response()
     await sendCoachQuestionHandler(request(), res as any)
-    expect(res.status).toHaveBeenCalledWith(404)
+    expect(res.status).toHaveBeenCalledWith(200)
+  })
+  it('never sends a copy to a configured chat that belongs to a client', async () => {
+    vi.stubEnv('TEST_COACH_MENTOR_TELEGRAM_ID', '777')
+    mocks.findFirst.mockResolvedValue({ id: 'client', role: 'USER', activeRole: 'USER', expertId: null })
+    await sendCoachQuestionHandler(request(), response() as any)
+    expect(mocks.send.mock.calls.map(([chatId]) => chatId)).toEqual(['owner-chat'])
+  })
+  it('sends nothing without the privacy consent', async () => {
+    const req = request()
+    req.body.privacyConsent = false
+    const res = response()
+    await sendCoachQuestionHandler(req, res as any)
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(res.json).toHaveBeenCalledWith({ error: 'privacy_consent_required' })
+    expect(mocks.events.size).toBe(0)
     expect(mocks.send).not.toHaveBeenCalled()
   })
   it('offers AI only for explicit consent', async () => {
@@ -73,7 +90,7 @@ describe('WEB map coach question', () => {
     const events = [...mocks.events.values()]
     expect(events).toHaveLength(2)
     expect(events[0].id).not.toBe(events[1].id)
-    expect(events.map(event => [event.payload.question, event.payload.aiConsent, event.payload.messageId, event.state])).toEqual([
+    expect(events.map(event => [event.payload.question, event.payload.aiConsent, event.payload.copies[0].messageId, event.state])).toEqual([
       ['Q1', false, 1, 'DELIVERED'], ['Q2', true, 2, 'DELIVERED'],
     ])
   })

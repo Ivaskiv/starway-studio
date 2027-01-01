@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 const DRAFT = 'Точка зупинки потребує уточнення. Що зараз заважає тобі обрати? Спробуй визначити один можливий крок.'
 const m = vi.hoisted(() => ({ access: vi.fn(), coach: vi.fn(), user: vi.fn(), send: vi.fn(), reply: vi.fn(), completion: vi.fn(), log: vi.fn(), events: new Map<string, any>() }))
 vi.mock('../../../../../src/lib/openai.js', () => ({ openai: { chat: { completions: { create: m.completion } } } }))
-vi.mock('../../../../../src/db/client.js', () => ({ prisma: { user: { findUnique: m.user }, event: { create: async ({ data }: any) => { const event = { ...data, createdAt: new Date() }; m.events.set(data.id, event); return event }, findUnique: async ({ where }: any) => m.events.get(where.id) ?? null, update: async ({ where, data }: any) => { const event = { ...m.events.get(where.id), ...data }; m.events.set(where.id, event); return event } } } }))
+vi.mock('../../../../../src/db/client.js', () => ({ prisma: { user: { findUnique: m.user }, event: { create: async ({ data }: any) => { const event = { ...data, createdAt: new Date() }; m.events.set(data.id, event); return event }, findUnique: async ({ where }: any) => m.events.get(where.id) ?? null, update: async ({ where, data }: any) => { const event = { ...m.events.get(where.id), ...data }; m.events.set(where.id, event); return event }, updateMany: async ({ where, data }: any) => { const event = m.events.get(where.id); if (!event || event.state !== where.state) return { count: 0 }; m.events.set(where.id, { ...event, ...data }); return { count: 1 } } } } }))
 vi.mock('../../../../../src/lib/telegram.js', () => ({ sendUserTelegramMessage: m.send }))
 vi.mock('../../../../../src/lib/telegram/messageFormatter.js', () => ({ replyWithTelegramMessage: m.reply }))
 vi.mock('../../../../../src/bot/handlers/coach/access.js', () => ({ checkCoachAccess: m.access, resolveLinkedCoachUserByTelegramId: m.coach }))
@@ -28,8 +28,9 @@ describe('coach WEB map ForceReply', () => {
     m.completion.mockResolvedValue({ model: 'gpt-4.1-mini', usage: { total_tokens: 42 }, choices: [{ message: { content: DRAFT } }] })
     registerWebMapReplyHandlers({ action: (pattern: RegExp, handler: unknown) => { if (pattern.source.startsWith('^wmr')) action = handler; else if (pattern.source.startsWith('^wma')) aiAction = handler; else draftAction = handler }, use: (handler: unknown) => { middleware = handler } } as any)
     const chatId = ++chatSequence
-    token = await createWebMapReplyRequest({ userId: 'original-user', expertId: 'expert', coachId: 'coach', chatId: String(chatId), question: 'Question', aiConsent: false })
-    await setWebMapQuestionMessage(token, 10)
+    token = await createWebMapReplyRequest({ userId: 'original-user', expertId: 'expert', recipients: [{ id: 'coach', chatId: String(chatId) }, { id: 'admin', chatId: '777' }], question: 'Question', aiConsent: false })
+    await setWebMapQuestionMessage(token, String(chatId), 10)
+    await setWebMapQuestionMessage(token, '777', 20)
     ctx = { match: [null, token], from: { id: chatId }, chat: { id: chatId, type: 'private' }, callbackQuery: { message: { message_id: 10 } }, answerCbQuery: vi.fn().mockResolvedValue(undefined) }
   })
   async function answer(text = 'Human answer', replyId = 50) {
@@ -104,8 +105,8 @@ describe('coach WEB map ForceReply', () => {
     expect(m.reply).toHaveBeenLastCalledWith(expect.anything(), expect.stringContaining('НАДІСЛАНО'))
   })
   async function consentRequest() {
-    token = await createWebMapReplyRequest({ userId: 'original-user', expertId: 'expert', coachId: 'coach', chatId: String(ctx.chat.id), question: 'Private question', aiConsent: true })
-    await setWebMapQuestionMessage(token, 10)
+    token = await createWebMapReplyRequest({ userId: 'original-user', expertId: 'expert', recipients: [{ id: 'coach', chatId: String(ctx.chat.id) }], question: 'Private question', aiConsent: true })
+    await setWebMapQuestionMessage(token, String(ctx.chat.id), 10)
     ctx.match = [null, token]
   }
   it('requires question consent and authorized coach in the same expert scope', async () => {
@@ -162,14 +163,30 @@ describe('coach WEB map ForceReply', () => {
     await answer('Edited by coach', 51)
     expect(m.send).toHaveBeenCalledWith('1234', 'Edited by coach', { entities: [] })
   })
-  it('does not send an invalid long or emoji draft to the coach or customer', async () => {
+  it('shows the coach a usable draft of any length and strips emoji, but refuses an empty one', async () => {
+    vi.spyOn(console, 'error').mockImplementation(m.log)
     await consentRequest()
-    for (const invalid of ['Перше. Друге. Третє. Четверте. П’яте?', 'Перше. Друге? Третє 🙂.', 'Перше. Друге. Третє.']) {
-      m.completion.mockResolvedValueOnce({ model: 'test', choices: [{ message: { content: invalid } }] })
-      await aiAction(ctx)
-      expect(m.reply.mock.calls.some(([, text]: [unknown, string]) => text === invalid)).toBe(false)
-    }
+    m.completion.mockResolvedValueOnce({ model: 'test', choices: [{ message: { content: 'Перше. Друге. Третє. Четверте. П’яте 🙂.' } }] })
+    await aiAction(ctx)
+    expect(m.reply).toHaveBeenLastCalledWith(ctx, 'Перше. Друге. Третє. Четверте. П’яте.', expect.anything())
+    m.completion.mockResolvedValueOnce({ model: 'test', choices: [{ message: { content: ' ' } }] })
+    await aiAction(ctx)
+    expect(m.reply).toHaveBeenLastCalledWith(ctx, expect.stringContaining('Не вдалося підготувати чернетку'))
+    expect(m.log).toHaveBeenCalledWith('[web-map] coach draft failed', { status: null, reason: 'draft_empty' })
     expect(m.send).not.toHaveBeenCalled()
+  })
+  it('accepts only the first answer when two people see the same question', async () => {
+    vi.stubEnv('TEST_COACH_MENTOR_TELEGRAM_ID', '777')
+    m.coach.mockImplementation(async (id: string) => id === '777' ? { id: 'admin', role: 'SUPERADMIN', expertId: null } : { id: 'coach', role: 'EXPERT', expertId: 'expert' })
+    m.user.mockImplementation(async ({ where }: any) => where.id === 'admin' ? { role: 'SUPERADMIN', deletedAt: null } : where.id === 'coach'
+      ? { expertId: 'expert', role: 'EXPERT', deletedAt: null, telegramEnabled: true }
+      : { expertId: 'expert', deletedAt: null, telegramEnabled: true, telegramLinks: [{ chatId: '1234' }] })
+    const admin = { ...ctx, from: { id: 777 }, chat: { id: 777, type: 'private' }, callbackQuery: { message: { message_id: 20 } } }
+    await action(ctx)
+    await action(admin)
+    await answer('From coach')
+    await middleware({ ...admin, message: { message_id: 61, text: 'From admin', reply_to_message: { message_id: 50 } } }, vi.fn())
+    expect(m.send.mock.calls).toEqual([['1234', 'From coach', { entities: [] }]])
   })
   it('does not prepare a reply when the methodology is unavailable', async () => {
     await consentRequest()

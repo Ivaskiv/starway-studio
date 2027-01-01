@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 const state = vi.hoisted(() => ({ find: vi.fn(), pdf: vi.fn(), ai: vi.fn() }))
 vi.mock('@/db/client.js', () => ({ prisma: { userBalanceEntry: { findFirst: state.find } } }))
 vi.mock('@/modules/wheel/pdf.js', () => ({ createWheelPDF: state.pdf }))
-vi.mock('@/modules/wheel/ai.js', () => ({ generateWheelInsights: state.ai }))
+vi.mock('@/modules/wheel/insights.js', () => ({ describeWheel: state.ai }))
 
 describe('Wheel PDF owner isolation', () => {
   it('does not generate a PDF when the requested record belongs to someone else', async () => {

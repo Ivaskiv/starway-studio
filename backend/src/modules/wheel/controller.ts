@@ -13,9 +13,7 @@ import {
   getWheelHistory,
   scoresFromMap,
 } from './service.js'
-import {
-  generateWheelInsights,
-} from './ai.js'
+import { describeWheel } from './insights.js'
 import { sendWheelNotification } from './telegram.js'
 import { bot } from '../../lib/telegram.js'
 import { verifyTelegramInitData } from '../auth/telegram.js'
@@ -352,7 +350,7 @@ async function buildOwnedWheelPdf(userId: string, id: string) {
     const scores = scoresFromMap(entry.scores)
     const weakest = findWeakest(scores)
     const focus = findFocus(scores, weakest)
-    const insights = await generateWheelInsights(userId, scores, weakest, focus)
+    const insights = describeWheel(scores, weakest, focus)
 
     const pdfData: WheelPDFData = {
       userName: entry.user.firstName ?? entry.user.email ?? 'Користувач',
@@ -428,7 +426,7 @@ export async function sendWheelTelegramReminderHandler(req: AuthenticatedRequest
     const scores = scoresFromMap(entry.scores)
     const weakest = findWeakest(scores)
     const focus = findFocus(scores, weakest)
-    const insights = await generateWheelInsights(userId, scores, weakest, focus)
+    const insights = describeWheel(scores, weakest, focus)
 
     const pdfUrl = `${process.env.FRONTEND_URL ?? 'http://localhost:5173'}/api/wheel/${id}/pdf`
     const payload: WheelNotificationPayload = {

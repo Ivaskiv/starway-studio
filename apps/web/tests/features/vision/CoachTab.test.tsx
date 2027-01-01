@@ -19,10 +19,12 @@ describe('human coach question', () => {
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, 'Допоможи')
       input.dispatchEvent(new Event('input', { bubbles: true }))
+      container.querySelector<HTMLInputElement>('input[name="privacyConsent"]')!.click()
     })
+    expect(button.disabled).toBe(false)
     await act(async () => { button.click(); button.click() })
     expect(mock.send).toHaveBeenCalledTimes(1)
-    expect(mock.send).toHaveBeenCalledWith({ message: 'Допоможи', aiConsent: false })
+    expect(mock.send).toHaveBeenCalledWith({ message: 'Допоможи', aiConsent: false, privacyConsent: true })
     expect(container.textContent).not.toContain('надіслано коучу')
     await act(async () => resolve())
     expect(container.textContent).toContain('надіслано коучу')
@@ -33,7 +35,7 @@ describe('human coach question', () => {
     const container = document.createElement('div')
     const root = createRoot(container)
     await act(async () => root.render(<CoachTab />))
-    const checkbox = container.querySelector('input[type="checkbox"]') as HTMLInputElement
+    const checkbox = container.querySelector('input[name="aiConsent"]') as HTMLInputElement
     expect(checkbox.checked).toBe(false)
     expect(container.textContent).toContain('передати моє запитання до OpenAI для автоматизованої підготовки чернетки')
     expect(container.textContent).not.toContain('AI-чернетки')
@@ -41,10 +43,11 @@ describe('human coach question', () => {
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, 'Питання')
       input.dispatchEvent(new Event('input', { bubbles: true }))
+      container.querySelector<HTMLInputElement>('input[name="privacyConsent"]')!.click()
       checkbox.click()
     })
     await act(async () => container.querySelector('button')!.click())
-    expect(mock.send).toHaveBeenLastCalledWith({ message: 'Питання', aiConsent: true })
+    expect(mock.send).toHaveBeenLastCalledWith({ message: 'Питання', aiConsent: true, privacyConsent: true })
     expect(checkbox.checked).toBe(false)
     await act(async () => root.unmount())
   })
@@ -57,6 +60,7 @@ describe('human coach question', () => {
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, 'Питання')
       input.dispatchEvent(new Event('input', { bubbles: true }))
+      container.querySelector<HTMLInputElement>('input[name="privacyConsent"]')!.click()
     })
     await act(async () => { container.querySelector('button')!.click() })
     expect(container.textContent).toContain('Не вдалося надіслати')
@@ -73,6 +77,7 @@ describe('human coach question', () => {
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, 'Питання')
       input.dispatchEvent(new Event('input', { bubbles: true }))
+      container.querySelector<HTMLInputElement>('input[name="privacyConsent"]')!.click()
     })
     await act(async () => { container.querySelector('button')!.click() })
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('Звернись до підтримки')

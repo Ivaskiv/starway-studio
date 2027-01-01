@@ -1,41 +1,25 @@
-import { ACTION_MAP, analyzeWheel, resolveWheelSpheres } from '@/features/wheel/utils/wheel.utils'
+import { analyzeWheel, resolveWheelSpheres } from '@/features/wheel/utils/wheel.utils'
 import type { WheelScore, WheelSphere } from '@/features/wheel/types/wheel.types'
 
 export type WheelAnalysisPart = { title: string; text: string }
 
 const names = (spheres: WheelSphere[]) => spheres.map(sphere => `«${sphere.name}»`).join(', ')
+const points = new Intl.PluralRules('uk-UA')
+const POINT_FORMS: Record<string, string> = { one: 'бал', few: 'бали', many: 'балів', other: 'бала' }
 
-function describeBalance(gap: number): string {
-  if (gap <= 2) return 'Оцінки близькі одна до одної, різких перекосів немає.'
-  if (gap <= 4) return 'Між сферами є помітна різниця: одні вже дають опору, інші просять більше уваги.'
-  return 'Між найвищою і найнижчою оцінкою великий розрив: сильні сфери поки тримають на собі слабші.'
-}
-
-/** The written reading of a saved wheel. Uses only the person's own scores, so it is always available. */
+/** Spec (Додаток 4, 4.3): the analysis only records what the scores show, without advice or judgement. */
 export function buildWheelAnalysis(scores: WheelScore[]): WheelAnalysisPart[] {
   const spheres = resolveWheelSpheres({ scores })
   if (!spheres.length) return []
 
   const { strongest, weakest, gap } = analyzeWheel(spheres)
-  const first = weakest[0]
-  if (!first || !strongest) return []
+  if (!strongest || !weakest.length) return []
+  if (gap === 0) return [{ title: 'Різниця між сферами', text: `Усі сфери мають однакову оцінку: ${strongest.score} з 10.` }]
 
-  const parts: WheelAnalysisPart[] = [{ title: 'Загальна картина', text: describeBalance(gap) }]
-  if (gap > 0) {
-    parts.push({
-      title: 'З чого почати',
-      text: weakest.length === 1
-        ? `«${first.name}», ${first.score} з 10. Це найнижча оцінка, тож навіть невеликий крок тут буде помітним.`
-        : `${names(weakest)}: по ${first.score} з 10. Обери одну з цих сфер, щоб не розпорошуватися.`,
-    })
-    const strong = spheres.filter(sphere => sphere.score === strongest.score)
-    parts.push({
-      title: 'На що спертися',
-      text: `${names(strong)}, ${strongest.score} з 10. Згадай, що допомагає тобі тут, і перенеси це туди, де зараз складніше.`,
-    })
-    const next = spheres.filter(sphere => sphere.score <= 5 && sphere.score > first.score && sphere.score < strongest.score)
-    if (next.length) parts.push({ title: 'Що підтримати далі', text: `${names(next)}. До них варто повернутися після першого кроку.` })
-  }
-  parts.push({ title: 'Крок на цей тиждень', text: `${ACTION_MAP[first.id][0]}.` })
-  return parts
+  const difference = Number(gap.toFixed(1))
+  return [
+    { title: 'Найнижча оцінка', text: `${names(weakest)}, ${weakest[0].score} з 10` },
+    { title: 'Найвища оцінка', text: `${names(spheres.filter(sphere => sphere.score === strongest.score))}, ${strongest.score} з 10` },
+    { title: 'Різниця між сферами', text: `${difference} ${POINT_FORMS[points.select(difference)]}` },
+  ]
 }

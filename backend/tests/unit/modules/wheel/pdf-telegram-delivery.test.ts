@@ -7,7 +7,7 @@ vi.mock('@/lib/telegram.js', () => ({ bot: { telegram: { sendDocument: state.sen
 vi.mock('@/modules/auth/telegram.js', () => ({ verifyTelegramInitData: state.verify }))
 vi.mock('@/modules/telegram-mentor/runtime/botConfig.js', () => ({ requireTelegramBotConfig: () => ({ token: 'test-token' }) }))
 vi.mock('@/modules/wheel/pdf.js', () => ({ createWheelPDF: state.pdf }))
-vi.mock('@/modules/wheel/ai.js', () => ({ generateWheelInsights: state.ai }))
+vi.mock('@/modules/wheel/insights.js', () => ({ describeWheel: state.ai }))
 
 describe('private Wheel PDF Telegram delivery', () => {
   beforeEach(() => {
