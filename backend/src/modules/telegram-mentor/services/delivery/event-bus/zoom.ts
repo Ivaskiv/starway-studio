@@ -1,3 +1,4 @@
+import { notifyCoachRequestCancelled } from '@/modules/zoom/commerce/zoom.cancel-notice.js'
 import { abTestZoomContent } from '@/products/ab-system/content/abTest.zoom.js'
 import { ZoomSlotStatus } from '@starway/db/prisma-client'
 import type { Context } from 'telegraf'
@@ -162,6 +163,7 @@ export async function handleZoomCallback(ctx: Context, action: string, userId: s
     const requestId = action.slice('zoom:commerce:cancel:'.length).trim()
     if (!requestId) return true
     const request = await cancelRequest(requestId, effectiveUserId)
+    await notifyCoachRequestCancelled(request.id)
     const session = request.zoomSessionId
       ? await prisma.zoomSession.findUnique({
           where: { id: request.zoomSessionId },

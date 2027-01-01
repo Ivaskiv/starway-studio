@@ -3,6 +3,7 @@ import type { ZoomCalendarSession } from '../../zoom.types'
 import { fmtDateTime } from '../../utils/userPanelPresentation'
 
 import { PENDING_COACH_TEXT } from '../../content/statusHints'
+import { CancelRequestAction, canCancelRequest } from './CancelRequestAction'
 import { CommerceStatusLabel, hasCommerceIcon } from './CommerceStatusLabel'
 import { PendingPaymentAction } from './PendingPaymentAction'
 import {
@@ -85,6 +86,7 @@ export function UserSessionRow({ session, onOpen }: UserSessionRowProps) {
         </span>
       </button>
       <PendingPaymentAction session={session} />
+      {canCancelRequest(session) && <CancelRequestAction session={session} />}
       </div>
     </article>
   )

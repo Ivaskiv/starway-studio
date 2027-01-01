@@ -28,3 +28,14 @@ export const PENDING_PAYMENT_TEXT = {
 
 /** Short line for the card; the full explanation stays behind the status icon. */
 export const PENDING_COACH_TEXT = 'Чекаємо на підтвердження коуча'
+
+/** Cancelling an unpaid individual request from its card. Draft wording: TODO(coach) to confirm. */
+export const CANCEL_REQUEST_TEXT = {
+  open: 'Скасувати запит',
+  question: (time: string) => `Скасувати запит на ${time}?`,
+  consequence: 'Час звільниться, коуч отримає повідомлення.',
+  keep: 'Залишити',
+  confirm: 'Так, скасувати',
+  cancelling: 'Скасовую…',
+  failed: 'Запит не скасувався. Спробуй ще раз.',
+} as const

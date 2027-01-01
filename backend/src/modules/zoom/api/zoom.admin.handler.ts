@@ -1,3 +1,5 @@
+import { resolveStaffRole } from '../shared/zoom.staff-role.js'
+import { notifyCoachRequestCancelled } from '../commerce/zoom.cancel-notice.js'
 import { isLegacyIndividualSession } from '../commerce/zoom.commerce-request.service.js'
 // backend/src/modules/zoom/zoom.admin.handler.ts
 // Coach/admin-only handlers: finalize battle result, update session
@@ -706,7 +708,7 @@ export async function handleRescheduleCoachSession(
       where: { id: userId },
       select: { role: true, activeRole: true, expertId: true },
     })
-    const effectiveRole = user?.activeRole ?? user?.role
+    const effectiveRole = resolveStaffRole(user) ?? user?.role
     if (!user?.expertId || !['EXPERT', 'ADMIN', 'SUPERADMIN'].includes(effectiveRole ?? '')) {
       return res.status(403).json({ error: 'reschedule_forbidden' })
     }
@@ -762,7 +764,7 @@ export async function handleGetCompletionDraft(
       sessionId: id,
       actor: {
         userId,
-        role: user.activeRole ?? user.role,
+        role: resolveStaffRole(user) ?? user.role,
         expertId: user.expertId,
       },
     })
@@ -800,7 +802,7 @@ export async function handleCompleteSession(
       sessionId: id,
       actor: {
         userId,
-        role: user.activeRole ?? user.role,
+        role: resolveStaffRole(user) ?? user.role,
         expertId: user.expertId,
       },
       source: 'manual',
@@ -951,12 +953,11 @@ export async function handleGetCalendarSessions(
     });
 
     const calendarRole = role === 'coach' ? 'coach' : 'user'
-    const activeRole = authenticatedUser.activeRole ?? authenticatedUser.role
-    const canUseCoachProjection = ['EXPERT', 'ADMIN', 'SUPERADMIN'].includes(activeRole)
+    const staffRole = resolveStaffRole(authenticatedUser)
 
-    const seesAllRequests = calendarRole === 'coach' && activeRole === 'SUPERADMIN'
+    const seesAllRequests = calendarRole === 'coach' && staffRole === 'SUPERADMIN'
 
-    if (calendarRole === 'coach' && (!canUseCoachProjection || !user?.expertId)) {
+    if (calendarRole === 'coach' && (!staffRole || !user?.expertId)) {
       return res.status(403).json({ error: 'forbidden' })
     }
 
@@ -1512,7 +1513,7 @@ export async function handleGetCoachProfile(
   try {
     const user = req.user;
     if (!user?.id) return res.status(401).json({ error: 'Unauthorized' });
-    if (!['EXPERT', 'ADMIN', 'SUPERADMIN'].includes(user.activeRole)) {
+    if (!resolveStaffRole(user)) {
       return res.status(403).json({ error: 'Coach only' });
     }
     if (!user.expertId) return res.status(404).json({ profile: null });
@@ -1759,7 +1760,7 @@ export async function handleGetCommerceRequest(
 
 /** A coach decides only on their own requests; a super admin on any, exactly as in the coach bot. */
 async function resolveDecisionExpertId(req: AuthenticatedRequest, ownExpertId: string): Promise<string> {
-  if ((req.user?.activeRole ?? req.user?.role) !== 'SUPERADMIN') return ownExpertId
+  if (resolveStaffRole(req.user) !== 'SUPERADMIN') return ownExpertId
   const request = await prisma.zoomCommerceRequest.findUnique({
     where: { id: req.params.id }, select: { expertId: true },
   })
@@ -1859,6 +1860,7 @@ export async function handleCancelCommerceRequest(
     if (!userId) return res.status(401).json({ error: 'Unauthorized' })
 
     const request = await cancelZoomCommerceRequest(req.params.id, userId)
+    await notifyCoachRequestCancelled(request.id)
     return res.status(200).json({ request })
   } catch (err) {
     if (err instanceof Error) return res.status(409).json({ error: err.message })

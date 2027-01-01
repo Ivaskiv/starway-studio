@@ -30,6 +30,8 @@ const state = vi.hoisted(() => ({
 
 vi.mock('@/features/subscription/utils/openExternalPaymentUrl', () => ({ openExternalPaymentUrl: vi.fn() }))
 
+vi.mock('@/features/zoom/components/calendar/CancelRequestAction', () => ({ canCancelRequest: () => false, CancelRequestAction: () => null }))
+
 vi.mock('@/features/zoom/hooks/useCalendar', () => ({
   useCalendar: (props: { mode: 'coach' | 'user'; userId: string }) => ({
     mode: props.mode,
