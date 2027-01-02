@@ -12,6 +12,7 @@ import {
   resolveTelegramSupportUrl,
   type TelegramIntelligenceMessageType,
 } from '../../services/context/intelligence.js'
+import { COACH_DIALOGUE_UNAVAILABLE_TEXT, coachUnavailableCode } from './coachUnavailable.js'
 import { getTelegramAiRequestContext } from '../../services/context/request.js'
 import type { TelegramAiRequestContext } from '../../services/context/request.js'
 
@@ -107,11 +108,15 @@ export async function resolveIntelligenceConversationResponse(
     gateway: IAgentGateway
     requestContext: TelegramAiRequestContext
     requestId?: string | null
+    /** Coach dialogue in the app: every message goes to the mentor, no bot menu phrases instead of an answer. */
+    coachDialogue?: boolean
   },
 ): Promise<ConversationResponse> {
   const requestContext = input.requestContext
 
-  if (input.messageType === 'UNKNOWN') {
+  let failure: unknown = null
+
+  if (input.messageType === 'UNKNOWN' && !input.coachDialogue) {
     return createConversationResponse({
       text: buildScopeFallbackReply(),
       buttons: buildScopeFallbackButtons(),
@@ -151,6 +156,7 @@ export async function resolveIntelligenceConversationResponse(
       messageType: input.messageType,
       requestContext,
       requestId: input.requestId ?? null,
+      ...(input.coachDialogue ? { agentKey: 'mentor' as const } : {}),
     })
 
     const payload = gatewayResult.artifact.payload as {
@@ -225,6 +231,7 @@ export async function resolveIntelligenceConversationResponse(
       })
     }
   } catch (error) {
+    failure = error
     console.warn('[conversation-engine] assistant gateway failed, fallback to local intelligence flow', {
       chatId: input.chatId,
       userId: input.userId,
@@ -243,6 +250,18 @@ export async function resolveIntelligenceConversationResponse(
       analytics: {
         intent: isEchoGreeting(input.message) ? 'greeting' : 'small_talk',
       },
+    })
+  }
+
+  if (input.coachDialogue) {
+    return createConversationResponse({
+      text: COACH_DIALOGUE_UNAVAILABLE_TEXT,
+      telemetry: {
+        scenario: 'assistant_unavailable',
+        fallbackActivated: true,
+        unavailableCode: coachUnavailableCode(failure),
+      },
+      analytics: { intent: input.messageType.toLowerCase() },
     })
   }
 

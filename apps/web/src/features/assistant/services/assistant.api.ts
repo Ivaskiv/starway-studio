@@ -20,6 +20,7 @@ export type AssistantChatResponse = {
     lifecycle: string | null
     subscription: string | null
     fallbackActivated: boolean
+    unavailableCode?: string | null
     durationMs: number
   }
 }

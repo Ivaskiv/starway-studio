@@ -349,7 +349,7 @@ export function buildGatewayPromptSources(): PromptSourceDefinition[] {
     buildPromptAlias(
       'assistant-agent-prompt',
       'assistant_agent',
-      path.resolve(promptsDir, '../docs/agents/ai-assistant-bot/00-SURGICAL-SYSTEM-UPDATE.md')
+      mentorPromptFilePath
     ),
     buildPromptAlias(
       'content-agent-prompt',

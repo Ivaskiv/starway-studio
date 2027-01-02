@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react'
 import { ArrowRight, MessageCircle } from 'lucide-react'
 
 import { GUIDE_NAME, TOUR_TEXT } from '@/features/guide/content/tourContent'
@@ -26,6 +27,14 @@ export default function MiniAppMentorSection({
   onSendMessage,
   onOpenTelegram,
 }: MiniAppMentorSectionProps) {
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  // The field grows with the text and scrolls inside once it reaches its limit.
+  useLayoutEffect(() => {
+    const field = inputRef.current
+    if (!field) return
+    field.style.height = 'auto'
+    field.style.height = `${field.scrollHeight}px`
+  }, [chatInput])
   const isSessionContext = context === 'morning' || context === 'evening'
 
   return (
@@ -68,7 +77,7 @@ export default function MiniAppMentorSection({
             {message.role === 'ai' && <VegaMark size={32} className="flex-none" />}
             <div
               className={[
-                'max-w-[80%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed',
+                'max-w-[80%] whitespace-pre-wrap break-words rounded-2xl px-4 py-2.5 text-sm leading-relaxed',
                 message.role === 'user'
                   ? 'rounded-br-sm bg-[var(--accent)] text-white'
                   : 'rounded-bl-sm border border-[var(--border)] bg-[var(--bg-secondary)] text-[var(--text-primary)]',
@@ -99,24 +108,27 @@ export default function MiniAppMentorSection({
       </div>
 
       <div className="border-t border-[var(--border)] bg-[var(--bg-secondary)] px-4 py-3">
-        <div className="flex items-center gap-2">
-          <input
-            type="text"
+        <div className="flex items-end gap-2">
+          <textarea
+            ref={inputRef}
+            rows={2}
             value={chatInput}
             onChange={(event) => onChatInputChange(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') {
+              if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                event.preventDefault()
                 void onSendMessage()
               }
             }}
-            placeholder="Напиши думку, питання або відповідь…"
-            className="flex-1 rounded-xl border border-[var(--border)] bg-[var(--bg-primary)] px-4 py-2.5 text-sm text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
+            aria-label="Повідомлення"
+            placeholder="Напиши думку або питання…"
+            className="max-h-40 min-w-0 flex-1 resize-none overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--bg-primary)] px-4 py-2.5 text-base leading-relaxed text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
           />
           <button
             type="button"
             onClick={() => void onSendMessage()}
             disabled={!chatInput.trim() || isSending}
-            className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent)] text-white disabled:opacity-50"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)] text-white disabled:opacity-50"
             aria-label="Надіслати повідомлення"
             title="Надіслати повідомлення"
           >

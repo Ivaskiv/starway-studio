@@ -44,10 +44,16 @@ export async function chat(req: AuthenticatedRequest, res: Response) {
     })
   }
 
-  const data = await assistantChat(userId, message, {
-    platform: 'web',
-    requestId: resolveRequestId(req),
-  })
+  let data: Awaited<ReturnType<typeof assistantChat>>
+  try {
+    data = await assistantChat(userId, message, {
+      platform: 'web',
+      requestId: resolveRequestId(req),
+    })
+  } catch (error) {
+    console.error('[assistant] chat failed', { userId, error: error instanceof Error ? error.stack : String(error) })
+    return res.status(503).json({ error: 'assistant_unavailable' })
+  }
 
   await trackEvent({
     userId,

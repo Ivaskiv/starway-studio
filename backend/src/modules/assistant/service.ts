@@ -41,6 +41,8 @@ export type CanonicalAssistantChatResult = {
     selectedAgent: string | null
     delegated: boolean
     fallbackActivated: boolean
+    /** Set when there is no real answer: the app keeps the text and offers to send it again. */
+    unavailableCode: string | null
     durationMs: number
   }
 }
@@ -96,6 +98,16 @@ export function logCanonicalAiRequest(input: {
   console.info('[platform-ai-decision]', input)
 }
 
+const ANSWER_DEADLINE_MS = 45_000
+
+async function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('assistant answer timeout')), ms)
+  })
+  return Promise.race([work, deadline]).finally(() => clearTimeout(timer))
+}
+
 export async function assistantChat(
   userId: string,
   message: string,
@@ -108,7 +120,10 @@ export async function assistantChat(
   const startedAt = Date.now()
   const platform = options.platform ?? 'web'
   const requestId = options.requestId ?? `${platform}:${userId}:${Date.now()}`
-  const gateway = options.gateway ?? getTelegramAgentGateway()
+  // Created on first use, inside the guarded call: a missing key must become a calm reply, not a broken request.
+  const gateway: IAgentGateway = options.gateway ?? {
+    execute: async request => withDeadline(getTelegramAgentGateway().execute(request), ANSWER_DEADLINE_MS),
+  }
   const chatId = `${platform}:${userId}`
   const requestContext = await getTelegramAiRequestContextForUser(userId, chatId)
   const messageType = detectTelegramIntelligenceMessageType(message)
@@ -120,6 +135,7 @@ export async function assistantChat(
     gateway,
     requestContext,
     requestId,
+    coachDialogue: true,
   })
   const reply = [
     response.text,
@@ -148,6 +164,7 @@ export async function assistantChat(
         typeof response.telemetry.selectedAgent === 'string' ? response.telemetry.selectedAgent : null,
       delegated: response.telemetry.delegated === true,
       fallbackActivated: response.telemetry.fallbackActivated === true,
+      unavailableCode: typeof response.telemetry.unavailableCode === 'string' ? response.telemetry.unavailableCode : null,
       durationMs: Date.now() - startedAt,
     },
   }

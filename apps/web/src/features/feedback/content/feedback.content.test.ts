@@ -6,6 +6,7 @@ import {
   FEEDBACK_OUTCOME_TEXT,
   feedbackOutcomeFromStatus,
   isFeedbackDraftValid,
+  resolveFeedbackCategory,
   isTextRequired,
 } from './feedback.content'
 
@@ -67,5 +68,18 @@ describe('feedbackScreenFromPath', () => {
     const long = feedbackScreenFromPath(`/${'a'.repeat(80)}/b`)
     expect(long.length).toBeLessThanOrEqual(40)
     expect(long).toMatch(/^[a-z0-9_-]{1,40}$/)
+  })
+})
+
+describe('high rating', () => {
+  it.each([4, 5])('rating %i is sent with or without a comment and a topic', rating => {
+    const category = resolveFeedbackCategory(rating, null)
+    expect(category).toBe('GOOD')
+    for (const text of ['', 'ок', 'Дуже зручно']) expect(isFeedbackDraftValid({ rating, category, text })).toBe(true)
+    expect(resolveFeedbackCategory(rating, 'ADD')).toBe('ADD')
+  })
+
+  it('still asks for a topic when something is inconvenient', () => {
+    for (const rating of [0, 1, 3]) expect(resolveFeedbackCategory(rating, null)).toBeNull()
   })
 })

@@ -33,6 +33,8 @@ export interface TelegramAgentGatewayRequest {
   messageType?: string | null
   requestContext?: TelegramAiRequestContext | null
   requestId?: string | null
+  /** Answer with this agent and skip keyword routing. */
+  agentKey?: CanonicalGatewayAgentKey | null
 }
 
 export interface TelegramAgentGatewayResult<TPayload = Record<string, unknown>> {

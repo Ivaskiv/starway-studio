@@ -385,6 +385,17 @@ describe('daily.jobs product-scoped notifications', () => {
     }))
   })
 
+  it('does not remind about an evening session already completed that day, a finished morning does not stop it', async () => {
+    vi.setSystemTime(new Date('2026-12-09T19:00:00Z')) // 21:00 Kyiv
+    mockNotificationPreferenceFindMany.mockResolvedValue([{ userId: 'u', timezone: 'Europe/Kyiv', dailyEveningTime: 21 * 60 }])
+    mockDailyEntryFindUnique.mockResolvedValue({ content: { eveningMeta: { completedAt: '2026-12-09T18:00:00.000Z' } } })
+    await dailyEveningCron()
+    expect(mockScheduleDailyCycleOnce).not.toHaveBeenCalled()
+    mockDailyEntryFindUnique.mockResolvedValue({ content: { morningMeta: { completedAt: '2026-12-09T05:00:00.000Z' } } })
+    await dailyEveningCron()
+    expect(mockScheduleDailyCycleOnce).toHaveBeenCalledTimes(1)
+  })
+
   it.each([
     ['no entry today', null],
     ['an unfinished morning draft', { content: { morning: { q1: 'a' }, morningMeta: { lastQuestionIndex: 1 } } }],

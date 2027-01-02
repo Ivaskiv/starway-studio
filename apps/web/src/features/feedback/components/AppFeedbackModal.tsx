@@ -13,6 +13,7 @@ import {
   feedbackOutcomeFromStatus,
   isFeedbackDraftValid,
   isTextRequired,
+  resolveFeedbackCategory,
   type FeedbackCategoryCode,
   type FeedbackOutcome,
 } from '../content/feedback.content'
@@ -37,12 +38,15 @@ interface AppFeedbackModalProps {
 
 function AppFeedbackForm({ onClose, screen }: Omit<AppFeedbackModalProps, 'isOpen'>) {
   const [rating, setRating] = useState(0)
-  const [category, setCategory] = useState<FeedbackCategoryCode | null>(null)
+  const [chosenCategory, setCategory] = useState<FeedbackCategoryCode | null>(null)
   const [text, setText] = useState('')
   const [outcome, setOutcome] = useState<FeedbackOutcome | null>(null)
   const [submit, { isLoading }] = useSubmitAppFeedbackMutation()
   const groupId = useId()
 
+  const category = resolveFeedbackCategory(rating, chosenCategory)
+  const isOptional = rating > FEEDBACK_RULES.textRequiredUpToRating
+  const textLabel = isOptional ? FEEDBACK_COPY.textLabelOptional : FEEDBACK_COPY.textLabel
   const valid = isFeedbackDraftValid({ rating, category, text })
   const hint = rating ? (isTextRequired(rating) ? FEEDBACK_COPY.hintRequired : FEEDBACK_COPY.hintOptional) : null
   const finished = outcome !== null && outcome !== 'error'
@@ -144,10 +148,10 @@ function AppFeedbackForm({ onClose, screen }: Omit<AppFeedbackModalProps, 'isOpe
       </div>
 
       <div className={SECTION}>
-        <p className={LABEL}>{FEEDBACK_COPY.textLabel}</p>
+        <p className={LABEL}>{textLabel}</p>
         <Textarea
-          aria-label={FEEDBACK_COPY.textLabel}
-          placeholder={FEEDBACK_COPY.textPlaceholder}
+          aria-label={textLabel}
+          placeholder={isOptional ? FEEDBACK_COPY.textPlaceholderOptional : FEEDBACK_COPY.textPlaceholder}
           value={text}
           maxLength={FEEDBACK_RULES.maxTextLength}
           onChange={event => setText(event.target.value)}

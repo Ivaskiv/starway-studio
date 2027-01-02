@@ -40,13 +40,13 @@ export function resolveMorningMaxLateMinutes(morningMinutes: number, eveningMinu
 }
 
 // A reminder for a session that is already completed that day is noise.
-async function isMorningSessionCompleted(userId: string, scheduledAt: Date): Promise<boolean> {
+async function isSessionCompleted(userId: string, session: 'morning' | 'evening', scheduledAt: Date): Promise<boolean> {
   const entry = await prisma.dailyEntry.findUnique({
     where: { userId_date: { userId, date: getJournalDayAnchor(scheduledAt) } },
     select: { content: true },
   })
   if (!entry) return false
-  const completedAt = getSessionMeta(entry.content, 'morning').completedAt
+  const completedAt = getSessionMeta(entry.content, session).completedAt
   return typeof completedAt === 'string' && completedAt.trim().length > 0
 }
 
@@ -125,7 +125,7 @@ export async function dailyMorningCron(): Promise<void> {
     const scheduledAt = findCatchUpScheduledAt(now, preference.timezone, preference.dailyMorningTime, resolveMorningMaxLateMinutes(preference.dailyMorningTime, preference.dailyEveningTime))
     if (!scheduledAt) return
     if (!(await hasActiveSchedulerProductEntitlement(preference.userId, ['stankey', 'absystem'])) && !(await getAccessControlState(preference.userId)).hasSubscription) return
-    if (await isMorningSessionCompleted(preference.userId, scheduledAt)) return
+    if (await isSessionCompleted(preference.userId, 'morning', scheduledAt)) return
     console.info('[scheduler] morning telegram matched', {
       userId: preference.userId,
       timezone: preference.timezone,
@@ -165,6 +165,7 @@ export async function dailyEveningCron(): Promise<void> {
     const scheduledAt = findCatchUpScheduledAt(now, preference.timezone, preference.dailyEveningTime, DAILY_EVENING_MAX_LATE_MINUTES)
     if (!scheduledAt) return
     if (!(await hasActiveSchedulerProductEntitlement(preference.userId, ['stankey', 'absystem'])) && !(await getAccessControlState(preference.userId)).hasSubscription) return
+    if (await isSessionCompleted(preference.userId, 'evening', scheduledAt)) return
     console.info('[scheduler] evening telegram matched', {
       userId: preference.userId,
       timezone: preference.timezone,

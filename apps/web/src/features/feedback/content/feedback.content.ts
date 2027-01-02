@@ -12,9 +12,11 @@ export const FEEDBACK_COPY = {
   ratingLabels: ['Незручно', 'Є що виправити', 'Нормально', 'Добре', 'Дуже зручно'],
   categoryQuestion: 'Про що твій відгук?',
   textLabel: 'Розкажи докладніше',
+  textLabelOptional: 'Коментар (необов’язково)',
   textPlaceholder: 'Що саме варто змінити чи додати?',
+  textPlaceholderOptional: 'Що подобається або чого бракує?',
   hintRequired: 'Напиши кілька слів, так ми зрозуміємо, що покращити.',
-  hintOptional: 'За бажанням.',
+  hintOptional: 'Можна надіслати й без коментаря.',
   notice: 'Відгук побачить коуч і команда Starway.',
   send: 'Надіслати відгук',
   successHigh: 'Дякуємо! Відгук передано коучу.',
@@ -50,6 +52,10 @@ export interface FeedbackDraft {
 
 export const isTextRequired = (rating: number): boolean =>
   rating >= 1 && rating <= FEEDBACK_RULES.textRequiredUpToRating
+
+/** A high rating without a chosen topic means "all good", so nothing blocks sending it. */
+export const resolveFeedbackCategory = (rating: number, category: FeedbackCategoryCode | null): FeedbackCategoryCode | null =>
+  category ?? (rating > FEEDBACK_RULES.textRequiredUpToRating && rating <= FEEDBACK_RULES.maxRating ? 'GOOD' : null)
 
 export function isFeedbackDraftValid(draft: FeedbackDraft): boolean {
   const { rating, category, text } = draft

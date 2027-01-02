@@ -46,7 +46,9 @@ export class TelegramAgentGateway implements IAgentGateway {
   ): Promise<TelegramAgentGatewayResult> {
     const requestId =
       input.requestId ?? `tg:${input.intent}:${input.chatId}:${Date.now()}`
-    const selectedRegistration = this.registry.selectRegistration(input)
+    const selectedRegistration = input.agentKey
+      ? this.registry.getRegistrationByKey(input.agentKey)
+      : this.registry.selectRegistration(input)
     const delegated =
       input.intent === 'telegram_assistant' &&
       selectedRegistration.key !== 'assistant'
