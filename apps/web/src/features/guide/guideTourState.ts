@@ -1,10 +1,19 @@
+import { startTour } from './guideStore'
 import type { GuideState } from './services/guide.api'
 
-export const GUIDE_TOUR_OPEN_EVENT = 'starway:guide-tour-open'
-
-/** Asks the mounted tour to open (used by the Profile row). */
+/** Starts the tour from the beginning (Profile row, coach chat chip, developer button). */
 export function requestGuideTour(): void {
-  window.dispatchEvent(new Event(GUIDE_TOUR_OPEN_EVENT))
+  startTour()
+}
+
+/**
+ * The tour moves between screens, so it may start by itself only on the plain calendar:
+ * a person who came by a reminder, a booking link or to a certain session is never taken away from it.
+ */
+export function isQuietStartScreen(pathname: string, search: string): boolean {
+  if (pathname !== '/miniapp/zoom-calendar') return false
+  const params = new URLSearchParams(search)
+  return [...params.keys()].every(key => key === 'zoomRole' || key.startsWith('tgWebApp'))
 }
 
 /** The tour opens by itself once: when progress loaded and nothing is stored yet (or it was only offered). */

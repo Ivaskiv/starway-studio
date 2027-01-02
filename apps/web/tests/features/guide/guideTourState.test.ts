@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { TOUR_STEPS } from '@/features/guide/content/tourContent'
-import { resolveTourSave, shouldAutoOpenTour } from '@/features/guide/guideTourState'
+import { ASSISTANT_TEXT, GUIDE_QUESTIONS, TOUR_STEPS } from '@/features/guide/content/tourContent'
+import { isQuietStartScreen, resolveTourSave, shouldAutoOpenTour } from '@/features/guide/guideTourState'
 
 describe('guide tour', () => {
   it('opens by itself once: only after progress loaded and while nothing is stored or it was only offered', () => {
@@ -11,6 +11,13 @@ describe('guide tour', () => {
     expect(shouldAutoOpenTour(true, 'OPEN')).toBe(false)
     expect(shouldAutoOpenTour(true, 'DISMISSED')).toBe(false)
     expect(shouldAutoOpenTour(true, 'DONE')).toBe(false)
+  })
+
+  it('starts by itself only on the plain calendar, never over a link from a reminder or a booking', () => {
+    expect(isQuietStartScreen('/miniapp/zoom-calendar', '?zoomRole=user')).toBe(true)
+    expect(isQuietStartScreen('/miniapp/zoom-calendar', '?intent=booking')).toBe(false)
+    expect(isQuietStartScreen('/miniapp/zoom-calendar', '?sessionId=1')).toBe(false)
+    expect(isQuietStartScreen('/miniapp/mentor', '')).toBe(false)
   })
 
   it('stores skip as dismissed, finish as done, steps as open, and never touches a finished tour', () => {
@@ -24,7 +31,9 @@ describe('guide tour', () => {
 
   it('has unique steps within the backend step limit and no AI or site wording', () => {
     expect(new Set(TOUR_STEPS.map(step => step.id)).size).toBe(TOUR_STEPS.length)
+    expect(GUIDE_QUESTIONS.every(item => TOUR_STEPS.some(step => step.id === item.step))).toBe(true)
     expect(TOUR_STEPS.length).toBeLessThanOrEqual(50)
-    expect(JSON.stringify(TOUR_STEPS)).not.toMatch(/\bAI\b|\bШІ\b|штучн|https?:|сайт/i)
+    const shown = [TOUR_STEPS.map(step => [step.title, step.lines]), GUIDE_QUESTIONS, ASSISTANT_TEXT]
+    expect(JSON.stringify(shown)).not.toMatch(/\bAI\b|\bШІ\b|штучн|https?:|сайт/i)
   })
 })

@@ -1,111 +1,180 @@
-import { useCallback, useEffect, useState } from 'react'
-
-import { BaseModal } from '@/features/modals/BaseModal'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 
 import { TOUR_EXCURSION, TOUR_STEPS, TOUR_TEXT } from './content/tourContent'
-import VegaMark from './VegaMark'
-import { useGuideSpeech } from './useGuideSpeech'
-import { GUIDE_TOUR_OPEN_EVENT, resolveTourSave, shouldAutoOpenTour, type TourAction } from './guideTourState'
+import { closeTour, foldTour, moveTour, startTour, takeAutoOffer, useGuideStore } from './guideStore'
+import { isQuietStartScreen, resolveTourSave, shouldAutoOpenTour, type TourAction } from './guideTourState'
 import { useGetGuideProgressQuery, useSaveGuideProgressMutation } from './services/guide.api'
+import { useGuideSpeech } from './useGuideSpeech'
+import { placeBubble, useSpotlight } from './useSpotlight'
+import VegaMark from './VegaMark'
 
 const AUTO_OPEN_DELAY_MS = 700
+const SECONDARY_BUTTON = 'min-h-11 rounded-2xl border border-[var(--border)] px-4 text-sm text-[var(--text-secondary)]'
 
-/** Mini App tour in a centered modal: opens once by itself, can be skipped and started again from the Profile. */
-export default function GuideTour({ autoOpen: allowAutoOpen = true }: { autoOpen?: boolean }) {
+interface GuideTourProps {
+  autoOpen?: boolean
+  /** Turns a step route into the one this person may open. */
+  resolveRoute: (route: string) => string
+}
+
+/** Live tour: opens the real screen of every step, lights the place and explains it in a bubble. */
+export default function GuideTour({ autoOpen: allowAutoOpen = true, resolveRoute }: GuideTourProps) {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const { tour } = useGuideStore()
   const { data, isSuccess } = useGetGuideProgressQuery()
   const [save] = useSaveGuideProgressMutation()
-  const [open, setOpen] = useState(false)
-  const [step, setStep] = useState(0)
   const { canSpeak, speaking, speak, stop } = useGuideSpeech()
   const current = data?.items.find(item => item.excursion === TOUR_EXCURSION)?.state
-  const autoOpen = allowAutoOpen && shouldAutoOpenTour(isSuccess, current)
+  const autoOpen = allowAutoOpen && shouldAutoOpenTour(isSuccess, current) && isQuietStartScreen(location.pathname, location.search)
 
-  const persist = useCallback((action: TourAction, nextStep: number) => {
-    const next = resolveTourSave(current, action, nextStep)
+  const item = tour ? TOUR_STEPS.find(step => step.id === tour.steps[tour.index]) ?? null : null
+  const stepId = item?.id
+  const isFolded = tour?.folded === true
+  const isFull = tour?.full === true
+  const isLast = tour ? tour.index === tour.steps.length - 1 : false
+  const rect = useSpotlight(item?.at ?? NO_TARGET, Boolean(item) && !isFolded)
+  const bubbleRef = useRef<HTMLDivElement>(null)
+  const nextRef = useRef<HTMLButtonElement>(null)
+  const [top, setTop] = useState<number | null>(null)
+
+  const persist = useCallback((action: TourAction, step: number) => {
+    const next = resolveTourSave(current, action, step)
     if (next) void save({ excursion: TOUR_EXCURSION, ...next })
   }, [current, save])
 
-  const start = useCallback(() => {
-    setStep(0)
-    setOpen(true)
-    persist('open', 0)
-  }, [persist])
-
   useEffect(() => {
     if (!autoOpen) return undefined
-    const timer = window.setTimeout(start, AUTO_OPEN_DELAY_MS)
+    const timer = window.setTimeout(() => {
+      if (!takeAutoOffer()) return
+      startTour()
+      persist('open', 0)
+    }, AUTO_OPEN_DELAY_MS)
     return () => window.clearTimeout(timer)
-  }, [autoOpen, start])
+  }, [autoOpen, persist])
+
+  // Opens the screen once per step: afterwards the person is free to move.
+  const openedStep = useRef<string | null>(null)
+  useEffect(() => {
+    if (!item) { openedStep.current = null; return }
+    if (openedStep.current === item.id) return
+    openedStep.current = item.id
+    const target = resolveRoute(item.route)
+    if (`${location.pathname}${location.search}` !== target) navigate(target)
+  }, [item, location.pathname, location.search, navigate, resolveRoute])
+
+  useLayoutEffect(() => {
+    const place = () => setTop(placeBubble(rect, bubbleRef.current?.offsetHeight ?? 0, window.innerHeight))
+    place()
+    window.addEventListener('resize', place)
+    return () => window.removeEventListener('resize', place)
+  }, [rect, stepId, isFolded])
+
+  const close = useCallback((action: 'skip' | 'finish') => {
+    stop()
+    if (tour?.full) persist(action, tour.index)
+    closeTour()
+  }, [persist, stop, tour])
+
+  const go = (delta: 1 | -1) => {
+    if (!tour) return
+    stop()
+    persist(delta === 1 ? 'next' : 'back', tour.index + delta)
+    moveTour(delta)
+  }
 
   useEffect(() => {
-    window.addEventListener(GUIDE_TOUR_OPEN_EVENT, start)
-    return () => window.removeEventListener(GUIDE_TOUR_OPEN_EVENT, start)
-  }, [start])
+    if (!stepId || isFolded) return undefined
+    nextRef.current?.focus({ preventScroll: true })
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') close('skip') }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [close, isFolded, stepId])
 
-  const isLast = step === TOUR_STEPS.length - 1
-  const item = TOUR_STEPS[step]
+  if (!item || !tour || typeof document === 'undefined') return null
 
-  const close = (action: 'skip' | 'finish') => {
-    stop()
-    persist(action, step)
-    setOpen(false)
+  if (isFolded) {
+    return createPortal(
+      <button
+        type="button"
+        aria-label={TOUR_TEXT.unfold}
+        onClick={() => foldTour(false)}
+        className="fixed bottom-28 left-4 z-[1000] flex min-h-12 items-center gap-2 rounded-full border border-[rgba(var(--accent-soft-rgb),0.7)] bg-[var(--surface)] py-1 pl-2 pr-4 text-sm font-semibold text-[var(--text-primary)] shadow-lg"
+      >
+        <VegaMark size={36} />
+        {TOUR_TEXT.counter(tour.index + 1, tour.steps.length)}
+      </button>,
+      document.body,
+    )
   }
-  const go = (delta: 1 | -1) => {
-    stop()
-    const nextStep = step + delta
-    setStep(nextStep)
-    persist(delta === 1 ? 'next' : 'back', nextStep)
-  }
 
-  return (
-    <BaseModal
-      isOpen={open}
-      onClose={() => close('skip')}
-      fitVisualViewport
-      containerClassName="z-[1000] items-center justify-center p-4"
-      panelClassName="max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[0_24px_80px_rgba(0,0,0,0.45)]"
-    >
-      <div className="space-y-3 text-left" role="dialog" aria-label={item.title} data-guide-tour-step={item.id}>
-        <div className="flex gap-1.5" aria-hidden="true">
-          {TOUR_STEPS.map((tourStep, index) => (
-            <span key={tourStep.id} className={`h-1 flex-1 rounded-full ${index <= step ? 'bg-[rgb(var(--accent-soft-rgb))]' : 'bg-white/10'}`} />
+  return createPortal(
+    <div className="fixed inset-0 z-[1000]">
+      {/* A whole tour keeps taps to itself; a single hint steps aside at the first tap. */}
+      <div className={`absolute inset-0 ${rect ? '' : 'bg-black/70'}`} data-guide-tour-backdrop onClick={isFull ? undefined : () => close('finish')} />
+      {rect ? (
+        <div
+          aria-hidden="true"
+          data-guide-spotlight
+          className="pointer-events-none absolute rounded-2xl border-2 border-[rgb(var(--accent-soft-rgb))] shadow-[0_0_0_9999px_rgba(0,0,0,0.7)] transition-all duration-200 motion-reduce:transition-none"
+          style={rect}
+        />
+      ) : null}
+      <div
+        ref={bubbleRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={item.title}
+        data-guide-tour-step={item.id}
+        className="absolute inset-x-3 mx-auto max-h-[80dvh] max-w-sm space-y-3 overflow-y-auto rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-4 text-left shadow-[0_24px_80px_rgba(0,0,0,0.45)]"
+        style={{ top: top ?? undefined, visibility: top === null ? 'hidden' : undefined }}
+      >
+        <div className="flex items-center gap-3">
+          <VegaMark size={44} className="flex-none" />
+          <h3 className="min-w-0 flex-1 text-lg font-medium text-[var(--text-primary)]">{item.title}</h3>
+          {isFull ? <span className="flex-none text-xs tabular-nums text-[var(--text-muted)]">{TOUR_TEXT.counter(tour.index + 1, tour.steps.length)}</span> : null}
+        </div>
+        <div aria-live="polite" className="space-y-2">
+          {item.lines.map(text => (
+            <p key={text} className="text-sm leading-relaxed text-[var(--text-secondary)]">{text}</p>
           ))}
         </div>
-        <div className="flex items-center gap-3">
-          <VegaMark size={48} className="flex-none" />
-          <h3 className="text-lg font-medium text-[var(--text-primary)]">{item.title}</h3>
-        </div>
-        {item.lines.map(text => (
-          <p key={text} className="text-sm leading-relaxed text-[var(--text-secondary)]">{text}</p>
-        ))}
-        {canSpeak ? (
-          <button
-            type="button"
-            onClick={() => (speaking ? stop() : speak(`${item.title}. ${item.lines.join(' ')}`))}
-            className="min-h-11 rounded-xl border border-[rgba(var(--accent-soft-rgb),0.34)] px-3 text-xs font-semibold text-[rgb(var(--accent-soft-rgb))]"
-          >
-            {speaking ? TOUR_TEXT.speakStop : TOUR_TEXT.speak}
-          </button>
+        {isFull ? (
+          <div className="flex flex-wrap gap-x-4 text-xs font-semibold text-[rgb(var(--accent-soft-rgb))]">
+            {canSpeak ? (
+              <button type="button" onClick={() => (speaking ? stop() : speak(`${item.title}. ${item.lines.join(' ')}`))} className="min-h-11">
+                {speaking ? TOUR_TEXT.speakStop : TOUR_TEXT.speak}
+              </button>
+            ) : null}
+            {tour.index > 0 && !isLast ? (
+              <>
+                <button type="button" onClick={() => { stop(); foldTour(true) }} className="min-h-11">{TOUR_TEXT.fold}</button>
+                <button type="button" onClick={() => close('skip')} className="ml-auto min-h-11 text-[var(--text-muted)]">{TOUR_TEXT.skip}</button>
+              </>
+            ) : null}
+          </div>
         ) : null}
-        <div className="flex items-center gap-2 pt-2">
-          {step === 0 ? (
-            <button type="button" onClick={() => close('skip')} className="rounded-2xl border border-[var(--border)] px-4 py-3 text-sm text-[var(--text-secondary)]">
-              {TOUR_TEXT.skip}
+        <div className="flex items-center gap-2">
+          {isFull ? (
+            <button type="button" onClick={() => (tour.index === 0 ? close('skip') : go(-1))} className={SECONDARY_BUTTON}>
+              {tour.index === 0 ? TOUR_TEXT.skip : TOUR_TEXT.back}
             </button>
-          ) : (
-            <button type="button" onClick={() => go(-1)} className="rounded-2xl border border-[var(--border)] px-4 py-3 text-sm text-[var(--text-secondary)]">
-              {TOUR_TEXT.back}
-            </button>
-          )}
+          ) : null}
           <button
+            ref={nextRef}
             type="button"
             onClick={() => (isLast ? close('finish') : go(1))}
-            className="hero-cta-primary flex-1 rounded-2xl py-3 text-sm font-semibold"
+            className="hero-cta-primary min-h-11 flex-1 rounded-2xl text-sm font-semibold"
           >
-            {isLast ? TOUR_TEXT.done : TOUR_TEXT.next}
+            {isLast ? TOUR_TEXT.done : tour.index === 0 ? TOUR_TEXT.start : TOUR_TEXT.next}
           </button>
         </div>
       </div>
-    </BaseModal>
+    </div>,
+    document.body,
   )
 }
+
+const NO_TARGET: readonly string[] = []

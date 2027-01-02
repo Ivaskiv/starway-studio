@@ -208,6 +208,7 @@ export default function BottomNav({
             <button
               key={id}
               type="button"
+              data-miniapp-tab={id}
               onClick={() => onTabChange(id)}
               className={cn(
                 'miniapp-bottomnav__item group',

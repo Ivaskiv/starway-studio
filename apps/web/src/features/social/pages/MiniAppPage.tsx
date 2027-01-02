@@ -937,7 +937,7 @@ export default function MiniAppPage() {
         )}
 
         {!isBootstrappingAuth && page === 'journal' && (
-          <div className="px-4 pt-3">
+          <div data-guide="journal" className="px-4 pt-3">
             <button type="button" onClick={() => {
               if (typeof window.history.state?.idx === 'number' && window.history.state.idx > 0) navigate(-1)
               else navigate('/miniapp/zoom-calendar?zoomRole=user')

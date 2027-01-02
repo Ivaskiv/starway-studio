@@ -7,6 +7,7 @@ import BottomNav, {
   type BottomNavVariant,
 } from '@/components/miniapp/BottomNav'
 import { useSystemState } from '@/features/auth/hooks/useSystemState'
+import GuideAssistant from '@/features/guide/assistant/GuideAssistant'
 import GuideTour from '@/features/guide/GuideTour'
 import type { MiniAppPageId } from '@/features/social/types/miniapp'
 import DashboardSideRails from '@/layout/DashboardSideRails'
@@ -279,6 +280,11 @@ export default function MiniAppLayout({
     ],
   )
 
+  const resolveGuideRoute = useCallback(
+    (route: string) => resolveUserStartRoute(route, hasAiMentorAccess),
+    [hasAiMentorAccess],
+  )
+
   const handleTabChange = useCallback(
     (tab: BottomNavTab) => {
       if (navVariant === 'coach') {
@@ -317,7 +323,12 @@ export default function MiniAppLayout({
         </div>
       </div>
 
-      {location.pathname !== '/miniapp/daily-cycle' ? <GuideTour autoOpen={navVariant === 'user'} /> : null}
+      {location.pathname !== '/miniapp/daily-cycle' ? (
+        <>
+          {navVariant === 'user' ? <GuideAssistant resolveRoute={resolveGuideRoute} /> : null}
+          <GuideTour autoOpen={navVariant === 'user'} resolveRoute={resolveGuideRoute} />
+        </>
+      ) : null}
 
       <BottomNav
         activeTab={resolvedActiveTab}

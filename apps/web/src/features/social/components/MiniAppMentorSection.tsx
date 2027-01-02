@@ -107,7 +107,7 @@ export default function MiniAppMentorSection({
         )}
       </div>
 
-      <div className="border-t border-[var(--border)] bg-[var(--bg-secondary)] px-4 py-3">
+      <div data-guide="coach-input" className="border-t border-[var(--border)] bg-[var(--bg-secondary)] px-4 py-3">
         <div className="flex items-end gap-2">
           <textarea
             ref={inputRef}

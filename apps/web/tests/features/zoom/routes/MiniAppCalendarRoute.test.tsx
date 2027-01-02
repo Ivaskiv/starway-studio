@@ -33,6 +33,7 @@ const sessionOrchestrator = {
 }
 
 vi.mock('@/features/guide/GuideTour', () => ({ default: () => null }))
+vi.mock('@/features/guide/assistant/GuideAssistant', () => ({ default: () => null }))
 vi.mock('@/app/hooks', () => ({
   useAppSelector: (
     selector: (state: typeof routeState) => unknown

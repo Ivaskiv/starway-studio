@@ -115,6 +115,7 @@ let mockMySessionsResponse: ZoomMySessionsResponse = {
 
 vi.mock('@/features/subscription/components/TestPaymentButton', () => ({ TestPaymentButton: () => null }))
 vi.mock('@/features/guide/GuideTour', () => ({ default: () => null }))
+vi.mock('@/features/guide/assistant/GuideAssistant', () => ({ default: () => null }))
 vi.mock('@/app/hooks', () => ({
   useAppDispatch: () => mockDispatch,
   useAppSelector: (selector: (state: typeof mockAuthState) => unknown) => selector(mockAuthState),
