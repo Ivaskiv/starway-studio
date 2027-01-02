@@ -21,14 +21,15 @@ import { getProductCronProfile } from '../../platform/index.js'
 
 import { startNotificationJobWorker,stopNotificationJobWorker } from '../notifications/worker.js'
 import { startRuntimeOutboxWorker,stopRuntimeOutboxWorker } from '../runtimeOutbox/worker.js'
-import { aiSellerFocusCheck24hCron,aiSellerFocusDojimBeforeZoom2Cron,aiSellerLeadFollowup3dCron,aiSellerLeadFollowup7dCron,aiSellerReactivationCron,aiSellerRetentionCron } from './ai-seller.js'
+import { aiSellerFocusCheck24hCron,aiSellerFocusDojimBeforeZoom2Cron,aiSellerReactivationCron,aiSellerRetentionCron } from './ai-seller.js'
+import { focusInviteCron } from './focusInvite.js'
 import { scheduleBillingExpiryCheck,scheduleBillingExpiryWarning,scheduleInactivityComeback } from './billing.js'
 import { notifyUrgentFeedback, sendFeedbackDigest } from '../../modules/feedback/feedback.notify.js'
 import { aiInactiveCron,coachDailyBriefingCron,coachMonthlyStrategicPlannerCron,coachWeeklyPlannerSaturdayCron,coachWeeklyPlannerTuesdayCron,dailyEveningCron,dailyMorningCron,streakBrokenCron,streakRiskCron,weeklyContentReminderCron,weeklySummaryCron } from './daily/index.js'
 import { mentorReadinessCheckCron,personalProgramCheckCron,referralCheckCron,scheduleWinbackNotification } from './lifecycle.js'
 import { expireMicroTasksCron,markMissedDaysCron,microTaskReminderCron,nudgeCron,subscriptionExpiredCron,subscriptionExpiringCron,webMapBehindGoalsCron,webMapMonthEndAnalysisCron,webMapMonthStartReminderCron } from './operations.js'
 
-export { aiSellerFocusCheck24hCron,aiSellerFocusDojimBeforeZoom2Cron,aiSellerLeadFollowup3dCron,aiSellerLeadFollowup7dCron,aiSellerReactivationCron,aiSellerRetentionCron } from './ai-seller.js'
+export { aiSellerFocusCheck24hCron,aiSellerFocusDojimBeforeZoom2Cron,aiSellerReactivationCron,aiSellerRetentionCron } from './ai-seller.js'
 export { scheduleBillingExpiryCheck,scheduleBillingExpiryWarning,scheduleInactivityComeback } from './billing.js'
 export { aiInactiveCron,coachDailyBriefingCron,coachMonthlyStrategicPlannerCron,coachWeeklyPlannerSaturdayCron,coachWeeklyPlannerTuesdayCron,dailyEveningCron,dailyMorningCron,streakBrokenCron,streakRiskCron,weeklyContentReminderCron,weeklySummaryCron } from './daily/index.js'
 export { mentorReadinessCheckCron,personalProgramCheckCron,referralCheckCron,scheduleWinbackNotification } from './lifecycle.js'
@@ -157,8 +158,8 @@ const CANONICAL_CRON_REGISTRATIONS: readonly CanonicalCronRegistration[] = [
   { key: 'webMapMonthStartReminderCron', expression: '17 9 1 * *', task: webMapMonthStartReminderCron },
   { key: 'webMapMonthEndAnalysisCron', expression: '0 20 28-31 * *', task: webMapMonthEndAnalysisCron },
   { key: 'webMapBehindGoalsCron', expression: '5 10 * * 1', task: webMapBehindGoalsCron },
-  { key: 'aiSellerLeadFollowup3dCron', expression: '3 11 * * *', task: aiSellerLeadFollowup3dCron },
-  { key: 'aiSellerLeadFollowup7dCron', expression: '2 11 * * *', task: aiSellerLeadFollowup7dCron },
+  // The weekend before the practice, for people without a subscription whose five follow-ups are over.
+  { key: 'focusInviteCron', expression: '0 12 * * 6', task: async () => { await focusInviteCron() } },
   { key: 'aiSellerFocusCheck24hCron', expression: '7 10 * * *', task: aiSellerFocusCheck24hCron },
   { key: 'aiSellerFocusDojimBeforeZoom2Cron', expression: '30 9 * * *', task: aiSellerFocusDojimBeforeZoom2Cron },
   { key: 'aiSellerRetention7dCron', expression: '13 9 * * *', task: async () => { await aiSellerRetentionCron(7) } },

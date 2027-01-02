@@ -5,7 +5,6 @@ import {
 } from '../../modules/telegram-mentor/handlers/start.js'
 import { resolveAiSellerMode } from '../../products/ab-system/telegram/service.js'
 import {
-  aiSellerLeadFollowup3dCron,
   scheduleBillingExpiryWarning,
   scheduleWinbackNotification,
 } from '../../services/scheduler/index.js'
@@ -387,36 +386,6 @@ export async function runFlowTests() {
       platformDays: 0,
     }) === 'LEAD',
     'ai seller mode lead failed'
-  )
-
-  const aiSellerLeadDb = createBillingSchedulerTestDb()
-  const now = new Date()
-  aiSellerLeadDb.state.users.set('user-lead-ok', {
-    id: 'user-lead-ok',
-    lifecycleState: 'result_opened',
-    email: 'lead-ok@example.com',
-    deletedAt: null,
-    updatedAt: new Date(now.getTime() - 4 * 24 * 60 * 60 * 1000),
-    settings: {},
-    notificationPreference: {
-      telegramEnabled: true,
-      subscriptionEnabled: true,
-      aiRemindersEnabled: true,
-    },
-  })
-  const leadSentTo: string[] = []
-  await aiSellerLeadFollowup3dCron({
-    db: aiSellerLeadDb.db,
-    now,
-    skipAvailabilityCheck: true,
-    sender: async (userId) => {
-      leadSentTo.push(userId)
-      return true
-    },
-  })
-  assert(
-    leadSentTo.includes('user-lead-ok'),
-    'scheduler LEAD_FOLLOWUP_3D should fire for eligible result_opened user'
   )
 
   const billingSchedulerWarningDb = createBillingSchedulerTestDb()

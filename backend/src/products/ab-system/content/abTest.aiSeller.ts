@@ -58,14 +58,6 @@ ${AB_TEST_PRACTICE_PREVIEW_PROMPT}`,
     msg3: AI_SELLER_FOCUS_OFFER_TEXT,
     softCta: AB_TEST_PRACTICE_PREVIEW_PROMPT,
     softCtaCallback: 'ai_seller:lead:show_focus',
-    followup_3d: `Ти ще думаєш — або тема вже не актуальна?
-Якщо є питання про ФОКУС — відповім.
-Якщо зараз не час — теж окей, просто скажи.`,
-    followup_7d: (nextGroupDate: string) =>
-      `Востаннє пишу про ФОКУС.
-Наступна група починається ${nextGroupDate}.
-Якщо хочеш приєднатись — ось лінк.
-Якщо ні — нічого страшного, повернусь, коли з'явиться потреба.`,
     objections: {
       expensive: `Я розумію. Якщо питання тільки в сумі — є тариф на місяць (${AB_TEST_FOCUS_PRICE_1M.toLowerCase()}), щоб спробувати без великого зобов'язання.
 Якщо зараз взагалі не про це — добре, повернусь, коли будеш готова.`,

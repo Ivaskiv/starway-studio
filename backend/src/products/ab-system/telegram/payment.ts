@@ -349,25 +349,21 @@ export async function handleFocusPaymentAction(
     console.error('[FOCUS_PAY] FAILED', error)
   }
   if (resolvedUserId) {
-    loadAbTestProgress(resolvedUserId)
-      .then((progressAfterFocusClick) => {
-        const progressSnapshot = normalizeAbTestProgress(progressAfterFocusClick)
-        return saveAbTestProgress(
-          resolvedUserId,
-          buildAbTestProgressPatch(progressSnapshot, {
-            focus_opened_at:
-              progressSnapshot.focus_opened_at ??
-              new Date().toISOString(),
-            last_event_at: new Date().toISOString(),
-          })
-        )
+    try {
+      const nowIso = new Date().toISOString()
+      const current = normalizeAbTestProgress(await loadAbTestProgress(resolvedUserId))
+      const opened = buildAbTestProgressPatch(current, {
+        focus_opened_at: current.focus_opened_at ?? nowIso,
+        last_event_at: nowIso,
       })
-      .catch((error: Error) =>
-        console.error('[FOCUS_PAYMENT] save progress failed', error)
+      // Saved together with the planned timers: otherwise every press plans the same five follow-ups again.
+      await saveAbTestProgress(
+        resolvedUserId,
+        progressForCheckout ? await scheduleFollowups(resolvedUserId, opened, 'S4_FOCUS_INVITE') : opened,
       )
-  }
-  if (resolvedUserId && progressForCheckout) {
-    await scheduleFollowups(resolvedUserId, progressForCheckout, 'S4_FOCUS_INVITE')
+    } catch (error) {
+      console.error('[FOCUS_PAYMENT] save progress failed', error)
+    }
   }
   return true
 }

@@ -11,8 +11,11 @@ import { CANONICAL_FLOW_TIMER_REGISTRY } from '../../../core/state-machine/flowT
 import { NotificationEvent } from '../../../services/notifications/NotificationEvent.js'
 import { resolveNotificationType } from '../../../services/notifications/domain/notificationPolicy.js'
 import { notificationService } from '../../../services/notifications/NotificationService.js'
+import { moveToDaytime } from '../../../lib/notifications/daytime.js'
 import { trackAbTestEvent } from './analytics.js'
 import { resolveTestDriveVersion } from '@/products/ab-system/content/abTest.results.js'
+
+const SALES_STAGES: ReadonlySet<AbTestStageId> = new Set(['S3_TEST_RESULT', 'S4_FOCUS_INVITE', 'S5_PAYMENT'])
 
 export async function scheduleFollowups(
   userId: string,
@@ -73,7 +76,8 @@ export async function scheduleFollowups(
       continue
     }
 
-    const runAt = new Date(Date.now() + timer.delay_ms)
+    const dueAt = new Date(Date.now() + timer.delay_ms)
+    const runAt = SALES_STAGES.has(stage) ? moveToDaytime(dueAt) : dueAt
     const paymentUrl: string | null =
       stage === 'S5_PAYMENT'
         ? (

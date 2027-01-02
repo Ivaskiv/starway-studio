@@ -7,6 +7,7 @@ import {
 import { prisma } from '../../../db/client.js'
 import { bot } from '../../../lib/telegram.js'
 import { replyWithTelegramMessage } from '../../../lib/telegram/messageFormatter.js'
+import { replyWithOffers, TEST_OFFERS_COMMAND } from '../../../services/notifications/testOffers.js'
 import {
   buildUserReminderSamples,
   mayTestReminders,
@@ -209,6 +210,11 @@ export async function registerMentorBot(
    bot.command(TEST_REMINDERS_COMMAND, async (ctx) => {
    if (!(await mayTestReminders(ctx, { testAccounts: true }))) return
    await replyWithSamples(ctx, await buildUserReminderSamples())
+   })
+
+   bot.command(TEST_OFFERS_COMMAND, async (ctx) => {
+   if (!(await mayTestReminders(ctx, { testAccounts: true }))) return
+   await replyWithOffers(ctx)
    })
 
    bot.use(guard)

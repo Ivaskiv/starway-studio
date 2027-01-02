@@ -58,8 +58,6 @@ vi.mock('../../../../src/services/runtimeOutbox/worker.ts', () => ({
 vi.mock('../../../../src/services/scheduler/ai-seller.ts', () => ({
   aiSellerFocusCheck24hCron: vi.fn(),
   aiSellerFocusDojimBeforeZoom2Cron: vi.fn(),
-  aiSellerLeadFollowup3dCron: vi.fn(),
-  aiSellerLeadFollowup7dCron: vi.fn(),
   aiSellerReactivationCron: vi.fn(),
   aiSellerRetentionCron: vi.fn(),
 }))

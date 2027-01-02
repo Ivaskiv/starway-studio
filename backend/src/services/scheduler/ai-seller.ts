@@ -6,7 +6,7 @@ import { aiSellerContent } from '@/products/ab-system/content/abTest.aiSeller.js
 import type { Prisma } from '@starway/db/prisma-client'
 import { GROUP_PRACTICE_WHERE } from '../../modules/zoom/shared/zoom.session-selection.js'
 import { prisma } from '../../db/client.js'
-import { daysBetween,ensureNotificationPreferenceTableAvailability,getEndOfUtcDay,getSettingsObject,getStartOfUtcDay,readTimestamp,sendAiSellerTelegramMessage } from './common.js'
+import { ensureNotificationPreferenceTableAvailability,getEndOfUtcDay,getSettingsObject,getStartOfUtcDay,readTimestamp,sendAiSellerTelegramMessage } from './common.js'
 
 function buildFirstAttendedAtByUserId(
   rows: Array<{ userId: string; createdAt: Date }>,
@@ -32,109 +32,6 @@ function buildCountByUserId(
   }
 
   return result
-}
-
-export async function aiSellerLeadFollowup3dCron(deps?: {
-  db?: typeof prisma
-  now?: Date
-  skipAvailabilityCheck?: boolean
-  sender?: (
-    userId: string,
-    text: string,
-    buttons?: Array<Array<{ text: string; callback_data: string }>>,
-  ) => Promise<boolean>
-}): Promise<void> {
-  if (!(deps?.skipAvailabilityCheck ?? false) && !(await ensureNotificationPreferenceTableAvailability())) return
-  const database = deps?.db ?? prisma
-  const now = deps?.now ?? new Date()
-  const sender = deps?.sender ?? sendAiSellerTelegramMessage
-  const users = await database.user.findMany({
-    where: {
-      deletedAt: null,
-      NOT: { email: { startsWith: 'telegram-guest-' } },
-    },
-    select: {
-      id: true,
-      currentState: true,
-      currentStep: true,
-      funnelStage: true,
-      settings: true,
-      updatedAt: true,
-      notificationPreference: {
-        select: { telegramEnabled: true, aiRemindersEnabled: true },
-      },
-      subscriptions: {
-        where: { status: { in: ['ACTIVE', 'TRIAL'] } },
-        select: { id: true },
-        take: 1,
-      },
-    },
-  })
-
-  for (const user of users) {
-    const lifecycle = resolveUserLifecycle(user).value
-    if (lifecycle !== 'result_opened') continue
-    if (!user.notificationPreference?.telegramEnabled || !user.notificationPreference.aiRemindersEnabled) continue
-    if (user.subscriptions.length > 0) continue
-    const settings = getSettingsObject(user.settings)
-    if (readTimestamp(settings.leadFollowup3dSentAt)) continue
-    const pauseUntil = readTimestamp(settings.aiSellerPauseUntil)
-    if (pauseUntil && pauseUntil.getTime() > now.getTime()) continue
-    if (daysBetween(user.updatedAt, now) < 3) continue
-    const sent = await sender(user.id, aiSellerContent.LEAD.followup_3d)
-    if (!sent) continue
-    await database.user.update({
-      where: { id: user.id },
-      data: { settings: { ...settings, leadFollowup3dSentAt: now.toISOString() } },
-    }).catch(() => undefined)
-  }
-}
-
-export async function aiSellerLeadFollowup7dCron(): Promise<void> {
-  if (!(await ensureNotificationPreferenceTableAvailability())) return
-  const now = new Date()
-  const users = await prisma.user.findMany({
-    where: {
-      deletedAt: null,
-      NOT: { email: { startsWith: 'telegram-guest-' } },
-    },
-    select: {
-      id: true,
-      currentState: true,
-      currentStep: true,
-      funnelStage: true,
-      settings: true,
-      updatedAt: true,
-      notificationPreference: {
-        select: { telegramEnabled: true, aiRemindersEnabled: true },
-      },
-      subscriptions: {
-        where: { status: { in: ['ACTIVE', 'TRIAL'] } },
-        select: { id: true },
-        take: 1,
-      },
-    },
-  })
-
-  for (const user of users) {
-    const lifecycle = resolveUserLifecycle(user).value
-    if (lifecycle !== 'result_opened') continue
-    if (!user.notificationPreference?.telegramEnabled || !user.notificationPreference.aiRemindersEnabled) continue
-    if (user.subscriptions.length > 0) continue
-    const settings = getSettingsObject(user.settings)
-    if (!readTimestamp(settings.leadFollowup3dSentAt)) continue
-    if (readTimestamp(settings.leadFollowup7dSentAt)) continue
-    const pauseUntil = readTimestamp(settings.aiSellerPauseUntil)
-    if (pauseUntil && pauseUntil.getTime() > now.getTime()) continue
-    if (daysBetween(user.updatedAt, now) < 7) continue
-    const nextGroupDate = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
-    const sent = await sendAiSellerTelegramMessage(user.id, aiSellerContent.LEAD.followup_7d(nextGroupDate))
-    if (!sent) continue
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { settings: { ...settings, leadFollowup7dSentAt: now.toISOString() } },
-    }).catch(() => undefined)
-  }
 }
 
 export async function aiSellerFocusCheck24hCron(): Promise<void> {

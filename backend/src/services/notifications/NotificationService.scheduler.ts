@@ -7,6 +7,7 @@ import { NotificationEvent } from './NotificationEvent.js'
 import { buildNotificationData, getNotificationDuplicateWindowStart, isCriticalNotificationTemplate, resolveNotificationTemplateKey, resolveNotificationType, } from './domain/notificationPolicy.js'
 import { notificationPreferenceRepository } from './repositories/NotificationPreferenceRepository.js'
 import { buildTelegramDeepLink, generateDeepLink } from '../../modules/deeplinks/service.js'
+import type { DeliveryMessage } from './delivery/types.js'
 import type { EventPayload, WeeklySummaryPayload } from './NotificationService.foundation.js'
 import { minutesToDate, nextMorningNine, startOfDay, buildMiniAppStartUrl } from './NotificationService.foundation.js'
 import { buildTelegramCard, loadEligibleUsers, loadDeliveryUser } from './NotificationService.telegram.js'
@@ -298,6 +299,18 @@ export abstract class NotificationServiceScheduler extends NotificationServiceQu
       },
       duplicateWindowStart: input.duplicateWindowStart,
       isEnabled: (preferences) => this.isEventEnabledByPreferences(input.event, preferences),
+    })
+  }
+
+  /** At most once per practice. */
+  async sendFocusInvite(userId: string, message: DeliveryMessage, practiceAt: Date): Promise<boolean> {
+    return this.sendDirectTelegramNotification({
+      ...message,
+      userId,
+      type: NotificationType.AI_REMINDER,
+      templateKey: `focus_invite_${practiceAt.toISOString().slice(0, 10)}`,
+      duplicateWindowStart: new Date(practiceAt.getTime() - 8 * 86_400_000),
+      isEnabled: preferences => preferences.aiRemindersEnabled,
     })
   }
 
