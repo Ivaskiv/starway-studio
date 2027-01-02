@@ -21,4 +21,10 @@ describe('fallback daily tasks', () => {
     const [task] = buildFallbackTasks({ userGoal: 'а'.repeat(200) })
     expect(task!.title.length).toBeLessThan(100)
   })
+
+  it('does not turn a dash or dots into a goal', () => {
+    for (const userGoal of ['-', '...', ' — ']) {
+      expect(buildFallbackTasks({ userGoal }).map(task => task.title)).toEqual(['Три хвилини тиші для себе'])
+    }
+  })
 })

@@ -143,8 +143,8 @@ export default function Calendar(
     <UserTaskRow key={task.id} task={task} index={index} onOpen={props.onOpenActivity} />
   )
   const selectedUserDayKey = formatCalendarDateValue(currentDate)
-  const renderDailySessions = (dayKey: string) => (
-    <UserDailySessionRows dayKey={dayKey} selectedDayKey={selectedUserDayKey} dailyCycle={props.dailyCycle} dailyCycleState={props.dailyCycleState} />
+  const renderDailySessions = (dayKey: string, daytime: ReactNode, night: ReactNode) => (
+    <UserDailySessionRows dayKey={dayKey} selectedDayKey={selectedUserDayKey} dailyCycle={props.dailyCycle} dailyCycleState={props.dailyCycleState} daytime={daytime} night={night} />
   )
 
   useEffect(() => {

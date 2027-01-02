@@ -336,7 +336,7 @@ export async function generateMicroTasksFromEntry(
   const userGoal = [
     staticMorningAnswers.goals,
     staticMorningAnswers.focus,
-  ].find(value => typeof value === 'string' && value.trim().length > 0)?.trim() ?? ''
+  ].find(value => typeof value === 'string' && /\p{L}/u.test(value))?.trim() ?? ''
 
   const userState = [
     staticMorningAnswers.state,

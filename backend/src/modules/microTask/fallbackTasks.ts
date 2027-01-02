@@ -17,6 +17,8 @@ const MAX_GOAL_LENGTH = 60
 
 function shortenGoal(goal: string): string {
   const text = goal.replace(/\s+/g, ' ').trim()
+  // A dash or dots typed just to go on is not a goal.
+  if (!/\p{L}/u.test(text)) return ''
   return text.length <= MAX_GOAL_LENGTH ? text : `${text.slice(0, MAX_GOAL_LENGTH - 1).trimEnd()}…`
 }
 

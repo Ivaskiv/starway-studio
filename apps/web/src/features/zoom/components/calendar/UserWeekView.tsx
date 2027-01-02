@@ -4,6 +4,7 @@ import { ChevronDown } from 'lucide-react'
 import type { MicroTask } from '@/features/microTask/types/types'
 import type { ZoomCalendarSession } from '../../zoom.types'
 import { isToday } from '../../zoom.utils'
+import { formatKyivTime } from '../../utils/zoomDateTime.utils'
 
 import { UK_DAY_SHORT } from './calendarDates'
 import type { UserDailyCycle } from './UserDayEvents'
@@ -30,7 +31,7 @@ interface UserWeekViewProps {
   findNearestAvailableSlots: () => void
   nextPeriod: () => void
   renderUserTask: (task: MicroTask, index: number) => ReactNode
-  renderDailySessions: (dayKey: string) => ReactNode
+  renderDailySessions: (dayKey: string, daytime: ReactNode, night: ReactNode) => ReactNode
   renderUserSessionCard: (session: ZoomCalendarSession) => ReactNode
 }
 
@@ -40,6 +41,15 @@ export function UserWeekView({
   dailyCycle, dailyCycleState, nearestSlotsMessage, toggleUserDay, findNearestAvailableSlots, nextPeriod,
   renderUserTask, renderDailySessions, renderUserSessionCard,
 }: UserWeekViewProps) {
+  const renderDay = (key: string, tasks: MicroTask[], sessions: ZoomCalendarSession[]) => {
+    const ordered = [...sessions].sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime())
+    const isNight = (session: ZoomCalendarSession) => Boolean(dailyCycle) && formatKyivTime(new Date(session.scheduledAt)) > (dailyCycle?.eveningTime ?? '')
+    return renderDailySessions(
+      key,
+      <>{tasks.map(renderUserTask)}{ordered.filter(session => !isNight(session)).map(renderUserSessionCard)}</>,
+      <>{ordered.filter(isNight).map(renderUserSessionCard)}</>,
+    )
+  }
   const visibleUserWeekDays = userPresentationMode === 'day'
     ? userWeekDays.filter(({ key }) => key === selectedUserDayKey)
     : userWeekDays
@@ -51,9 +61,7 @@ export function UserWeekView({
             {userWeekDays.map(({ day, index, key, tasks, sessions: daySessions }) => (
               <div key={key} className="space-y-2">
                 {(tasks.length > 0 || daySessions.length > 0 || ((dailyCycle || dailyCycleState === 'loading') && key === selectedUserDayKey)) && <p className="pl-[4.25rem] text-[10px] font-semibold uppercase tracking-[0.08em] text-sky-100/60">{UK_DAY_SHORT[index]} · {day.getDate()}.{String(day.getMonth() + 1).padStart(2, '0')}</p>}
-                {tasks.map(renderUserTask)}
-                {renderDailySessions(key)}
-                {[...daySessions].sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime()).map(renderUserSessionCard)}
+                {renderDay(key, tasks, daySessions)}
               </div>
             ))}
           </section>
@@ -85,7 +93,7 @@ export function UserWeekView({
                     <span className="flex shrink-0 items-center gap-2 text-xs font-semibold text-sky-100/75"><span>{checkingDaily ? '…' : count}</span><ChevronDown className={['h-4 w-4 transition-transform', isExpanded ? 'rotate-180' : ''].join(' ')} aria-hidden="true" /></span>
                   </button>
                 </div>
-                {isExpanded && <div id={'user-day-sessions-' + key} className="relative mt-2 space-y-2 before:absolute before:bottom-3 before:left-[3.25rem] before:top-3 before:w-px before:bg-sky-300/20">{renderDailySessions(key)}{tasks.map(renderUserTask)}{daySessions.map(renderUserSessionCard)}</div>}
+                {isExpanded && <div id={'user-day-sessions-' + key} className="relative mt-2 space-y-2 before:absolute before:bottom-3 before:left-[3.25rem] before:top-3 before:w-px before:bg-sky-300/20">{renderDay(key, tasks, daySessions)}</div>}
               </section>
             )
           })
